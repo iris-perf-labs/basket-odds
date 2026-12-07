@@ -10,7 +10,9 @@ COPY --chown=irisowner:irisowner data/SHA256SUMS data/SHA256SUMS
 COPY --chown=irisowner:irisowner scripts scripts
 RUN sh scripts/fetch-dataset.sh "$DATASET_URL" data
 
+COPY --chown=irisowner:irisowner data/weather data/weather
 COPY --chown=irisowner:irisowner src src
+RUN mkdir -p inbox/weather/archive
 COPY --chown=irisowner:irisowner iris.script iris.script
 # Fixed memory: by default IRIS takes 25% of the host RAM for its cache,
 # which is far more than this dataset needs and hurts small machines.

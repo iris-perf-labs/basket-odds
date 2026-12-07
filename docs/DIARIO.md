@@ -321,3 +321,122 @@ Voltamos a regra certa e a conferencia passou de novo.
   ordem, para cobrir o pedido. E o que o Sam faz na pratica.
 - Furo: ainda sem especificacao OpenAPI da nossa API. Etapa 10.
 - Herdado: tempo de espera documentado no README.
+
+## 07/12/2026 (segunda, noite) - Etapa 4: umidade no armazem (tarefa 3)
+
+### O pedido e o que falta nos dados
+
+A tarefa 3 pede para avisar quando a umidade ameaca o estoque. O dataset nao tem nenhum sensor. Tem
+o armazem (LOC-WARE-001, em Harrisburg, PA) e tem os produtos com categoria. Entao a umidade de
+dentro precisa ser estimada a partir do tempo la fora, e isso tem que estar escrito em todo lugar:
+toda issue sai com `"estimated": true`.
+
+### O modelo, em uma frase
+
+O ponto de orvalho de fora e o que entra pela porta: o ar umido entra, esquenta ate a temperatura
+da zona e a umidade relativa cai. Quanto mais perto da doca, mais ar de fora (vento e chuva abrem
+mais a porta). Tres zonas:
+
+| Zona | Quanto ar de fora entra | O que guarda |
+|---|---|---|
+| Doca e expedicao | muito | Embalagem |
+| Prateleiras do perimetro | medio | Biscoitos, snacks, doces |
+| Prateleiras do centro | pouco | Chocolate, castanhas, bebidas |
+
+A conta (formula de Magnus) e Python puro em `src/python/basketodds/humidity.py`, com 6 testes.
+O IRIS chama o Python por dentro (Embedded Python), sem servico externo.
+
+### Limites por categoria
+
+Cada categoria tem um limite de atencao e um de acao. Os de biscoito, doce, chocolate e castanha vem
+de fontes do setor (citadas na tabela `HumidityLimit`); snacks, bebidas e embalagem sao suposicao
+nossa e estao marcados assim. A zona herda o limite da categoria mais sensivel que ela guarda naquele
+momento: se o biscoito sai do perimetro, o limite do perimetro sobe sozinho.
+
+### O tempo entra pelo Data Integration
+
+O clima chega como arquivo CSV numa pasta de entrada e passa pelo caminho que o SCO propoe:
+Business Service le o arquivo, uma transformacao (DTL) mapeia a linha, um processo (BPL) grava a hora,
+e qualquer erro vai para o Event Log da production. Fonte: Open-Meteo (sem chave, CC BY 4.0). Por
+padrao o app usa uma gravacao da previsao feita hoje, guardada no repositorio, para que a historia
+seja a mesma sempre que alguem rodar. Com `weatherMode=live` ele busca a previsao do dia e, se a
+internet falhar, volta para a gravacao e avisa.
+
+A previsao gravada tem duas frentes de chuva na semana de 11/12: segunda 14/12 (30 mm, 99% la fora)
+e quinta 17/12.
+
+### O que sai: uma issue por periodo, escrita como registro de acao corretiva
+
+Um "periodo" e uma sequencia de horas em que a zona fica acima do limite de atencao. Cada periodo
+vira uma issue no SCO, pela API de dados do proprio SCO, com o que um registro de acao corretiva
+precisa: leitura, limite, desvio, acao, responsavel e verificacao. Resultado para a semana de 11/12:
+
+| Zona | Quando | Pico | Nivel | Acao sugerida |
+|---|---|---|---|---|
+| Perimetro | sex 11/12 madrugada | 60% | atencao | levar 50 lotes de biscoito e snack para o centro, que fica em 49% |
+| Perimetro | seg 14/12 08h ate ter 10h | 83% | critico | desumidificador e portas da doca fechadas entre caminhoes |
+| Centro | seg 14/12 | 73% | critico | idem (o centro tambem passa do limite das bebidas) |
+| Doca | seg 14/12 e qui 17/12 | 96% | critico | levar as 4 caixas de embalagem para o centro |
+
+A regra da acao: se o centro fica abaixo do limite durante o periodo, mover o estoque e o mais barato;
+se nao fica, a saida e secar a zona. Quando o periodo ja comecou, a acao diz "agora", e nao "antes de"
+uma hora que ja passou.
+
+O registro completo fica na nossa tabela `HumiditySpell`, com o mesmo uid da issue
+(`HUM-zona-aaaammddhh`). A issue do SCO guarda os numeros, porque o SCO limita a descricao a 128
+caracteres e os dados da issue a 512. Descobrimos isso quando a API recusou a primeira issue.
+
+Rodar de novo nao duplica nada: o uid e fixo por zona e hora de inicio. E uma issue que alguem ja
+fechou continua fechada; a reexecucao so atualiza o texto.
+
+### O KPI
+
+`HumidityCriticalHours`: horas-zona acima do limite de acao nos proximos 7 dias, por zona, em cima de
+um cubo novo (`BOZoneHumidity`). Menor e melhor: atencao a partir de 1 hora, alerta a partir de 6.
+Hoje: 68 horas-zona.
+
+### O que deu errado no caminho
+
+- `hour` e `level` sao palavras reservadas do SQL do IRIS. As colunas viraram `readingHour` e
+  `riskLevel`. Depois varremos todas as nossas propriedades contra a lista de reservadas do IRIS;
+  so sobrou `time`, numa mensagem interna (ver a revisao).
+- A categoria do produto se chama `productCategory`, nao `category`.
+- O pipeline de clima mandava uma hora por vez e esperava a resposta: lento. Passou a enviar sem
+  esperar, com 4 processos gravando em paralelo. A espera do instalador agora conta so as horas
+  gravadas depois do inicio da carga, entao uma segunda execucao espera o arquivo novo de verdade.
+- A carga do dataset do concurso usa o servidor Java do IRIS. Se ele ainda esta subindo, algumas
+  tabelas carregam 0 linhas e so aparece uma mensagem, sem erro. A conferencia de contagens da
+  etapa 1 pegou (Supplier, Customer e Location com 0). Agora o instalador sobe o servidor Java antes
+  da carga e falha se ele nao subir.
+
+### A conferencia
+
+O instalador confere, contra SQL:
+
+- uma estimativa por zona para cada hora de clima (768 horas x 3 zonas = 2304);
+- horas criticas por zona no cubo = horas criticas no SQL, com o limite de cada zona calculado de novo
+  a partir do estoque que ela guarda;
+- um periodo, uma issue no SCO.
+
+Dois testes negativos:
+
+1. Apagamos uma issue pela API do SCO. A conferencia falhou com "9 spells but 8 SCO issues". Rodando a
+   avaliacao de novo, a issue voltou e a conferencia passou.
+2. Mudamos uma hora do centro para 99% direto na tabela, sem refazer o cubo. A conferencia falhou com
+   "CORE critical hours cube 12 sql 13". Refeita a estimativa, passou.
+
+Build do zero com as etapas 1 a 4: todas as 17 tabelas carregadas, clima pelo pipeline, todas as
+conferencias passaram (`CHECK: OK`).
+
+### Revisao da etapa 4 e do conjunto 1-4
+
+- Tudo que e estimado diz que e estimado, e os limites que sao suposicao nossa estao marcados. OK.
+- Issues criadas pela API do SCO, nunca direto na tabela; idempotentes; nao reabrem issue fechada. OK.
+- Funciona sem internet (gravacao no repositorio) e com internet (modo live, com volta automatica). OK.
+- Instalador inteiro rodado de novo por cima: dados pulados, clima recarregado, tudo conferido. OK.
+- Furo: o cubo de umidade so e refeito pelo instalador. Quando o clima for atualizado no dia a dia,
+  precisa de uma tarefa agendada que recarregue o clima, refaca a estimativa e o cubo. Etapa 5.
+- Furo: a mensagem do pipeline tem um campo chamado `time` (tambem reservado). Nao atrapalha, porque
+  ninguem consulta essa tabela por SQL, mas fica anotado.
+- Furo: o modelo de zonas nao foi calibrado com sensor real (nao ha sensor no dataset). Os parametros
+  estao numa tabela e podem ser ajustados sem mexer no codigo.

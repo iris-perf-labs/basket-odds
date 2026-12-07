@@ -14,10 +14,13 @@ ClassMethod Run(dataDir As %String) As %Status
         $$$ThrowOnError(..Security())
         $$$ThrowOnError(..LoadDataset(dataDir))
         $$$ThrowOnError(..CheckDataset())
+        $$$ThrowOnError(..Humidity())
         $$$ThrowOnError(##class(BasketOdds.Setup.KPIs).Register())
         $$$ThrowOnError(##class(BasketOdds.Setup.KPIs).Check())
         $$$ThrowOnError(..WebApp())
         $$$ThrowOnError(##class(BasketOdds.Setup.LotsCheck).Run())
+        $$$ThrowOnError(##class(BasketOdds.Humidity.Assess).Run())
+        $$$ThrowOnError(##class(BasketOdds.Setup.HumidityCheck).Run())
         write "CHECK: OK", !
     } catch ex {
         set sc = ex.AsStatus()
@@ -40,6 +43,19 @@ ClassMethod Security() As %Status
     $$$ThrowOnError(##class(Security.Applications).Modify("/csp/sc", .props))
     write "Security: passwords unexpired, analytics enabled on /csp/sc", !
     quit $$$OK
+}
+
+/// Task 3 data path: registers the weather Data Integration pipeline on the
+/// SCO production, drops the weather file in its inbox, waits for the
+/// pipeline to load it, then estimates humidity per zone.
+ClassMethod Humidity() As %Status
+{
+    $$$QuitOnError(##class(BasketOdds.Setup.Production).Install())
+    set since = $zdatetime($horolog, 3)
+    $$$QuitOnError(##class(BasketOdds.Weather.Feed).Fetch($get(^BasketOdds.Config("weatherMode"), "snapshot"), , .rows))
+    $$$QuitOnError(##class(BasketOdds.Setup.Production).WaitForWeather(rows, since))
+    $$$QuitOnError(##class(BasketOdds.Humidity.Model).Seed())
+    quit ##class(BasketOdds.Humidity.Model).Run()
 }
 
 /// Creates or updates the web application of our REST API. Password login
@@ -72,12 +88,35 @@ ClassMethod LoadDataset(dataDir As %String) As %Status
         write "Dataset: already loaded, skipping", !
         quit $$$OK
     }
+    // LOAD DATA runs on the Java external server. If that server is still
+    // starting, some tables load 0 rows with only a message, so start it first.
+    $$$ThrowOnError(..JavaServer())
     set start = $zh
     do ##class(SC.Core.Util.DataLoader).LoadData(dataDir)
     set bomDir = dataDir _ "bom/"
     do ..PrepareBOM(dataDir _ "BOM.csv", bomDir _ "bom.csv")
     do ##class(SC.Core.Util.DataLoader).LoadBOM(bomDir)
     write !, "Dataset: loaded in ", $fnumber($zh - start, , 0), " s", !
+    quit $$$OK
+}
+
+/// Starts the Java external server used by LOAD DATA, with a few tries,
+/// and fails if it is still not running.
+ClassMethod JavaServer() As %Status
+{
+    set name = "%Java Server"
+    for try = 1:1:3 {
+        quit:$system.external.isServerRunning(name)
+        try {
+            do $system.external.startServer(name)
+        } catch ex {
+            write "Java server: try ", try, " failed (", ex.DisplayString(), ")", !
+        }
+    }
+    if '$system.external.isServerRunning(name) {
+        quit $$$ERROR($$$GeneralError, "The Java external server did not start, so LOAD DATA cannot run")
+    }
+    write "Java server: running", !
     quit $$$OK
 }
 

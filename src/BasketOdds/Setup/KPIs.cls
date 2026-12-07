@@ -36,15 +36,46 @@ ClassMethod Definitions() As %DynamicArray
             }
         })
     }
+    // Task 3. Lower is better: watch from 1 critical hour, warn from 6.
+    do list.%Push({
+        "name": "HumidityCriticalHours",
+        "label": "Critical humidity hours, next 7 days",
+        "description": "Zone-hours in the next 7 days above the act-now limit of the most sensitive stock in the zone.",
+        "type": "DeepSee",
+        "baseObject": "Location",
+        "status": "active",
+        "watchingThreshold": 1,
+        "warningThreshold": 6,
+        "issueKpi": false,
+        "deepseeKpiSpec": {
+            "namespace": "SC",
+            "cube": "BOZoneHumidity",
+            "kpiMeasure": "%COUNT",
+            "valueType": "raw",
+            "kpiConditions": ["[risk].[H1].[level].&[Critical]", "[window].[H1].[period].&[Next7Days]"],
+            "baseConditions": [],
+            "kpiDimensions": [
+                {"name": "zone", "label": "Zone", "cubeDimension": "[zone].[H1].[code]"}
+            ]
+        }
+    })
     quit list
 }
+
+/// Cubes behind the KPIs, built in this order.
+Parameter CUBES = "BOSupplierDelivery,BOZoneHumidity";
 
 /// Builds the cube and creates or updates every KPI.
 ClassMethod Register() As %Status
 {
-    set sc = ##class(%DeepSee.Utils).%BuildCube("BOSupplierDelivery", 0, 0)
+    do ##class(BasketOdds.Humidity.Rules).Reset()
+    for i = 1:1:$length(..#CUBES, ",") {
+        set cube = $piece(..#CUBES, ",", i)
+        set sc = ##class(%DeepSee.Utils).%BuildCube(cube, 0, 0)
+        quit:$$$ISERR(sc)
+        write "Cube: ", cube, " built", !
+    }
     quit:$$$ISERR(sc) sc
-    write "Cube: BOSupplierDelivery built", !
     // The SCO KPI API is written for REST calls and sets the HTTP status on
     // %response, so it needs one even when called from inside IRIS.
     new %response

@@ -1,0 +1,167 @@
+/// Task 3: finds humidity spells in the next 7 days, zone by zone, and opens
+/// one SCO issue per spell, written as a corrective-action record.
+Class BasketOdds.Humidity.Assess
+{
+
+Parameter DAYS = 7;
+
+Parameter OWNER = "Warehouse shift lead";
+
+/// Runs the whole assessment. Safe to run again: spells and issues are
+/// keyed by zone and first hour, so a re-run updates instead of duplicating.
+ClassMethod Run(Output spells As %Integer) As %Status
+{
+    set sc = $$$OK
+    set spells = 0
+    try {
+        do ##class(BasketOdds.Humidity.Rules).Reset()
+        set asOf = ##class(BasketOdds.Config).AsOf()
+        set from = $zdate(asOf, 3) _ " 00:00:00"
+        set to = $zdate(asOf + ..#DAYS, 3) _ " 00:00:00"
+        set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT code, name FROM BasketOdds_Data.Zone ORDER BY code")
+        while rs.%Next() {
+            set limits = ##class(BasketOdds.Humidity.Rules).ZoneLimits(rs.code)
+            continue:limits=""
+            kill found
+            do ..FindSpells(rs.code, limits, from, to, .found)
+            for i = 1:1:$get(found) {
+                $$$ThrowOnError(..Record(rs.code, rs.name, limits, found(i), asOf))
+                set spells = spells + 1
+            }
+        }
+        write "Humidity: ", spells, " spell(s) in the next ", ..#DAYS, " days, one issue each", !
+    } catch ex {
+        set sc = ex.AsStatus()
+    }
+    quit sc
+}
+
+/// found(n) = $listbuild(start, end, hours, peak, peakHour, critical 0/1)
+ClassMethod FindSpells(zone As %String, limits As %List, from As %String, to As %String, ByRef found)
+{
+    set warn = $list(limits, 1)
+    set critical = $list(limits, 2)
+    set sql = "SELECT readingHour, relativeHumidity FROM BasketOdds_Data.ZoneHumidity "
+        _ "WHERE zoneCode = ? AND readingHour >= ? AND readingHour < ? ORDER BY readingHour"
+    set rs = ##class(%SQL.Statement).%ExecDirect(, sql, zone, from, to)
+    set open = 0
+    while rs.%Next() {
+        set rh = rs.relativeHumidity
+        if rh > warn {
+            if 'open {
+                set open = 1, start = rs.readingHour, peak = rh, peakHour = rs.readingHour, hours = 0, crit = 0
+            }
+            set hours = hours + 1, last = rs.readingHour
+            if rh > peak {
+                set peak = rh, peakHour = rs.readingHour
+            }
+            set:rh>critical crit = 1
+        } elseif open {
+            set open = 0
+            set found($increment(found)) = $listbuild(start, last, hours, peak, peakHour, crit)
+        }
+    }
+    if open {
+        set found($increment(found)) = $listbuild(start, last, hours, peak, peakHour, crit)
+    }
+}
+
+ClassMethod Record(zone As %String, zoneName As %String, limits As %List, spell As %List, asOf As %Date) As %Status
+{
+    set $listbuild(start, end, hours, peak, peakHour, crit) = spell
+    set $listbuild(warn, critical, category) = limits
+    set uid = "HUM-" _ zone _ "-" _ $translate($extract(start, 1, 13), "- :", "")
+
+    // Stock exposed: categories in the zone whose own watch limit the peak passes.
+    set sql = "SELECT %EXACT(p.productCategory) AS category, COUNT(*) AS lots, SUM(i.quantity) AS units "
+        _ "FROM BasketOdds_Data.LotSlot s "
+        _ "JOIN SC_Data.ProductInventory i ON i.uid = s.lotUid "
+        _ "JOIN SC_Data.Product p ON p.uid = i.productId "
+        _ "JOIN BasketOdds_Data.HumidityLimit l ON l.category = p.productCategory "
+        _ "WHERE s.zoneCode = ? AND i.quantity > 0 AND CAST(i.expirationDate AS DATE) >= ? AND l.warnAbove < ? "
+        _ "GROUP BY %EXACT(p.productCategory) ORDER BY 2 DESC"
+    set rs = ##class(%SQL.Statement).%ExecDirect(, sql, zone, asOf, peak)
+    set lots = 0, units = 0, cats = ""
+    while rs.%Next() {
+        set lots = lots + rs.lots, units = units + rs.units
+        set cats = cats _ $listbuild(rs.category)
+    }
+    set categories = $listtostring(cats, ", ")
+
+    // Corrective action: if the core racks stay under the limit during the
+    // spell, moving the stock there is the cheapest fix; otherwise dry the zone.
+    set coreMax = ..MaxHumidity("CORE", start, end)
+    if (zone '= "CORE") && (coreMax '= "") && (coreMax <= warn) {
+        set action = "Move " _ lots _ " lots (" _ units _ " units) of " _ categories _ " from " _ zoneName
+            _ " to the core racks " _ $select(##class(BasketOdds.Cube.Fn).Day(start) = asOf && ($extract(start, 12, 16) = "00:00"): "now, the spell is already under way", 1: "before " _ ..Plain(start)) _ ". The core stays at or below " _ coreMax _ "% in this period."
+    } else {
+        set action = "Run the dehumidifier in " _ zoneName _ " and keep the dock doors closed between trucks from "
+            _ ..Plain(start) _ " until " _ ..Plain(end) _ "."
+    }
+    set verification = "After " _ ..Plain(end) _ ": open one case per exposed lot, check texture and packaging, and write the result on this issue."
+
+    set obj = ##class(BasketOdds.Data.HumiditySpell).UidIndexOpen(uid)
+    set:'$isobject(obj) obj = ##class(BasketOdds.Data.HumiditySpell).%New()
+    set obj.uid = uid, obj.zoneCode = zone, obj.startHour = start, obj.endHour = end, obj.hours = hours
+    set obj.peakHumidity = peak, obj.peakHour = peakHour, obj.riskLevel = $select(crit: "Critical", 1: "Watch")
+    set obj.limitCategory = category, obj.warnAbove = warn, obj.criticalAbove = critical
+    set obj.lots = lots, obj.units = units, obj.categories = categories
+    set obj.action = action, obj.owner = ..#OWNER, obj.verification = verification, obj.assessedAsOf = asOf
+    $$$ThrowOnError(obj.%Save())
+
+    // SCO keeps issue text short (description 128, issueData 512 characters),
+    // so the issue carries the numbers and the full corrective-action record
+    // stays in BasketOdds_Data.HumiditySpell under the same uid.
+    set data = {
+        "zone": (zone),
+        "peakRH": (peak),
+        "peakHour": (peakHour),
+        "watchAbove": (warn),
+        "actAbove": (critical),
+        "limitCategory": (category),
+        "hoursAbove": (hours),
+        "from": (start),
+        "to": (end),
+        "lots": (lots),
+        "units": (units),
+        "action": ($select(action [ "core racks": "move to core racks", 1: "dehumidify zone")),
+        "owner": (..#OWNER),
+        "record": "BasketOdds_Data.HumiditySpell",
+        "estimated": true
+    }.%ToJSON()
+    if $length(data) > 512 {
+        quit $$$ERROR($$$GeneralError, "Issue data for " _ uid _ " is " _ $length(data) _ " characters, SCO keeps 512")
+    }
+    set issue = {
+        "uid": (uid),
+        "description": ($extract("Humidity " _ $select(crit: "critical", 1: "watch") _ ": " _ zoneName _ " " _ peak
+            _ "% " _ ..Plain(peakHour) _ " (" _ category _ " limit " _ warn _ "%), " _ lots _ " lots", 1, 128)),
+        "triggerType": "externalEvent",
+        "triggerObjectId": "BasketOdds.Humidity.Assess",
+        "impactedObjectType": "Location",
+        "impactedObjectId": "LOC-WARE-001",
+        "status": "open",
+        "severity": ($select(crit: 2, 1: 3)),
+        "urgency": ($select(##class(BasketOdds.Cube.Fn).Day(start) - asOf <= 1: 1, crit: 2, 1: 3)),
+        "issueData": (data)
+    }
+    quit ##class(BasketOdds.SCO.Issues).Upsert(issue)
+}
+
+ClassMethod MaxHumidity(zone As %String, from As %String, to As %String) As %Integer
+{
+    &sql(SELECT MAX(relativeHumidity) INTO :peak FROM BasketOdds_Data.ZoneHumidity
+         WHERE zoneCode = :zone AND readingHour >= :from AND readingHour <= :to)
+    quit $select(SQLCODE = 0: peak, 1: "")
+}
+
+/// "Mon Dec 14, 08:00" from "2026-12-14 08:00:00".
+ClassMethod Plain(timestamp As %String) As %String
+{
+    set day = ##class(BasketOdds.Cube.Fn).Day(timestamp)
+    set text = $zdate(day, 2)
+    quit $piece("Sun Mon Tue Wed Thu Fri Sat", " ", $zdate(day, 10) + 1) _ " "
+        _ $piece(text, " ", 2) _ " " _ (+$piece(text, " ", 1)) _ ", " _ $extract(timestamp, 12, 16)
+}
+
+}
