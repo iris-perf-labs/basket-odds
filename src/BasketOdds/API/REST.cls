@@ -16,6 +16,7 @@ XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
   <Route Url="/shelf" Method="GET" Call="Shelf"/>
   <Route Url="/buy" Method="GET" Call="Buy"/>
   <Route Url="/backtest" Method="GET" Call="Backtest"/>
+  <Route Url="/health" Method="GET" Call="Health"/>
 </Routes>
 }
 
@@ -77,6 +78,17 @@ ClassMethod Backtest() As %Status
 {
     try {
         write ##class(BasketOdds.API.Backtest).Report().%ToJSON()
+    } catch ex {
+        do ..Fail(ex)
+    }
+    quit $$$OK
+}
+
+/// GET /health
+ClassMethod Health() As %Status
+{
+    try {
+        write ##class(BasketOdds.API.Health).Report().%ToJSON()
     } catch ex {
         do ..Fail(ex)
     }

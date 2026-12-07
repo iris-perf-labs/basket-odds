@@ -716,3 +716,66 @@ conferencia apontou as tres. Desfeito, voltou a passar.
 - O desempate entre fornecedores com o mesmo prazo vai para quem tem mais historico de entrega da peca.
 - A rodada do motor passou de cerca de 40 s para cerca de 65 s, por causa de tres simulacoes de prova.
 - Furo: preco por fornecedor nao entra; o valor usa o custo medio da peca, como na parte 3.
+
+## Etapa 5, parte 5: KPI de validade, backtest e saude dos dados
+
+### KPI "estoque que nao pode ir para loja"
+
+Quarto KPI no SCO, ao lado dos de fornecedor e de umidade: a parcela das unidades em estoque que ja venceu
+ou tem 21 dias ou menos de validade. Cubo proprio (BOShelfLife) sobre o estoque do SCO, medida em unidades
+(nao em lotes) e tipo percentual. Valor em 11/12: 57% (69.660 de 122.783 unidades), calculado pelo proprio
+SCO. Faixa amarela a partir de 10%, vermelha a partir de 20%, entao ele abre vermelho, e deve abrir.
+
+Conferencia: unidades por item e por situacao, cubo contra SQL com a regra dos 21 dias escrita no SQL.
+Teste negativo: com 20 dias no SQL, a conferencia apontou PART004, PART007 e PART011, os mesmos lotes da
+fronteira das partes anteriores.
+
+### Backtest: as chances acertam?
+
+Pergunta testada: "esta remessa, ainda a caminho, chega ate o ETA?". Origem movel: em cada dia de 25/11 a
+10/12 o motor so conhecia as entregas ja feitas ate aquele dia, deu a chance de cada remessa em transito com
+o mesmo codigo da simulacao, e a chegada real respondeu.
+
+- 3.092 perguntas, 1.386 remessas, 16 dias de corte. 58,5% chegaram ate o ETA.
+- Brier do motor 0,207 contra 0,269 de dar a todos a taxa historica: 23% melhor.
+- Confiabilidade: nas faixas de 20% a 90% a chance dada e o que aconteceu ficam a poucos pontos (ex.: 54%
+  dado, 54% aconteceu). Na faixa de 90% a 100% o motor e otimista: deu 96%, aconteceram 77%. Fica dito na
+  API, nao escondido.
+- A mesma remessa e perguntada em varios dias, entao as perguntas nao sao independentes. Tambem dito.
+
+Conferencia: por SQL, corte a corte, quantas remessas estavam em transito com ETA no periodo e quantas
+chegaram ate o ETA. Bate: 3.092 e 1.810.
+
+Teste negativo que ensinou algo: incluir o proprio dia do corte no ETA fez o ganho subir de 23% para 45%. E
+ganho falso: pergunta sobre remessas que ja se sabe que atrasaram. A conferencia pegou a diferenca.
+
+O campo de previsao de chegada do proprio SCO esta vazio nos dados, entao nao ha previsao do SCO para
+comparar.
+
+### Saude dos dados
+
+Doze regras sobre as tabelas que o motor le, cada uma com quantas linhas olha, quantas quebram e o que o app
+faz com elas. Nota por tabela: parcela das linhas que nao quebram nenhuma regra.
+
+- Estoque 92,5: 8 lotes vencidos ainda contados como estoque, 1 lote zerado.
+- Linhas de compra 98,4: 48 linhas de pedidos abertos ja recebidas por inteiro (status desatualizado).
+- Remessas 97,3: 48 em transito com ETA ja passado (o motor so sorteia atrasos que ainda podem acontecer).
+- Pedidos de venda 99,6: 16 abertos sem nada a entregar.
+- Sem nenhum registro orfao, nenhuma entrega acima do pedido, nenhum produto sem receita.
+
+Conferencia: os numeros do painel batem com o que o motor fez. Pedidos abertos 520 menos 16 desatualizados =
+504 pedidos nas chances; 8 lotes vencidos no painel = 8 na perda por validade. Teste negativo: somando 1 nas
+duas regras, a conferencia apontou as duas.
+
+APIs novas: `GET /backtest` e `GET /health`.
+
+### Revisao da etapa 5 inteira
+
+- Tudo o que o motor responde tem conferencia independente no instalador: chances (pedidos, plano),
+  perda por validade, plano de compra, KPI de validade, backtest e saude dos dados. Cada uma com teste
+  negativo registrado aqui.
+- Nenhum numero novo mudou um numero antigo: 308,9 pedidos no prazo, 4.817,2 cestas do plano, US$ 885.010
+  de perda projetada continuam os mesmos.
+- Furos conhecidos: o backtest cobre o atraso de fornecedor (a maior incerteza), nao o pedido inteiro, porque
+  o estoque de 01/12 nao pode ser reconstruido lote a lote com os dados. Capacidade e preco por fornecedor
+  nao existem nos dados.
