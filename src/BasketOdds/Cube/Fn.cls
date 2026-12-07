@@ -43,6 +43,17 @@ ClassMethod DaysLate(target As %String, actual As %String) As %Integer
     quit actualDay - targetDay
 }
 
+/// Shelf life of a lot on the business date: Expired, Under21Days (cannot
+/// ship to a store, the store needs 21 days) or StoreReady. NoDate when the
+/// lot has no expiration date.
+ClassMethod Shelf(expiration As %String) As %String
+{
+    set day = ..Day(expiration)
+    quit:day="" "NoDate"
+    set asOf = ##class(BasketOdds.Config).AsOf()
+    quit $select(day < asOf: "Expired", day <= (asOf + 21): "Under21Days", 1: "StoreReady")
+}
+
 /// Calendar day of a timestamp ("YYYY-MM-DD hh:mm:ss"), or empty.
 ClassMethod Day(timestamp As %String) As %Date
 {

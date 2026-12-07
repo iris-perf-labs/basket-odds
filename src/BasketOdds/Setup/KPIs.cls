@@ -59,11 +59,35 @@ ClassMethod Definitions() As %DynamicArray
             ]
         }
     })
+    // Shelf life. Lower is better: watch from 10% of the units, warn from 20%.
+    do list.%Push({
+        "name": "StockNotStoreReady",
+        "label": "Stock that cannot ship to a store",
+        "description": "Share of units on hand that are expired or have 21 days of shelf life or less: discard or use another way.",
+        "type": "DeepSee",
+        "baseObject": "ProductInventory",
+        "status": "active",
+        "watchingThreshold": 10,
+        "warningThreshold": 20,
+        "issueKpi": false,
+        "deepseeKpiSpec": {
+            "namespace": "SC",
+            "cube": "BOShelfLife",
+            "kpiMeasure": "units",
+            "valueType": "percentage",
+            "kpiConditions": ["[store].[H1].[ready].&[No]"],
+            "baseConditions": ["[stock].[H1].[onHand].&[Yes]"],
+            "kpiDimensions": [
+                {"name": "item", "label": "Item", "cubeDimension": "[item].[H1].[id]"},
+                {"name": "shelf", "label": "Shelf life", "cubeDimension": "[shelf].[H1].[status]"}
+            ]
+        }
+    })
     quit list
 }
 
 /// Cubes behind the KPIs, built in this order.
-Parameter CUBES = "BOSupplierDelivery,BOZoneHumidity";
+Parameter CUBES = "BOSupplierDelivery,BOZoneHumidity,BOShelfLife";
 
 /// Builds the cube and creates or updates every KPI.
 ClassMethod Register() As %Status
@@ -153,9 +177,56 @@ ClassMethod Check() As %Status
     }
     write "KPI check: delivered ", $list(totals, 1), ", on time vs requested ", $list(totals, 2),
         ", on time vs committed ", $list(totals, 3), " (as of ", asOf, ")", !
+    set sc = ..CheckShelf(.errors)
+    quit:$$$ISERR(sc) sc
     if errors '= "" {
         quit $$$ERROR($$$GeneralError, "Cube differs from SQL: " _ $listtostring(errors, "; "))
     }
+    quit $$$OK
+}
+
+/// Shelf-life cube against SQL: units on hand per item and shelf-life status,
+/// with the 21-day rule written out here in SQL, not through the cube function.
+ClassMethod CheckShelf(ByRef errors As %List) As %Status
+{
+    set asOf = ##class(BasketOdds.Config).AsOf()
+    set sql = "SELECT %EXACT(productId) AS item, CASE WHEN CAST(expirationDate AS DATE) < ? THEN 'Expired' "
+        _ "WHEN CAST(expirationDate AS DATE) <= ? THEN 'Under21Days' ELSE 'StoreReady' END AS status, SUM(quantity) AS units "
+        _ "FROM SC_Data.ProductInventory WHERE quantity > 0 AND expirationDate IS NOT NULL GROUP BY %EXACT(productId), "
+        _ "CASE WHEN CAST(expirationDate AS DATE) < ? THEN 'Expired' WHEN CAST(expirationDate AS DATE) <= ? THEN 'Under21Days' ELSE 'StoreReady' END"
+    set rs = ##class(%SQL.Statement).%ExecDirect(, sql, asOf, asOf + 21, asOf, asOf + 21)
+    if rs.%SQLCODE < 0 {
+        quit $$$ERROR($$$SQLError, rs.%SQLCODE, rs.%Message)
+    }
+    set total = 0, notReady = 0
+    while rs.%Next() {
+        set want(rs.item, rs.status) = +rs.units, total = total + rs.units
+        set:rs.status'="StoreReady" notReady = notReady + rs.units
+    }
+    set mdx = "SELECT NON EMPTY [shelf].[H1].[status].Members ON 0, NON EMPTY [item].[H1].[id].Members ON 1 "
+        _ "FROM [BOShelfLife] WHERE ([Measures].[units], [stock].[H1].[onHand].&[Yes])"
+    set result = ##class(%DeepSee.ResultSet).%ExecuteDirect(mdx, , .sc)
+    quit:$$$ISERR(sc) sc
+    for col = 1:1:result.%GetColumnCount() {
+        do result.%GetOrdinalLabel(.clabel, 1, col)
+        for row = 1:1:result.%GetRowCount() {
+            do result.%GetOrdinalLabel(.rlabel, 2, row)
+            set got = +result.%GetOrdinalValue(col, row)
+            set item = $get(rlabel(1)), status = $get(clabel(1))
+            if got '= +$get(want(item, status)) {
+                set errors = $get(errors) _ $listbuild("shelf " _ item _ " " _ status _ " cube " _ got _ " sql " _ +$get(want(item, status)))
+            }
+            kill want(item, status)
+        }
+    }
+    set item = ""
+    for {
+        set item = $order(want(item))
+        quit:item=""
+        set errors = $get(errors) _ $listbuild("shelf " _ item _ " missing from cube")
+    }
+    write "KPI check: ", notReady, " of ", total, " units on hand cannot ship to a store (",
+        $fnumber(notReady / $select(total: total, 1: 1) * 100, "", 1), "%)", !
     quit $$$OK
 }
 
