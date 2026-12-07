@@ -44,6 +44,8 @@ comprometida mostra que todo mundo atrasa igual; a pedida mostra quem realmente 
 
 ### Subindo o Supply Chain Orchestrator
 
+Imagem `supplychainorchestrator-community:2026.1-1.7.3` (5,7 GB), subida primeiro com o compose do
+exemplo oficial, so para explorar o modelo de dados e as APIs antes de escrever nosso codigo.
 
 Problemas que apareceram e como resolvemos:
 
@@ -93,6 +95,9 @@ Dataset: SupplyShipment=1777, SupplyShipmentLine=2786, PurchaseOrder=1510, Purch
 CHECK: OK
 ```
 
+Olhando o `messages.log` achamos uma coisa que vale para qualquer maquina: o IRIS reserva por padrao
+25% da RAM do computador para cache. Num notebook de 16 GB sao 4-5 GB so para um dataset que cabe em
+poucas centenas de MB:
 
 ```
 Allocated 5082MB shared memory
@@ -101,6 +106,8 @@ Allocated 5082MB shared memory
 
 Correcao: o build ajusta o `iris.cpf` antes do primeiro start e fixa o cache em 512 MB (o dataset
 inteiro cabe com folga). A primeira tentativa usou `iris merge`, que falhou porque so funciona com a
+instancia ligada; editar as duas linhas do arquivo antes de ligar e mais simples e previsivel. Assim o
+app se comporta igual na maquina do jurado e na demo, nao importa quanta RAM ela tenha.
 
 Resultado do build limpo (sem cache):
 
@@ -125,6 +132,7 @@ Furos encontrados e o que fazer:
 
 | Furo | Risco | Quando resolver |
 |---|---|---|
+| Nao dizemos quanto tempo esperar ate o app responder | jurado acha que travou | medir build e subida antes de 18/12 e escrever no README quanto esperar e como saber que esta pronto |
 | Usuario e senha padrao (SuperUser/SYS) | demo publica aberta | etapa 7: usuario so de leitura para a demo |
 | Nao ha um comando de conferencia para o jurado rodar depois | dificil provar que instalou certo | etapa 9: `check` que roda as conferencias de todas as etapas |
 | README ainda nao existe | | etapa 10 (rascunho antes, para nao acumular) |
@@ -216,6 +224,7 @@ KPI: SupplierOnTimeCommitted created
 CHECK: OK
 ```
 
+Os valores dos KPIs pela REST do container novo sao os mesmos da tabela acima.
 
 ### Revisao da etapa 2 e do conjunto 1-2
 
@@ -226,6 +235,7 @@ CHECK: OK
 - Todo codigo em `BasketOdds.*`. OK.
 - Furo: a conferencia dos valores pela REST ainda e manual (curl). Vai para o `smoke.sh` da etapa 9.
 - Furo: o SCO arredonda percentual para cima; registrado, a nossa tela usa as contagens brutas.
+- Furo do conjunto: ainda nao dizemos no README quanto tempo esperar ate o app responder (herdado da etapa 1).
 
 ---
 
@@ -310,3 +320,4 @@ Voltamos a regra certa e a conferencia passou de novo.
 - Ideia para a etapa 5: pedir uma quantidade (`qty=120`) e receber a lista de lotes a separar, na
   ordem, para cobrir o pedido. E o que o Sam faz na pratica.
 - Furo: ainda sem especificacao OpenAPI da nossa API. Etapa 10.
+- Herdado: tempo de espera documentado no README.
