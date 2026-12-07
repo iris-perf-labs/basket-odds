@@ -1,0 +1,11 @@
+services:
+  basket-odds:
+    build: .
+    image: basket-odds:local
+    container_name: basket-odds
+    restart: unless-stopped
+    ports:
+      # Web: Basket Odds page, REST API and Management Portal
+      - "127.0.0.1:${WEB_PORT:-52773}:52773"
+      # Superserver: only needed for Power BI / ODBC
+      - "127.0.0.1:${SUPERSERVER_PORT:-1972}:1972"

@@ -1,0 +1,6 @@
+zn "SC"
+set sc = $SYSTEM.OBJ.LoadDir("/home/irisowner/app/src/BasketOdds", "ck", , 1)
+if 'sc { do $SYSTEM.Status.DisplayError(sc) do $SYSTEM.Process.Terminate(, 1) }
+set sc = ##class(BasketOdds.Setup.Installer).Run("/home/irisowner/app/data/")
+if 'sc { do $SYSTEM.Status.DisplayError(sc) do $SYSTEM.Process.Terminate(, 1) }
+halt

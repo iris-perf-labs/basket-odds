@@ -1,0 +1,6 @@
+data/*.csv
+data/bom/
+*.out
+.vscode/
+.DS_Store
+__pycache__/
