@@ -548,3 +548,48 @@ diferentes, e o plano de varias semanas. Voltamos o `%EXACT` e passou.
 - Furo: a variacao normal da expedicao (27% de atraso no historico) pesa mais que peca nos pedidos aceitos.
   O app nao tem como mexer nela; vai aparecer separada na tela, para o Sam nao cobrar fornecedor por um
   atraso que e da expedicao.
+
+## 07/12/2026 (segunda, noite) - Etapa 5, parte 2: o simulador de meta
+
+### O pedido
+
+"Quero N cestas de tal tipo ate tal dia: consigo? com que chance? se nao, o que pedir de quem e ate
+quando?" Agora isso e uma chamada da API:
+
+```
+GET /api/basketodds/v1/goal?product=PROD003&baskets=1500&by=2026-12-23
+```
+
+A meta entra depois dos pedidos ja aceitos: ela nunca tira peca prometida a uma loja.
+
+### O que a resposta traz
+
+| Campo | Exemplo (1.500 Chocolate Deluxe ate 23/12) |
+|---|---|
+| verdict, chance | "no", 0% |
+| mostWith90 | 975 cestas com 90% de chance ate 23/12 |
+| earliestDayFor90 | 04/01 para as 1.500 |
+| bottleneck | PART008, Papai Noel de chocolate |
+| por peca | falta tipica 1.394, pessimista 1.574 |
+| coming | o que cada fornecedor ja tem a caminho dessa peca e quanto deve chegar ate 23/12 |
+| orderMore | pedir mais a SUP-0001 ou SUP-0002 ate 16/12 (prazo pessimista de 7 dias no historico) |
+
+O "ate quando pedir" e planejamento reverso: a data da meta menos o prazo P90 do fornecedor, medido do
+pedido feito ate a entrega no historico. P90 e nao a media, porque quem pede pela media chega atrasado
+metade das vezes.
+
+### O que deu errado no caminho
+
+- A primeira versao achava o "dia mais cedo" com busca binaria, supondo que quanto mais tarde, mais
+  cestas. Errado: o estoque vence. Em 31/01 a regra dos 21 dias ja descarta lotes que em 04/01 ainda
+  serviam, entao a busca dizia "nunca" quando a resposta certa era "04/01". A versao nova olha todos os
+  dias em cada futuro, numa passada so. Ficou certa e 3 vezes mais rapida (8 s em vez de 27 s).
+- Entradas erradas respondem em JSON com o motivo: produto que nao e cesta (404), quantidade fora de 1 a
+  20.000, data fora do periodo ou invalida (400), sem senha (401).
+
+### Revisao
+
+- Testado fora do IRIS (23 testes no total) e pela API com os dados do concurso. OK.
+- Furo: a meta nao disputa peca com o plano de demanda, so com os pedidos aceitos. Isso e de proposito (a
+  meta e o plano que o Sam esta testando), mas a tela precisa dizer isso.
+- Furo: 8 s por pergunta. Aceitavel com um aviso de "calculando" na tela.

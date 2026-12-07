@@ -12,6 +12,7 @@ XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
 {
 <Routes>
   <Route Url="/lots/next" Method="GET" Call="NextLot"/>
+  <Route Url="/goal" Method="GET" Call="Goal"/>
 </Routes>
 }
 
@@ -24,6 +25,21 @@ ClassMethod NextLot() As %Status
             $get(%request.Data("asOf", 1)),
             $get(%request.Data("minDays", 1)),
             $get(%request.Data("location", 1)))
+        write answer.%ToJSON()
+    } catch ex {
+        do ..Fail(ex)
+    }
+    quit $$$OK
+}
+
+/// GET /goal?product=PROD003&baskets=300&by=2026-12-23
+ClassMethod Goal() As %Status
+{
+    try {
+        set answer = ##class(BasketOdds.API.Goal).Plan(
+            $get(%request.Data("product", 1)),
+            $get(%request.Data("baskets", 1)),
+            $get(%request.Data("by", 1)))
         write answer.%ToJSON()
     } catch ex {
         do ..Fail(ex)

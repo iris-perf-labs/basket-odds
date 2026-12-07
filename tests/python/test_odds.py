@@ -170,3 +170,24 @@ def test_row_order_does_not_change_the_answer():
                  inbound=list(reversed(s["inbound"])), orders=list(reversed(s["orders"])),
                  lots=list(reversed(s["lots"])))
     assert simulate(s, runs=30, seed=3) == simulate(t, runs=30, seed=3)
+
+
+def test_goal_report_points_to_supplier_and_order_by_day():
+    from basketodds.goalplan import goal_report
+    s = snapshot(lead_times={"S1|P1": [3, 4, 5, 6, 7, 8, 9, 10, 11, 12]})
+    r = goal_report(s, "A", 6, DAY + 20, runs=20)
+    # 8 P1 free by day 20 (see test_goal_respects_accepted_orders): 4 baskets, 6 asked.
+    assert r["verdict"] == "no" and r["max90"] == 4 and r["bottleneck"] == "P1"
+    p1 = next(p for p in r["parts"] if p["part"] == "P1")
+    assert p1["shortP50"] == 4
+    assert p1["coming"] == [{"supplier": "S1", "units": 10, "unitsLikelyByDue": 10, "deliveries": 1}]
+    assert p1["orderMore"][0]["supplier"] == "S1" and p1["orderMore"][0]["orderBy"] == DAY + 20 - 12
+    # No more supply is planned, so there is no later day that makes 6.
+    assert r["earliestDayForQty"] is None
+
+
+def test_earliest_day_waits_for_the_shipment():
+    from basketodds.goalplan import earliest_day
+    # 4 baskets of A are free only once shipment s1 lands on day 10.
+    assert earliest_day(snapshot(), "A", 4, DAY + 1, DAY + 40, runs=10) == DAY + 10
+    assert earliest_day(snapshot(), "A", 5, DAY + 1, DAY + 40, runs=10) is None
