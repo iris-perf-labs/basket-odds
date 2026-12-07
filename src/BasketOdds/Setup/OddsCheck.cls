@@ -74,7 +74,7 @@ ClassMethod Run() As %Status
                 set:lines.rest>0 placed(lines.productId, rs.committedShip) = $get(placed(lines.productId, rs.committedShip)) + lines.rest
             }
         }
-        kill want
+        kill want, planDay
         set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT productId, startDate, timeFrameDays, quantity FROM SC_Data.DemandPlan")
         while rs.%Next() {
             set start = ##class(BasketOdds.Cube.Fn).Day(rs.startDate), days = rs.timeFrameDays
@@ -89,6 +89,7 @@ ClassMethod Run() As %Status
                 set units = rest \ days + (i < (rest # days))
                 if (units > 0) && (day >= asOf) && (day <= horizon) {
                     set want(rs.productId, start) = $get(want(rs.productId, start)) + units
+                    set planDay(rs.productId, day) = $get(planDay(rs.productId, day)) + units
                 }
             }
         }
@@ -162,8 +163,123 @@ ClassMethod Run() As %Status
             set errors = errors _ $listbuild(badCuts _ " purchase lines to review with impossible numbers")
         }
 
+        // Buy plan. Units due per part and day, rebuilt here from the recipe:
+        // open orders (an order already late is due today), then the plan.
+        kill recipe, due
+        set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT productId, itemId, quantity FROM SC_Data.BOM "
+            _ "WHERE isAlternate IS NULL OR isAlternate = 0")
+        while rs.%Next() {
+            set recipe(rs.productId, rs.itemId) = rs.quantity
+        }
+        kill both
+        merge both("orders") = placed, both("plan") = planDay
+        set source = ""
+        for {
+            set source = $order(both(source))
+            quit:source=""
+            set p = ""
+            for {
+                set p = $order(both(source, p))
+                quit:p=""
+                set d = ""
+                for {
+                    set d = $order(both(source, p, d), 1, units)
+                    quit:d=""
+                    set day = $select(d < asOf: asOf, 1: d)
+                    set part = ""
+                    for {
+                        set part = $order(recipe(p, part), 1, per)
+                        quit:part=""
+                        set due(part, day) = $get(due(part, day)) + (units * per)
+                    }
+                }
+            }
+        }
+        set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT partId, dueDay, demand, needTypical, needP90 "
+            _ "FROM BasketOdds_Data.BuyNeed WHERE oddsRun = ? ORDER BY partId, dueDay", runId)
+        set buyWrong = "", needRows = 0, prevPart = "", prev = 0
+        kill seenDue, lastNeed
+        while rs.%Next() {
+            set needRows = needRows + 1, seenDue(rs.partId, rs.dueDay) = 1
+            set:rs.partId'=prevPart prev = 0, prevPart = rs.partId
+            if $get(due(rs.partId, rs.dueDay)) '= rs.demand {
+                set buyWrong = buyWrong _ $listbuild(rs.partId _ " " _ $zdate(rs.dueDay, 3) _ " due engine " _ rs.demand
+                    _ " sql " _ $get(due(rs.partId, rs.dueDay)))
+            }
+            if (rs.needP90 < prev) || (rs.needTypical > rs.needP90) {
+                set buyWrong = buyWrong _ $listbuild(rs.partId _ " " _ $zdate(rs.dueDay, 3) _ " need goes down or typical above 90%")
+            }
+            set prev = rs.needP90, lastNeed(rs.partId) = rs.needP90
+        }
+        set p = ""
+        for {
+            set p = $order(due(p))
+            quit:p=""
+            set d = ""
+            for {
+                set d = $order(due(p, d))
+                quit:d=""
+                set:'$data(seenDue(p, d)) buyWrong = buyWrong _ $listbuild(p _ " " _ $zdate(d, 3) _ " due day missing in the engine")
+            }
+        }
+        // Purchases add up to the 90% need, and none lasts longer than the
+        // freshest lot of the part allows (shelf life minus 21 days).
+        kill fresh, bought
+        set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT %EXACT(productId) AS item, MAX(expirationDate) AS last "
+            _ "FROM SC_Data.ProductInventory GROUP BY %EXACT(productId)")
+        while rs.%Next() {
+            set fresh(rs.item) = ##class(BasketOdds.Cube.Fn).Day(rs.last) - asOf
+        }
+        set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT partId, arriveBy, coversTo, units, supplierId, orderBy, leadDaysP90 "
+            _ "FROM BasketOdds_Data.BuyLine WHERE oddsRun = ?", runId)
+        set buyLines = 0
+        while rs.%Next() {
+            set buyLines = buyLines + 1, bought(rs.partId) = $get(bought(rs.partId)) + rs.units
+            if rs.coversTo - rs.arriveBy > ($get(fresh(rs.partId), 365) - run.mrslDays - 1) {
+                set buyWrong = buyWrong _ $listbuild(rs.partId _ " purchase lasts longer than its shelf life")
+            }
+            if (rs.supplierId '= "") && ((rs.orderBy < asOf) || (rs.orderBy + rs.leadDaysP90 '= rs.arriveBy)) {
+                set buyWrong = buyWrong _ $listbuild(rs.partId _ " order day not in time or not arrival minus lead time")
+            }
+        }
+        set p = ""
+        for {
+            set p = $order(lastNeed(p), 1, n)
+            quit:p=""
+            set:+$get(bought(p))'=n buyWrong = buyWrong _ $listbuild(p _ " bought " _ +$get(bought(p)) _ " need " _ n)
+        }
+        // Reductions: an open purchase line, never more than what is left on it.
+        kill openLine
+        set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT %EXACT(l.uid) AS uid, l.quantity - ISNULL((SELECT SUM(s.quantityShipped) "
+            _ "FROM SC_Data.SupplyShipmentLine s WHERE s.purchaseOrderLineId = l.uid), 0) AS rest "
+            _ "FROM SC_Data.PurchaseOrder p JOIN SC_Data.PurchaseOrderLine l ON l.purchaseOrderId = p.uid "
+            _ "WHERE p.orderStatus IN ('OPEN', 'PARTIALSHIP')")
+        while rs.%Next() {
+            set openLine(rs.uid) = rs.rest
+        }
+        set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT orderLineRef, units, cutUnits, keepUnits FROM BasketOdds_Data.BuyCut WHERE oddsRun = ?", runId)
+        set buyCuts = 0
+        while rs.%Next() {
+            set buyCuts = buyCuts + 1
+            if ($get(openLine(rs.orderLineRef)) '= rs.units) || (rs.cutUnits < 1) || (rs.cutUnits > rs.units) || (rs.keepUnits '= (rs.units - rs.cutUnits)) {
+                set buyWrong = buyWrong _ $listbuild(rs.orderLineRef _ " reduction does not match the open line")
+            }
+        }
+        // The promise of the reductions: no basket off the plan.
+        set check = ##class(%DynamicObject).%FromJSON(run.buyCheck)
+        if check.withCuts.basketsOnTime < (check.now.basketsOnTime - 1) {
+            set buyWrong = buyWrong _ $listbuild("reductions take baskets off: " _ check.now.basketsOnTime _ " -> " _ check.withCuts.basketsOnTime)
+        }
+        if check.withBuys.basketsOnTime < check.now.basketsOnTime {
+            set buyWrong = buyWrong _ $listbuild("purchases do not add baskets")
+        }
+        if buyWrong '= "" {
+            set errors = errors _ $listbuild("buy plan: " _ $listtostring(buyWrong, ", "))
+        }
+
         write "Odds check: run ", runId, ", ", orders, " open orders (", late, " already late, ", baskets, " baskets), ",
-            weeks, " plan weeks, ", items, " items with shelf-life loss", !
+            weeks, " plan weeks, ", items, " items with shelf-life loss; buy plan: ", needRows, " part-days, ",
+            buyLines, " purchases, ", buyCuts, " reductions", !
         if errors '= "" {
             set sc = $$$ERROR($$$GeneralError, "Odds differ: " _ $listtostring(errors, "; "))
         }

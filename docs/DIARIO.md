@@ -653,3 +653,66 @@ os tres lotes que vencem no dia 21 (PART004, PART007, PART011), os mesmos da fro
 - Valor em dolar com o custo medio de compra; o dataset nao tem custo por lote. Dito na resposta da API.
 - Furo: o motor nao sabe de demanda depois de 31/01, entao "vence sem uso" vale para a temporada.
 - Proximo: um KPI de "% do estoque vencendo" para o dashboard da tarefa 4.
+
+## Etapa 5, parte 4: plano de compra que nao deixa vencer
+
+Medir a perda nao basta: a pergunta seguinte e "quanto eu compro, de quem e ate quando, sem comprar o que
+vai vencer parado?". Isso e um extra em cima do que ja existia: as chances dos pedidos, o plano de demanda
+e a perda por validade saem identicos (308,9 pedidos no prazo, 4.817,2 cestas do plano, US$ 885.010 de
+perda projetada), so que agora com um plano de compra ao lado.
+
+### Como calcula
+
+E o calculo de necessidade liquida do MRP, com validade:
+
+1. A demanda de cada peca por dia vem das cestas, pela receita (BOM): pedidos aceitos primeiro (pedido ja
+   atrasado vence hoje), depois o plano de demanda menos os pedidos ja feitos.
+2. Em cada futuro simulado (atrasos dos fornecedores sorteados do historico, como no motor), cada peca e
+   confrontada com o estoque e com o que esta chegando, dia a dia. Um lote so conta se ja chegou e ainda
+   tem 21 dias de validade depois do dia de entrega. O que faltar e necessidade daquele dia.
+3. Nos futuros, a necessidade acumulada por dia e lida em 90% e em 50%. Essa curva e "quanto precisa ter
+   chegado ate cada dia".
+4. A curva vira compras que nao vencem: uma entrega dura o mesmo que o lote mais novo da peca, entao uma
+   compra que chega no dia A so atende entregas ate A + validade - 21 dias. A necessidade seguinte e
+   outra compra, nao uma compra maior.
+5. Fornecedor e dia do pedido: programacao para tras com o prazo de entrega de 90% do historico de cada
+   fornecedor para aquela peca. Entre os que ainda dao tempo, o que pode ser pedido por ultimo.
+6. Linhas de compra abertas que, em 9 de 10 futuros, deixam pelo menos N unidades vencerem sem uso:
+   reduzir a linha em N.
+7. Prova: compras e reducoes voltam para o motor completo (kit completo, pedidos aceitos primeiro, compra
+   nova com prazo sorteado do historico do fornecedor), com os mesmos futuros de antes.
+
+### O resultado (posicao de 11/12)
+
+- 6 compras, cerca de US$ 78,5 mil, em tres pecas (PART008, PART004, PART003). A primeira e para hoje:
+  5.367 unidades de PART008 do SUP-0001, para chegar ate 18/12. 58 unidades eram para antes e saem
+  atrasadas, e o plano diz isso.
+- Cestas no prazo: de 5.443 para 9.381 com as compras. Nenhuma unidade comprada vence sem uso.
+- 25 linhas para reduzir, cerca de US$ 48,7 mil, sem tirar nenhuma cesta do prazo (5.443 antes e depois).
+- Perda por validade: de US$ 884,5 mil para US$ 812,2 mil. Parte do ganho vem de um efeito que so a
+  simulacao completa mostra: com a peca gargalo comprada, as outras pecas da cesta deixam de ficar paradas
+  esperando e param de vencer.
+- O que sobra de perda e estoque que ja existe e nao tem demanda na temporada. Compra nao resolve; e a
+  lista "usar antes de vencer" da parte 3.
+
+A API `GET /api/basketodds/v1/buy` devolve as regras, a prova (agora, com compras, com reducoes, com as
+duas), a lista de compras com a acao em texto e a lista de reducoes. Com `?item=PART008` traz tambem a
+curva dia a dia: quanto vence de demanda e quanto ainda precisa chegar ate aquele dia.
+
+### A conferencia
+
+No instalador, por SQL e sem o codigo do motor: a demanda de cada peca em cada dia refeita da receita,
+dos pedidos e do plano (832 pares peca-dia); a curva nunca desce; as compras somam a necessidade de 90%;
+nenhuma compra dura mais que a validade permite; o dia do pedido e a chegada menos o prazo; cada reducao
+bate com a quantidade aberta da linha no SCO; e as reducoes nao tiram cesta do prazo.
+
+Teste negativo: somamos 1 unidade na demanda de PART008 em 12/12 e 1 unidade no corte de duas linhas. A
+conferencia apontou as tres. Desfeito, voltou a passar.
+
+### Revisao
+
+- Pressuposto: o fornecedor aceita a quantidade pedida (o dataset nao tem capacidade de fornecedor).
+  Registrado nas regras da API.
+- O desempate entre fornecedores com o mesmo prazo vai para quem tem mais historico de entrega da peca.
+- A rodada do motor passou de cerca de 40 s para cerca de 65 s, por causa de tres simulacoes de prova.
+- Furo: preco por fornecedor nao entra; o valor usa o custo medio da peca, como na parte 3.

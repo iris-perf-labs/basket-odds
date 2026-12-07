@@ -6,8 +6,10 @@ import datetime
 import json
 import time
 
+from .buyplan import buy_plan
 from .odds import expedite_options, simulate
 from .shelf import shelf_loss
+from .buyplan import iso
 from .source import build_snapshot
 
 HOROLOG_ZERO = datetime.date(1840, 12, 31).toordinal()
@@ -82,8 +84,36 @@ def run_and_store(execute, run_id, as_of_h, horizon_h, runs, option_runs, seed, 
                 round(expired, 1), round(expired * cost, 2))
         cuts += 1
 
+    # Buy plan: what to buy, by when and from whom, and what to cut, checked
+    # in the full simulation against the same futures as `base`.
+    bp = buy_plan(snap, runs=runs, check_runs=option_runs, seed=seed, base=base)
+    for part, curve in sorted(bp["curves"].items()):
+        for c in curve:
+            execute("INSERT INTO BasketOdds_Data.BuyNeed (oddsRun, partId, dueDay, demand, needTypical, needP90) "
+                    "VALUES (?, ?, ?, ?, ?, ?)", run_id, part, to_horolog(c["day"]), c["demand"],
+                    c["needP50"], c["needP90"])
+    line_no = {}
+    for b in bp["buys"]:
+        line_no[b["part"]] = line_no.get(b["part"], 0) + 1
+        others = "; ".join("%s by %s" % (o["supplier"], iso(o["orderBy"])) for o in b["alternatives"])
+        execute("INSERT INTO BasketOdds_Data.BuyLine (oddsRun, partId, lineNo, needDay, arriveBy, coversTo, units, "
+                "unitsTypical, unitsLate, supplierId, orderBy, leadDaysP90, alternatives, unitCost, value, "
+                "expiredUnits) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                run_id, b["part"], line_no[b["part"]], to_horolog(b["needDay"]), to_horolog(b["arriveBy"]),
+                to_horolog(b["coversTo"]), b["units"], b["unitsTypical"], b["unitsLate"], b["supplier"],
+                to_horolog(b["orderBy"]), b["leadP90"], others[:500], b["unitCost"], b["value"],
+                b["expiredMean"])
+    for c in bp["cuts"]:
+        execute("INSERT INTO BasketOdds_Data.BuyCut (oddsRun, orderLineRef, supplierId, partId, units, plannedDay, "
+                "cutUnits, keepUnits, expiredMean, value) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                run_id, c["ref"], c["supplier"], c["part"], c["units"], to_horolog(c["plannedDay"]), c["cut"],
+                c["keep"], round(c["expiredMean"], 1), c["value"])
+
     plan = result["plan"]
     return json.dumps({
+        "buyCheck": json.dumps(bp["check"]),
+        "buyLines": len(bp["buys"]),
+        "buyCuts": len(bp["cuts"]),
         "purchaseCuts": cuts,
         "shelfExpiredValue": round(sum(r["expiredValue"] for r in shelf), 2),
         "shelfUnder21Value": round(sum(r["under21Value"] for r in shelf), 2),

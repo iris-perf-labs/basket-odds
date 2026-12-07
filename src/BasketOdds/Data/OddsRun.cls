@@ -48,4 +48,10 @@ Property shelfUnder21Value As %Numeric(SCALE = 2);
 
 Property shelfProjectedValue As %Numeric(SCALE = 2);
 
+/// Buy plan (BuyLine, BuyCut) checked in the full simulation with optionRuns
+/// futures: {"now", "withBuys", "withCuts", "withBoth"} each with orders and
+/// baskets on time and shelf-life loss in US dollars, plus buyValue, cutValue
+/// and newPurchasesExpired.
+Property buyCheck As %String(MAXLEN = 2000);
+
 }

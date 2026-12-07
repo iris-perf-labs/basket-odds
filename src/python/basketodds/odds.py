@@ -140,7 +140,12 @@ def _take(lots, threshold, qty):
 # One simulated future
 # ---------------------------------------------------------------------------
 
-def run_once(prep, rng, overrides=None, watch_days=()):
+def draw_day(item, rng):
+    """Arrival day of an inbound delivery in one future."""
+    return item["base"] + rng.choice(item["ok"]) if item["ok"] else item["floor"]
+
+
+def run_once(prep, rng, overrides=None, watch_days=(), xrng=None):
     """One future.
 
     Returns:
@@ -159,11 +164,18 @@ def run_once(prep, rng, overrides=None, watch_days=()):
     for item in prep["inbound"]:
         # Always draw, so a future with an action has the same luck as the
         # future without it, delivery by delivery.
-        day = item["base"] + rng.choice(item["ok"]) if item["ok"] else item["floor"]
+        day = draw_day(item, rng)
         if item["id"] in overrides:
             # The action is a deadline: no later than this day, early stays early.
             day = min(day, max(overrides[item["id"]], item["floor"]))
-        if day <= horizon:
+        if day <= horizon and item["qty"] > 0:
+            arrivals[day].append(item)
+    # New purchases being tested (buy plan): ordered on their day, delivered
+    # after a lead time drawn from the supplier's past. Their own random
+    # stream, so the deliveries above keep the same luck with or without them.
+    for item in prep.get("extra", []):
+        day = max(item["base"] + xrng.choice(item["lead"]), as_of + 1)
+        if day <= horizon and item["qty"] > 0:
             arrivals[day].append(item)
 
     stock = defaultdict(list)
@@ -294,12 +306,20 @@ def _pct(sorted_values, q):
     return sorted_values[min(len(sorted_values) - 1, int(len(sorted_values) * q))]
 
 
-def simulate(snapshot, runs=1000, seed=20261211, overrides=None, with_plan=True):
+def simulate(snapshot, runs=1000, seed=20261211, overrides=None, with_plan=True, changes=None):
     """Runs the Monte Carlo. Returns the odds per accepted order, the expected
-    fill of the demand plan per product and week, and who causes the delays."""
+    fill of the demand plan per product and week, and who causes the delays.
+
+    changes (to test a buy plan): {"qty": {inbound id: new quantity},
+    "add": [new purchases: id, supplier, part, qty, base (order day), lead (days)]}."""
     prep = prepare(snapshot, with_plan)
+    if changes:
+        qty = changes.get("qty", {})
+        prep["inbound"] = [dict(i, qty=qty[i["id"]]) if i["id"] in qty else i for i in prep["inbound"]]
+        prep["extra"] = sorted(changes.get("add", []), key=lambda i: i["id"])
     rng = random.Random(seed)
-    inbound = {i["id"]: i for i in prep["inbound"]}
+    xrng = random.Random(seed + 7919)
+    inbound = {i["id"]: i for i in prep["inbound"] + prep.get("extra", [])}
     orders, chunks = prep["orders"], prep["plan"]
     stats = {o["id"]: {"parts": 0, "ontime": 0, "by": defaultdict(int), "ships": []} for o in orders}
     weeks = defaultdict(lambda: {"planned": 0, "ontime": [], "late": 0.0, "never": 0.0, "by": defaultdict(float)})
@@ -314,7 +334,7 @@ def simulate(snapshot, runs=1000, seed=20261211, overrides=None, with_plan=True)
     waste_by_source = defaultdict(float)
 
     for _ in range(runs):
-        res, plan, _, waste = run_once(prep, rng, overrides)
+        res, plan, _, waste = run_once(prep, rng, overrides, xrng=xrng)
         for source, qty in waste["sources"].items():
             waste_by_source[source] += qty
         for part, (stranded, expired) in waste["parts"].items():

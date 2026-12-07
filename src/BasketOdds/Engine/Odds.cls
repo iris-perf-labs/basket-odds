@@ -27,7 +27,7 @@ ClassMethod Run(Output runId As %Integer, rule As %String = "EDD") As %Status
         set summary = ##class(%DynamicObject).%FromJSON(json)
         set names = $listbuild("openOrders", "alreadyLate", "ordersOnTimeMean", "ordersOnTimeP10", "ordersOnTimeP90",
             "planBaskets", "planOnTimeMean", "planLateMean", "planNeverMean", "seconds",
-            "shelfExpiredValue", "shelfUnder21Value", "shelfProjectedValue")
+            "shelfExpiredValue", "shelfUnder21Value", "shelfProjectedValue", "buyCheck")
         set ptr = 0
         while $listnext(names, ptr, name) {
             set $property(run, name) = summary.%Get(name)
@@ -38,7 +38,8 @@ ClassMethod Run(Output runId As %Integer, rule As %String = "EDD") As %Status
             summary.planBaskets, " baskets on time, ", summary.planNeverMean, " with no parts; ",
             summary.options, " supplier options; shelf life: $", $fnumber(summary.shelfExpiredValue, ",", 0),
             " expired, $", $fnumber(summary.shelfUnder21Value, ",", 0), " under 21 days, $",
-            $fnumber(summary.shelfProjectedValue, ",", 0), " projected to expire unused by the horizon; ", summary.purchaseCuts, " purchase lines to review; ", summary.seconds, " s", !
+            $fnumber(summary.shelfProjectedValue, ",", 0), " projected to expire unused by the horizon; ", summary.purchaseCuts, " purchase lines to review; buy plan: ",
+            summary.buyLines, " purchases, ", summary.buyCuts, " lines to reduce; ", summary.seconds, " s", !
     } catch ex {
         set sc = ex.AsStatus()
     }
