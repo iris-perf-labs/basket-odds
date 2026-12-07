@@ -1,0 +1,73 @@
+/// Checks the next-lot API against plain SQL, item by item.
+Class BasketOdds.Setup.LotsCheck
+{
+
+/// For every item with stock lots, the API must agree with SQL on how many
+/// lots are usable, expired and too soon, and its chosen lot must be the
+/// usable one with the earliest expiry. PART004 is pinned to a known answer.
+ClassMethod Run() As %Status
+{
+    set sc = $$$OK
+    try {
+        set asOf = ##class(BasketOdds.Config).AsOf()
+        set cutoff = asOf + ##class(BasketOdds.API.Lots).#DEFAULTMINDAYS
+        set sql = "SELECT productId, "
+            _ "SUM(CASE WHEN quantity > 0 AND CAST(expirationDate AS DATE) > ? THEN 1 ELSE 0 END), "
+            _ "SUM(CASE WHEN quantity > 0 AND CAST(expirationDate AS DATE) < ? THEN 1 ELSE 0 END), "
+            _ "SUM(CASE WHEN quantity > 0 AND CAST(expirationDate AS DATE) BETWEEN ? AND ? THEN 1 ELSE 0 END) "
+            _ "FROM SC_Data.ProductInventory GROUP BY productId"
+        set rs = ##class(%SQL.Statement).%ExecDirect(, sql, cutoff, asOf, asOf, cutoff)
+        if rs.%SQLCODE < 0 {
+            throw ##class(%Exception.SQL).CreateFromSQLCODE(rs.%SQLCODE, rs.%Message)
+        }
+        set errors = ""
+        set totals = $listbuild(0, 0, 0)
+        while rs.%Next() {
+            set item = rs.%GetData(1)
+            set want = $listbuild(+rs.%GetData(2), +rs.%GetData(3), +rs.%GetData(4))
+            set answer = ##class(BasketOdds.API.Lots).Next(item)
+            set got = $listbuild(answer.otherUsableLots + (answer.lot '= ""), 0, 0)
+            set iter = answer.skipped.%GetIterator()
+            while iter.%GetNext(, .lot) {
+                if lot.reason = "expired" {
+                    set $list(got, 2) = $list(got, 2) + 1
+                } elseif lot.reason = "too soon to ship" {
+                    set $list(got, 3) = $list(got, 3) + 1
+                }
+            }
+            if got '= want {
+                set errors = errors _ $listbuild(item _ " api " _ $listtostring(got, "/") _ " sql " _ $listtostring(want, "/"))
+            }
+            if (answer.lot '= "") && '..IsEarliest(item, answer.lot.lotId, cutoff) {
+                set errors = errors _ $listbuild(item _ " chose " _ answer.lot.lotId _ ", not the earliest usable lot")
+            }
+            for i = 1:1:3 {
+                set $list(totals, i) = $list(totals, i) + $list(got, i)
+            }
+        }
+        set part004 = ##class(BasketOdds.API.Lots).Next("PART004").lot
+        if '$isobject(part004) || (part004.lotId '= "7c6c1fec-05e8-4c04-864c-c1be8d6d942e") {
+            set errors = errors _ $listbuild("PART004 should be lot 7c6c1fec (expires 2027-01-04)")
+        }
+        write "Lots check: usable ", $list(totals, 1), ", expired ", $list(totals, 2),
+            ", too soon ", $list(totals, 3), " (as of ", $zdate(asOf, 3), ")", !
+        if errors '= "" {
+            set sc = $$$ERROR($$$GeneralError, "Next-lot API differs from SQL: " _ $listtostring(errors, "; "))
+        }
+    } catch ex {
+        set sc = ex.AsStatus()
+    }
+    quit sc
+}
+
+/// True if no usable lot of the item expires before the chosen one.
+ClassMethod IsEarliest(item As %String, lotId As %String, cutoff As %Date) As %Boolean
+{
+    set sql = "SELECT TOP 1 uid FROM SC_Data.ProductInventory "
+        _ "WHERE productId = ? AND quantity > 0 AND CAST(expirationDate AS DATE) > ? "
+        _ "ORDER BY expirationDate, uid"
+    set rs = ##class(%SQL.Statement).%ExecDirect(, sql, item, cutoff)
+    quit rs.%Next() && (rs.uid = lotId)
+}
+
+}

@@ -1,0 +1,124 @@
+/// Task 2: which lot of an item should leave the warehouse next.
+///
+/// Rule (first expiry, first out):
+///   - the lot has stock (quantity above zero);
+///   - it has not expired as of the business date;
+///   - it does not expire within the next minDays days (default 21, "three weeks"):
+///     a lot that expires on day 21 itself is too soon. Days are calendar days.
+/// Among the lots that pass, the one that expires first wins; ties go to the
+/// lot id so the answer never changes between calls.
+///
+/// The answer also lists every lot that was passed over and why, so Sam (or a
+/// judge) can check it against the inventory table.
+Class BasketOdds.API.Lots
+{
+
+Parameter DEFAULTMINDAYS = 21;
+
+/// Returns the answer as JSON. Throws BasketOdds.API.Error for bad input.
+ClassMethod Next(item As %String, asOfText As %String = "", minDays As %String = "", location As %String = "") As %DynamicObject
+{
+    set item = $zconvert($zstrip(item, "<>W"), "U")
+    if item = "" {
+        throw ##class(BasketOdds.API.Error).New(400, "item is required, for example ?item=PART004")
+    }
+    if asOfText = "" {
+        set asOf = ##class(BasketOdds.Config).AsOf()
+    } else {
+        set asOf = $zdateh(asOfText, 3, , , , , , , "")
+        if asOf = "" {
+            throw ##class(BasketOdds.API.Error).New(400, "asOf must be a date as YYYY-MM-DD")
+        }
+    }
+    if minDays = "" {
+        set minDays = ..#DEFAULTMINDAYS
+    } elseif (minDays '? 1.3N) || (minDays > 365) {
+        throw ##class(BasketOdds.API.Error).New(400, "minDays must be a whole number from 0 to 365")
+    }
+    set minDays = +minDays
+    set cutoff = asOf + minDays
+
+    set itemName = ..ItemName(item)
+    if itemName = "" {
+        throw ##class(BasketOdds.API.Error).New(404, "Unknown item " _ item)
+    }
+
+    set answer = {
+        "item": (item),
+        "itemName": (itemName),
+        "asOf": ($zdate(asOf, 3)),
+        "minDays": (minDays),
+        "shipOnlyIfExpiresAfter": ($zdate(cutoff, 3)),
+        "rule": ("In stock, not expired, and expiring after " _ $zdate(cutoff, 3)
+            _ " (more than " _ minDays _ " days after " _ $zdate(asOf, 3) _ "). Earliest expiry first."),
+        "lot": null,
+        "skipped": [],
+        "otherUsableLots": 0
+    }
+    if location '= "" {
+        set answer.location = location
+    }
+
+    set sql = "SELECT uid, siteLocationId, quantity, quantityUom, expirationDate "
+        _ "FROM SC_Data.ProductInventory WHERE productId = ? "
+        _ $select(location '= "": "AND siteLocationId = ? ", 1: "")
+        _ "ORDER BY expirationDate, uid"
+    if location '= "" {
+        set rs = ##class(%SQL.Statement).%ExecDirect(, sql, item, location)
+    } else {
+        set rs = ##class(%SQL.Statement).%ExecDirect(, sql, item)
+    }
+    if rs.%SQLCODE < 0 {
+        throw ##class(%Exception.SQL).CreateFromSQLCODE(rs.%SQLCODE, rs.%Message)
+    }
+    set lots = 0
+    while rs.%Next() {
+        set lots = lots + 1
+        set day = ##class(BasketOdds.Cube.Fn).Day(rs.expirationDate)
+        set lot = {
+            "lotId": (rs.uid),
+            "location": (rs.siteLocationId),
+            "quantity": (+rs.quantity),
+            "unit": (rs.quantityUom),
+            "expirationDate": (rs.expirationDate)
+        }
+        if day '= "" {
+            set lot.daysLeft = day - asOf
+        }
+        if +rs.quantity <= 0 {
+            set lot.reason = "empty"
+        } elseif day = "" {
+            set lot.reason = "no expiration date"
+        } elseif day < asOf {
+            set lot.reason = "expired"
+        } elseif day <= cutoff {
+            set lot.reason = "too soon to ship"
+        } elseif answer.lot = "" {
+            set answer.lot = lot
+            continue
+        } else {
+            set answer.otherUsableLots = answer.otherUsableLots + 1
+            continue
+        }
+        do answer.skipped.%Push(lot)
+    }
+    set answer.lotsChecked = lots
+    if answer.lot = "" {
+        set answer.message = $select(
+            (lots = 0) && ($extract(item, 1, 4) = "PROD"): item _ " is a finished basket and has no stock lots. Ask for one of its parts, for example PART004.",
+            lots = 0: "No stock lots for this item.",
+            1: "No lot can ship: every lot is empty, expired or expires too soon.")
+    }
+    quit answer
+}
+
+ClassMethod ItemName(item As %String) As %String
+{
+    set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT name FROM SC_Data.Product WHERE uid = ?", item)
+    if rs.%SQLCODE < 0 {
+        throw ##class(%Exception.SQL).CreateFromSQLCODE(rs.%SQLCODE, rs.%Message)
+    }
+    quit $select(rs.%Next(): rs.name, 1: "")
+}
+
+}

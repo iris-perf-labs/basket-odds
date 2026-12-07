@@ -16,6 +16,8 @@ ClassMethod Run(dataDir As %String) As %Status
         $$$ThrowOnError(..CheckDataset())
         $$$ThrowOnError(##class(BasketOdds.Setup.KPIs).Register())
         $$$ThrowOnError(##class(BasketOdds.Setup.KPIs).Check())
+        $$$ThrowOnError(..WebApp())
+        $$$ThrowOnError(##class(BasketOdds.Setup.LotsCheck).Run())
         write "CHECK: OK", !
     } catch ex {
         set sc = ex.AsStatus()
@@ -37,6 +39,27 @@ ClassMethod Security() As %Status
     set props("DeepSeeEnabled") = 1
     $$$ThrowOnError(##class(Security.Applications).Modify("/csp/sc", .props))
     write "Security: passwords unexpired, analytics enabled on /csp/sc", !
+    quit $$$OK
+}
+
+/// Creates or updates the web application of our REST API. Password login
+/// (HTTP Basic), never unauthenticated access with %All.
+ClassMethod WebApp() As %Status
+{
+    new $namespace
+    set $namespace = "%SYS"
+    set name = "/api/basketodds/v1"
+    set props("NameSpace") = "SC"
+    set props("DispatchClass") = "BasketOdds.API.REST"
+    set props("Enabled") = 1
+    set props("AutheEnabled") = 32
+    set props("Description") = "Basket Odds REST API"
+    if ##class(Security.Applications).Exists(name) {
+        $$$ThrowOnError(##class(Security.Applications).Modify(name, .props))
+    } else {
+        $$$ThrowOnError(##class(Security.Applications).Create(name, .props))
+    }
+    write "Web app: ", name, !
     quit $$$OK
 }
 

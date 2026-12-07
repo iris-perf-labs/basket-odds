@@ -226,3 +226,87 @@ CHECK: OK
 - Todo codigo em `BasketOdds.*`. OK.
 - Furo: a conferencia dos valores pela REST ainda e manual (curl). Vai para o `smoke.sh` da etapa 9.
 - Furo: o SCO arredonda percentual para cima; registrado, a nossa tela usa as contagens brutas.
+
+---
+
+## 07/12/2026 (segunda, noite) - Etapa 3: qual lote sai primeiro (tarefa 2)
+
+### O pedido e a regra
+
+A tarefa pede uma API que recebe um item e devolve o lote em estoque que vence primeiro, pulando os
+vencidos e os que vencem "nas proximas 3 semanas". Regra que adotamos:
+
+- o lote tem quantidade acima de zero;
+- nao venceu na data de negocio (11/12/2026);
+- vence **depois** de 01/01/2027, ou seja, mais de 21 dias depois de hoje;
+- entre os que passam, sai o que vence primeiro; empate decide pelo id do lote, para a resposta nunca
+  mudar entre uma chamada e outra.
+
+### A decisao da fronteira
+
+Tres lotes vencem exatamente no dia 21 (01/01/2027): Gingerbread Cookies (70 un.), Milk Chocolate
+Truffles (2900 un.) e Honey Roasted Cashews (410 un.). Alguem perguntou no forum do concurso se esse
+lote "ja e cedo demais" e a organizacao nao respondeu ate hoje.
+
+Escolhemos: **vencer no dia 21 e cedo demais**. "Nas proximas 3 semanas" inclui o dia 21, e em
+comida e melhor errar para o lado seguro: a cesta ainda vai ser entregue e ficar na casa de alguem.
+Como e uma escolha, ela aparece escrita em toda resposta (`rule`, `shipOnlyIfExpiresAfter`) e da para
+mudar na chamada com `minDays=20`. Com `minDays=20` o lote de 01/01 do gingerbread passa a ser o
+escolhido, o que confirma que a fronteira esta no lugar certo.
+
+### O que a API devolve
+
+`GET /api/basketodds/v1/lots/next?item=PART004`
+
+```
+lot:      7c6c1fec...  93 un.  vence 2027-01-04  (24 dias)
+skipped:  dfed08d5...  320 un. vencido ha 11 dias
+          79a7fc07...  30 un.  4 dias   - cedo demais
+          aaa39af4...  30 un.  9 dias   - cedo demais
+          efcbef4a...  30 un.  13 dias  - cedo demais
+          d205327a...  70 un.  21 dias  - cedo demais (a fronteira)
+otherUsableLots: 3
+```
+
+A resposta nao traz so o lote: traz tambem cada lote que foi pulado e por que. O Sam (ou o jurado)
+confere com a tabela de estoque sem precisar confiar na gente.
+
+Casos de borda testados:
+
+| Chamada | Resposta |
+|---|---|
+| `item=part001` (minusculo) | 200, Candy Canes, pula o lote vazio |
+| `item=PROD001` (uma cesta) | 200, `lot: null` e "e uma cesta pronta, peca uma das pecas, por exemplo PART004" |
+| `item=NOPE` | 404 em JSON |
+| sem `item` | 400 com exemplo de uso |
+| `minDays=abc`, `asOf=2026-02-30` | 400 em JSON |
+| sem senha | 401 |
+
+### A conferencia
+
+O instalador confere a API contra SQL para todos os 16 itens: quantos lotes usaveis, vencidos e
+cedo demais, e se o lote escolhido e mesmo o usavel que vence primeiro. Total: 57 usaveis, 8
+vencidos, 54 cedo demais. Bate com a analise em pandas do dia 1.
+
+Teste negativo (a licao da etapa 2): trocamos `<=` por `<` na regra da fronteira, de proposito. A
+conferencia falhou apontando exatamente os tres lotes do dia 21:
+
+```
+PART004 api 5/1/3 sql 4/1/4; PART004 chose d205327a..., not the earliest usable lot
+PART007 api 5/1/2 sql 4/1/3; PART011 api 4/0/4 sql 3/0/5
+```
+
+Voltamos a regra certa e a conferencia passou de novo.
+
+### Revisao da etapa 3 e do conjunto 1-3
+
+- Conferencia contra SQL e pandas, com teste negativo. OK.
+- Sem relogio real na regra; o "hoje" vem da configuracao ou do parametro `asOf`. OK.
+- Erros sempre em JSON com codigo; erro inesperado vai para o log do IRIS sem expor detalhes. OK.
+- API com senha (nada de acesso anonimo com `%All`, que vimos em concorrentes). OK.
+- Instalador rodado de novo por cima: pula os dados, atualiza KPIs e web app, confere tudo. OK.
+- Furo: a API nao sabe quanto de cada lote ja esta reservado para pedidos abertos. O dataset nao
+  liga pedido a lote, entao nao ha como saber; vai escrito no README como limite.
+- Ideia para a etapa 5: pedir uma quantidade (`qty=120`) e receber a lista de lotes a separar, na
+  ordem, para cobrir o pedido. E o que o Sam faz na pratica.
+- Furo: ainda sem especificacao OpenAPI da nossa API. Etapa 10.
