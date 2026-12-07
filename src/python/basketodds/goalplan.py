@@ -37,7 +37,7 @@ def earliest_day(snapshot, product, qty, due, horizon, runs=100, seed=20261211, 
     days = list(range(due, horizon + 1))
     hits = defaultdict(int)
     for _ in range(runs):
-        _, _, snaps = run_once(prep, rng, watch_days=days)
+        _, _, snaps, _ = run_once(prep, rng, watch_days=days)
         for d in days:
             stock, held = snaps[d]
             kits = min(max(0, _available(stock.get(part, []), d + prep["mrsl"]) - held.get(part, 0)) // per

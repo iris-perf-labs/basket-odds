@@ -118,9 +118,9 @@ def prepare(snapshot, with_plan=True):
 # ---------------------------------------------------------------------------
 
 def _available(lots, threshold):
-    """Units in lots that expire after threshold. lots: sorted [[expiry, qty], ...]."""
+    """Units in lots that expire after threshold. lots: sorted [[expiry, qty, source], ...]."""
     i = bisect.bisect_right(lots, [threshold, INF])
-    return sum(q for _, q in lots[i:])
+    return sum(lot[1] for lot in lots[i:])
 
 
 def _take(lots, threshold, qty):
@@ -148,6 +148,9 @@ def run_once(prep, rng, overrides=None, watch_days=()):
                     if parts were late, inbound id that unblocked it)
       plan[id]   = list of (day, baskets, blocking part, inbound id)
       snapshots[day] = (stock, parts still needed by pending accepted orders)
+      waste["parts"][part] = (units that can no longer ship to a store on
+                              the horizon, units of those already expired)
+      waste["sources"][inbound id] = units of that delivery expired unused
     """
     as_of, horizon, mrsl = prep["as_of"], prep["horizon"], prep["mrsl"]
     overrides = overrides or {}
@@ -166,7 +169,7 @@ def run_once(prep, rng, overrides=None, watch_days=()):
     stock = defaultdict(list)
     for part, expiry, qty in prep["lots"]:
         if qty > 0:
-            stock[part].append([expiry, qty])
+            stock[part].append([expiry, qty, ""])
     for lots in stock.values():
         lots.sort()
 
@@ -184,7 +187,7 @@ def run_once(prep, rng, overrides=None, watch_days=()):
     for day in days:
         arrived = defaultdict(list)
         for item in arrivals.get(day, []):
-            bisect.insort(stock[item["part"]], [day + prep["fresh_life"].get(item["part"], 365), item["qty"]])
+            bisect.insort(stock[item["part"]], [day + prep["fresh_life"].get(item["part"], 365), item["qty"], item["id"]])
             arrived[item["part"]].append(item)
 
         def unblocker(part):
@@ -270,7 +273,17 @@ def run_once(prep, rng, overrides=None, watch_days=()):
     for c in prep["plan"]:
         if plan_left[c["id"]] > 0:
             plan[c["id"]] = plan[c["id"]] + [(None, plan_left[c["id"]], blocked_on.get(c["id"]), None)]
-    return orders, plan, snapshots
+    # Stock left on the horizon that can no longer go to a store (less than
+    # mrsl_days of shelf life left), and the part of it that has expired.
+    waste = {"parts": {}, "sources": defaultdict(int)}
+    for part, lots in stock.items():
+        stranded = sum(lot[1] for lot in lots if lot[0] <= horizon + mrsl)
+        if stranded:
+            waste["parts"][part] = (stranded, sum(lot[1] for lot in lots if lot[0] <= horizon))
+        for expiry, qty, source in lots:
+            if source and expiry <= horizon:
+                waste["sources"][source] += qty
+    return orders, plan, snapshots, waste
 
 
 # ---------------------------------------------------------------------------
@@ -297,9 +310,16 @@ def simulate(snapshot, runs=1000, seed=20261211, overrides=None, with_plan=True)
     late_by_inbound = defaultdict(float)
     short_by_part = defaultdict(float)
     order_counts, basket_counts = [], []
+    waste_by_part = defaultdict(lambda: [0, 0])
+    waste_by_source = defaultdict(float)
 
     for _ in range(runs):
-        res, plan, _ = run_once(prep, rng, overrides)
+        res, plan, _, waste = run_once(prep, rng, overrides)
+        for source, qty in waste["sources"].items():
+            waste_by_source[source] += qty
+        for part, (stranded, expired) in waste["parts"].items():
+            waste_by_part[part][0] += stranded
+            waste_by_part[part][1] += expired
         n_orders = n_baskets = 0
         for o in orders:
             m, ship, part, inbound_id = res[o["id"]]
@@ -390,6 +410,9 @@ def simulate(snapshot, runs=1000, seed=20261211, overrides=None, with_plan=True)
         "lateBasketsBySupplier": {k: v / runs for k, v in late_baskets_by_supplier.items()},
         "lateBasketsByInbound": {k: v / runs for k, v in late_by_inbound.items()},
         "shortBasketsByPart": {k: v / runs for k, v in short_by_part.items()},
+        "expiredByInbound": {k: v / runs for k, v in waste_by_source.items()},
+        "wasteByPart": {k: {"strandedMean": v[0] / runs, "expiredMean": v[1] / runs}
+                        for k, v in sorted(waste_by_part.items())},
     }
 
 
@@ -442,7 +465,7 @@ def goal(snapshot, product, qty, due, runs=1000, seed=20261211):
     mrsl = prep["mrsl"]
     kits, short, limiting = [], defaultdict(list), defaultdict(int)
     for _ in range(runs):
-        _, _, snaps = run_once(prep, rng, watch_days=[due])
+        _, _, snaps, _ = run_once(prep, rng, watch_days=[due])
         stock, pend = snaps.get(due, ({}, {}))
         best, best_part = None, None
         for part, per in recipe:

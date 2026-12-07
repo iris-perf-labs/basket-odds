@@ -593,3 +593,63 @@ metade das vezes.
 - Furo: a meta nao disputa peca com o plano de demanda, so com os pedidos aceitos. Isso e de proposito (a
   meta e o plano que o Sam esta testando), mas a tela precisa dizer isso.
 - Furo: 8 s por pergunta. Aceitavel com um aviso de "calculando" na tela.
+
+## 07/12/2026 (segunda, noite) - Etapa 5, parte 3: perda por validade
+
+### A pergunta
+
+"Tem cesta com item vencido?" Cesta montada nao existe no estoque, so as pecas. Mas todas as 8 cestas usam
+alguma peca que tem lote vencido parado no armazem, e o problema maior nem e esse.
+
+### O que o dado mostra em 11/12
+
+| | Lotes | Unidades | Valor |
+|---|---|---|---|
+| Vencidos | 8 | 5.091 | US$ 24.601 |
+| Vencem ate 01/01 (nao podem ir para loja pela regra dos 21 dias) | 54 | 64.569 | US$ 344.561 |
+
+So 15% da barra de granola e cerca de um terco dos biscoitos, castanhas e kits de casa de gengibre
+ainda podem ir para loja. O valor vem do custo medio pago nas compras de cada peca.
+
+### A perda projetada
+
+O motor ja simulava o estoque dia a dia, entao agora ele tambem conta o que sobra e vence sem uso ate
+31/01, depois que os pedidos aceitos e o plano de demanda pegaram o que podiam: cerca de US$ 885 mil.
+
+Parece muito, e a conta e simples de conferir: biscoito amanteigado tem 28 mil unidades em estoque e mais
+11 mil chegando, para uma necessidade de 14 mil ate o fim de janeiro, com lotes que duram menos de 40
+dias. E o Papai Noel de chocolate, que trava as cestas Chocolate Deluxe e Office Party, deixa parados os
+outros itens dessas cestas.
+
+Separamos duas coisas que pareciam iguais: estoque vencido ate 31/01 (perda) e estoque ainda na validade
+em 31/01 mas com menos de 21 dias (nao e perda, so o corte da temporada). Na primeira versao estavam
+juntos e davam US$ 1,08 milhao.
+
+### O que fazer, por lote e por compra
+
+A API `GET /api/basketodds/v1/shelf` devolve tres listas:
+
+1. Descartar agora: os 8 lotes vencidos, com valor. Eles ainda contam como estoque no SCO e inflam o que
+   parece disponivel.
+2. Usar antes de vencer: os 54 lotes que nao podem ir para loja, com a data limite e a sugestao (uso
+   interno, venda direta ou doacao).
+3. Revisar compras: cada linha de compra ainda nao despachada que, na simulacao, vence quase toda sem uso.
+   Sao 36 linhas, cerca de US$ 69 mil. Exemplo: kits de casa de gengibre (PART005) de seis fornecedores,
+   cerca de 380 de cada 390 unidades venceriam paradas. Para isso o motor passou a marcar cada lote que
+   chega com a compra de origem.
+
+### A conferencia
+
+No instalador, por SQL e sem o codigo do motor: lotes e unidades vencidos e abaixo de 21 dias por peca,
+unidades utilizaveis e custo unitario. E duas regras: o que ja venceu sempre entra na perda projetada, e
+nenhuma compra perde mais unidades do que tem.
+
+Teste negativo: trocamos `<=` por `<` na fronteira dos 21 dias. A conferencia falhou apontando exatamente
+os tres lotes que vencem no dia 21 (PART004, PART007, PART011), os mesmos da fronteira da tarefa 2.
+
+### Revisao
+
+- Mesmo criterio de vencido e de 21 dias da API do lote. OK.
+- Valor em dolar com o custo medio de compra; o dataset nao tem custo por lote. Dito na resposta da API.
+- Furo: o motor nao sabe de demanda depois de 31/01, entao "vence sem uso" vale para a temporada.
+- Proximo: um KPI de "% do estoque vencendo" para o dashboard da tarefa 4.

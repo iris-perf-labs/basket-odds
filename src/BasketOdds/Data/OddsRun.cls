@@ -40,4 +40,12 @@ Property planLateMean As %Numeric(SCALE = 1);
 
 Property planNeverMean As %Numeric(SCALE = 1);
 
+/// Shelf-life loss in US dollars: expired now, under the 21-day rule now,
+/// and projected to expire unused by the horizon (BasketOdds.Data.ShelfLoss).
+Property shelfExpiredValue As %Numeric(SCALE = 2);
+
+Property shelfUnder21Value As %Numeric(SCALE = 2);
+
+Property shelfProjectedValue As %Numeric(SCALE = 2);
+
 }

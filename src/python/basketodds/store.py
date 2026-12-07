@@ -7,6 +7,7 @@ import json
 import time
 
 from .odds import expedite_options, simulate
+from .shelf import shelf_loss
 from .source import build_snapshot
 
 HOROLOG_ZERO = datetime.date(1840, 12, 31).toordinal()
@@ -58,8 +59,35 @@ def run_and_store(execute, run_id, as_of_h, horizon_h, runs, option_runs, seed, 
                 round(x["basketsBefore"], 1), round(x["basketsAfter"], 1), round(x["gainOrders"], 1),
                 round(x["gainBaskets"], 1), rank)
 
+    shelf = shelf_loss(snap, result["wasteByPart"], mrsl_days)
+    for r in shelf:
+        execute("INSERT INTO BasketOdds_Data.ShelfLoss (oddsRun, partId, unitCost, expiredLots, expiredUnits, "
+                "expiredValue, under21Lots, under21Units, under21Value, usableUnits, projectedExpiredUnits, "
+                "projectedExpiredValue, strandedUnits) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                run_id, r["part"], r["unitCost"], r["expiredLots"], r["expiredUnits"], r["expiredValue"],
+                r["under21Lots"], r["under21Units"], r["under21Value"], r["usableUnits"],
+                r["projectedExpiredUnits"], r["projectedExpiredValue"], r["strandedUnits"])
+
+    # Purchase order lines not shipped yet that mostly expire unused: a
+    # candidate to reduce or cancel (at least half the units, on average).
+    cuts = 0
+    for inbound_id, expired in sorted(result["expiredByInbound"].items(), key=lambda kv: -kv[1]):
+        item = inbound[inbound_id]
+        if item["kind"] != "po" or expired < item["qty"] / 2:
+            continue
+        cost = snap["unit_cost"].get(item["part"], 0.0)
+        execute("INSERT INTO BasketOdds_Data.PurchaseCut (oddsRun, orderLineRef, supplierId, partId, units, "
+                "plannedDay, expiredUnits, expiredValue) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                run_id, item["ref"], item["supplier"], item["part"], item["qty"], to_horolog(item["base"]),
+                round(expired, 1), round(expired * cost, 2))
+        cuts += 1
+
     plan = result["plan"]
     return json.dumps({
+        "purchaseCuts": cuts,
+        "shelfExpiredValue": round(sum(r["expiredValue"] for r in shelf), 2),
+        "shelfUnder21Value": round(sum(r["under21Value"] for r in shelf), 2),
+        "shelfProjectedValue": round(sum(r["projectedExpiredValue"] for r in shelf), 2),
         "openOrders": len(result["orders"]),
         "alreadyLate": sum(1 for o in result["orders"] if o["alreadyLate"]),
         "ordersOnTimeMean": round(result["ordersOnTimeMean"], 1),

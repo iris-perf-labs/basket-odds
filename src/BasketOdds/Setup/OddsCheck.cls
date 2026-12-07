@@ -122,8 +122,48 @@ ClassMethod Run() As %Status
             set errors = errors _ $listbuild(leak _ " plan weeks where on time + late + never differs from planned")
         }
 
+        // Shelf life: lots expired and under 21 days per item, unit cost, and
+        // what cannot be (stock already expired always ends up as loss; a
+        // purchase line cannot lose more units than it has).
+        kill shelf
+        set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT %EXACT(productId) AS item, expirationDate, quantity "
+            _ "FROM SC_Data.ProductInventory WHERE quantity > 0")
+        while rs.%Next() {
+            set day = ##class(BasketOdds.Cube.Fn).Day(rs.expirationDate)
+            set kind = $select(day < asOf: "expired", day <= (asOf + run.mrslDays): "under21", 1: "usable")
+            set shelf(rs.item, kind) = $get(shelf(rs.item, kind)) + rs.quantity
+            set:kind'="usable" shelf(rs.item, kind, "lots") = $get(shelf(rs.item, kind, "lots")) + 1
+        }
+        set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT %EXACT(productId) AS item, SUM(value) / SUM(quantity) AS cost "
+            _ "FROM SC_Data.PurchaseOrderLine GROUP BY %EXACT(productId)")
+        while rs.%Next() {
+            set shelf(rs.item, "cost") = $fnumber(rs.cost, "", 2)
+        }
+        set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT partId, unitCost, expiredLots, expiredUnits, expiredValue, "
+            _ "under21Lots, under21Units, usableUnits, projectedExpiredUnits FROM BasketOdds_Data.ShelfLoss WHERE oddsRun = ?", runId)
+        set items = 0, shelfWrong = ""
+        while rs.%Next() {
+            set items = items + 1, i = rs.partId
+            set want = +$get(shelf(i, "expired")) _ "/" _ +$get(shelf(i, "expired", "lots")) _ "/" _ +$get(shelf(i, "under21"))
+                _ "/" _ +$get(shelf(i, "under21", "lots")) _ "/" _ +$get(shelf(i, "usable")) _ "/" _ +$get(shelf(i, "cost"))
+            set got = rs.expiredUnits _ "/" _ rs.expiredLots _ "/" _ rs.under21Units _ "/" _ rs.under21Lots _ "/" _ rs.usableUnits
+                _ "/" _ +rs.unitCost
+            set:want'=got shelfWrong = shelfWrong _ $listbuild(i _ " engine " _ got _ " sql " _ want)
+            set:rs.projectedExpiredUnits<rs.expiredUnits shelfWrong = shelfWrong _ $listbuild(i _ " projects less loss than what is already expired")
+            set:$zabs(rs.expiredValue - (rs.expiredUnits * rs.unitCost))>0.01 shelfWrong = shelfWrong _ $listbuild(i _ " expired value")
+        }
+        if shelfWrong '= "" {
+            set errors = errors _ $listbuild("shelf life (expired units/lots/under-21 units/lots/usable/unit cost): "
+                _ $listtostring(shelfWrong, ", "))
+        }
+        &sql(SELECT COUNT(*) INTO :badCuts FROM BasketOdds_Data.PurchaseCut WHERE oddsRun = :runId
+             AND (expiredUnits > units OR expiredUnits * 2 < units))
+        if badCuts {
+            set errors = errors _ $listbuild(badCuts _ " purchase lines to review with impossible numbers")
+        }
+
         write "Odds check: run ", runId, ", ", orders, " open orders (", late, " already late, ", baskets, " baskets), ",
-            weeks, " plan weeks", !
+            weeks, " plan weeks, ", items, " items with shelf-life loss", !
         if errors '= "" {
             set sc = $$$ERROR($$$GeneralError, "Odds differ: " _ $listtostring(errors, "; "))
         }

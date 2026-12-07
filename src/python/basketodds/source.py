@@ -114,7 +114,15 @@ def build_snapshot(query, as_of, horizon, mrsl_days=21, rule="EDD", with_plan=Tr
             if start and days and qty:
                 forecast.append({"product": product, "start": day(start), "days": int(days), "qty": int(qty)})
 
+    # Unit cost of each part: what the purchase orders paid on average.
+    unit_cost = {}
+    for part, value, qty in query("SELECT %EXACT(productId), SUM(value), SUM(quantity) "
+                                  "FROM SC_Data.PurchaseOrderLine GROUP BY %EXACT(productId)"):
+        if qty:
+            unit_cost[part] = float(value or 0) / float(qty)
+
     return {
+        "unit_cost": unit_cost,
         "as_of": as_of,
         "horizon": horizon,
         "mrsl_days": mrsl_days,

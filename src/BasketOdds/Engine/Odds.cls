@@ -26,7 +26,8 @@ ClassMethod Run(Output runId As %Integer, rule As %String = "EDD") As %Status
             run.runs, run.optionRuns, run.seed, rule, run.mrslDays)
         set summary = ##class(%DynamicObject).%FromJSON(json)
         set names = $listbuild("openOrders", "alreadyLate", "ordersOnTimeMean", "ordersOnTimeP10", "ordersOnTimeP90",
-            "planBaskets", "planOnTimeMean", "planLateMean", "planNeverMean", "seconds")
+            "planBaskets", "planOnTimeMean", "planLateMean", "planNeverMean", "seconds",
+            "shelfExpiredValue", "shelfUnder21Value", "shelfProjectedValue")
         set ptr = 0
         while $listnext(names, ptr, name) {
             set $property(run, name) = summary.%Get(name)
@@ -35,7 +36,9 @@ ClassMethod Run(Output runId As %Integer, rule As %String = "EDD") As %Status
         write "Odds: run ", runId, ", ", summary.openOrders, " open orders (", summary.alreadyLate, " already late), ",
             summary.ordersOnTimeMean, " expected on time; demand plan ", summary.planOnTimeMean, " of ",
             summary.planBaskets, " baskets on time, ", summary.planNeverMean, " with no parts; ",
-            summary.options, " supplier options; ", summary.seconds, " s", !
+            summary.options, " supplier options; shelf life: $", $fnumber(summary.shelfExpiredValue, ",", 0),
+            " expired, $", $fnumber(summary.shelfUnder21Value, ",", 0), " under 21 days, $",
+            $fnumber(summary.shelfProjectedValue, ",", 0), " projected to expire unused by the horizon; ", summary.purchaseCuts, " purchase lines to review; ", summary.seconds, " s", !
     } catch ex {
         set sc = ex.AsStatus()
     }

@@ -110,7 +110,7 @@ def test_run_once_reports_unshipped_orders():
     s = snapshot(horizon=DAY + 8)
     prep = prepare(s)
     import random
-    result, _, _ = run_once(prep, random.Random(1))
+    result, _, _, _ = run_once(prep, random.Random(1))
     assert result["o3"][0] is None and result["o3"][2] == "P1"
 
 
@@ -191,3 +191,44 @@ def test_earliest_day_waits_for_the_shipment():
     # 4 baskets of A are free only once shipment s1 lands on day 10.
     assert earliest_day(snapshot(), "A", 4, DAY + 1, DAY + 40, runs=10) == DAY + 10
     assert earliest_day(snapshot(), "A", 5, DAY + 1, DAY + 40, runs=10) is None
+
+
+def test_waste_counts_stock_that_can_no_longer_ship():
+    # P2: 10 units expiring on day 30. o1 and o2 take 2. o3 is only ready on
+    # day 10 (its P1 arrives then), and by then the lot has 20 days left, one
+    # short of the 21-day rule: o3 cannot take it. 8 left, expired on day 40.
+    s = snapshot(lots=[("P1", DAY + 100, 4), ("P2", DAY + 30, 10)])
+    w = simulate(s, runs=2)["wasteByPart"]
+    assert w["P2"] == {"strandedMean": 8, "expiredMean": 8}
+    # P1 (shipment s1, 10 units, fresh for 200 days) is never wasted.
+    assert "P1" not in w
+    # A lot that expires 10 days after the horizon cannot ship to a store
+    # (less than 21 days left) but has not expired yet.
+    s = snapshot(lots=[("P1", DAY + 100, 4), ("P2", DAY + 50, 10)])
+    assert simulate(s, runs=2)["wasteByPart"]["P2"] == {"strandedMean": 7, "expiredMean": 0}
+
+
+def test_shelf_loss_splits_expired_under21_and_projected():
+    from basketodds.shelf import shelf_loss
+    s = snapshot(lots=[("P1", DAY - 1, 5), ("P1", DAY + 21, 3), ("P1", DAY + 22, 4), ("P2", DAY + 100, 10)],
+                 unit_cost={"P1": 2.0})
+    rows = {r["part"]: r for r in shelf_loss(s, {"P1": {"strandedMean": 9.5, "expiredMean": 8.0}})}
+    p1 = rows["P1"]
+    # Day -1 is expired; day 21 is too soon (same rule as the lot API); day 22 ships.
+    assert (p1["expiredLots"], p1["expiredUnits"], p1["under21Lots"], p1["under21Units"], p1["usableUnits"]) == (1, 5, 1, 3, 4)
+    assert p1["expiredValue"] == 10.0 and p1["under21Value"] == 6.0
+    # Loss is what expires; the rest of the stranded stock is only reported.
+    assert p1["projectedExpiredValue"] == 16.0 and p1["strandedUnits"] == 1.5
+    assert rows["P2"]["unitCost"] == 0 and rows["P2"]["projectedExpiredUnits"] == 0
+
+
+def test_expired_stock_is_traced_to_the_delivery_it_came_in():
+    # s1 brings 10 P1 on day 10 that expire on day 25. That is less than 21
+    # days after day 10, so not even o3 can use them: all 10 expire unused by
+    # day 40, and the loss is traced back to s1.
+    s = snapshot(fresh_life={"P1": 15, "P2": 200})
+    r = simulate(s, runs=2)
+    assert r["expiredByInbound"] == {"s1": 10}
+    # Fresh enough: o3 takes 2, the other 8 are still in date on day 40.
+    s = snapshot(fresh_life={"P1": 60, "P2": 200})
+    assert simulate(s, runs=2)["expiredByInbound"] == {}
