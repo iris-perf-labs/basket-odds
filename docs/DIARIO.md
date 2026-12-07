@@ -879,3 +879,17 @@ numeros de sempre.
 Pressupostos (anotados para o usuario confirmar): a meta disputa as pecas so com os pedidos aceitos, como no
 simulador (o plano de demanda fica de fora, porque a meta e o plano que se quer testar); a tarefa diaria roda
 com o usuario administrador do container.
+
+## Etapa 6, parte 3: um vazio que virava texto
+
+Ao montar os dados do prototipo, a peca que trava cada pedido aparecia como "18@%SYS.Python"
+em vez de vazio. Causa: quando o motor em Python passa None como parametro para o SQL do
+IRIS, o valor gravado e uma referencia ao objeto Python, nao NULL. Afetava 501 dos 504
+pedidos e 15 das 38 semanas do plano. Nenhum numero mudava, so o campo que diz a causa.
+
+Correcao: o motor troca cada parametro None por NULL no proprio texto do SQL antes de gravar
+(teste em Python cobre o caso). A conferencia da rodada ganhou uma regra nova: a peca citada
+como causa precisa existir em alguma receita ou ficar vazia. Teste negativo: a regra nova
+reprova a rodada antiga ("501 orders and 15 plan weeks name a cause that is not a part") e
+aprova a rodada nova. Os numeros conferidos continuam iguais: 308.9 pedidos no prazo,
+4817.2 cestas do plano, $885,010 de perda projetada.

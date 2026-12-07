@@ -23,8 +23,29 @@ def from_horolog(h):
     return int(h) + HOROLOG_ZERO
 
 
+def null_safe(execute):
+    """iris.sql.exec stores a Python None as a reference to a Python object
+    ("18@%SYS.Python"), not as NULL. This writes NULL in the SQL for every
+    None parameter and passes the others as usual."""
+    def run(sql, *params):
+        if all(p is not None for p in params):
+            return execute(sql, *params)
+        parts = sql.split("?")
+        if len(parts) != len(params) + 1:
+            raise ValueError("parameters do not match the placeholders")
+        text, kept = [parts[0]], []
+        for value, rest in zip(params, parts[1:]):
+            text.append("NULL" if value is None else "?")
+            text.append(rest)
+            if value is not None:
+                kept.append(value)
+        return execute("".join(text), *kept)
+    return run
+
+
 def run_and_store(execute, run_id, as_of_h, horizon_h, runs, option_runs, seed, top=5, rule="EDD", mrsl_days=21):
     started = time.time()
+    execute = null_safe(execute)
     as_of, horizon = from_horolog(as_of_h), from_horolog(horizon_h)
     query = lambda sql, *p: list(execute(sql, *p))  # noqa: E731
     snap = build_snapshot(query, as_of, horizon, mrsl_days=mrsl_days, rule=rule)

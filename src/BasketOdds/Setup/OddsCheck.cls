@@ -55,6 +55,15 @@ ClassMethod Run() As %Status
             set errors = errors _ $listbuild(wrong _ " orders with a different number of baskets left")
         }
 
+        // The part named as the cause is a real part of a recipe, or empty.
+        &sql(SELECT COUNT(*) INTO :badPart FROM BasketOdds_Data.OrderOdds WHERE oddsRun = :runId AND blockingPart IS NOT NULL
+             AND blockingPart NOT IN (SELECT itemId FROM SC_Data.BOM))
+        &sql(SELECT COUNT(*) INTO :badShort FROM BasketOdds_Data.PlanOdds WHERE oddsRun = :runId AND shortPart IS NOT NULL
+             AND shortPart NOT IN (SELECT itemId FROM SC_Data.BOM))
+        if badPart || badShort {
+            set errors = errors _ $listbuild(badPart _ " orders and " _ badShort _ " plan weeks name a cause that is not a part")
+        }
+
         // Chances that cannot be.
         &sql(SELECT COUNT(*) INTO :bad FROM BasketOdds_Data.OrderOdds WHERE oddsRun = :runId
              AND (pOnTime < 0 OR pOnTime > 1 OR pParts < 0 OR pParts > 1 OR pOnTime > pParts

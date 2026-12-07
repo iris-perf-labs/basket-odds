@@ -52,3 +52,12 @@ def test_day_reads_iso_dates_timestamps_and_horolog_numbers():
     from basketodds.source import day
     d = datetime.date(2026, 12, 11).toordinal()
     assert day("2026-12-11") == d and day("2026-12-11 09:00:00") == d and day(67915) == d and day("67915") == d
+
+
+def test_null_safe_writes_null_for_none():
+    from basketodds.store import null_safe
+    seen = []
+    run = null_safe(lambda sql, *p: seen.append((sql, p)))
+    run("INSERT INTO T (a, b, c) VALUES (?, ?, ?)", 1, None, "x")
+    run("SELECT ?", 2)
+    assert seen == [("INSERT INTO T (a, b, c) VALUES (?, NULL, ?)", (1, "x")), ("SELECT ?", (2,))]
