@@ -46,8 +46,10 @@ INF = float("inf")
 # ---------------------------------------------------------------------------
 
 def _eligible_offsets(item, offsets, as_of):
-    """Delays a delivery can still have, given that it has not arrived yet."""
-    pool = offsets.get(item["supplier"], {}).get(item["kind"]) or offsets.get("*", {}).get(item["kind"]) or [0]
+    """Delays a delivery can still have, given that it has not arrived yet.
+    An approved purchase not yet ordered in SCO carries its own pool: the
+    supplier's lead times for the part, counted from the day it is ordered."""
+    pool = item.get("pool") or offsets.get(item["supplier"], {}).get(item["kind"])         or offsets.get("*", {}).get(item["kind"]) or [0]
     floor = as_of if item["kind"] == "transit" else as_of + 1
     ok = sorted(d for d in pool if item["base"] + d >= floor)
     return ok, floor

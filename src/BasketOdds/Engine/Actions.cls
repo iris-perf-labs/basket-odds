@@ -1,0 +1,351 @@
+/// Decisions on Basket Odds suggestions: approve, reject, cancel, and follow
+/// each one in SCO until it is done (BasketOdds.Data.Action, audit trail in
+/// BasketOdds.Data.ActionEvent). An approved action opens an SCO issue with
+/// the same uid; the issue is closed, with the result as its note, when SCO
+/// shows the action done.
+///
+/// Approving needs the BasketOdds_Approve resource (USE). Reading does not.
+Class BasketOdds.Engine.Actions
+{
+
+Parameter RESOURCE = "BasketOdds_Approve";
+
+/// The app itself, in the audit trail, when it sees something happen in SCO.
+Parameter SYSTEMUSER = "BasketOdds";
+
+Parameter OPEN = ",approved,ordered,";
+
+/// Approves (decision "approve") or rejects ("reject") a suggestion of the
+/// newest odds run. kind: buy (ref "PART008|1"), reduce (purchase order line
+/// uid), expedite (delivery ref), discard (expired lot uid), humidity (spell
+/// uid; approve = close its issue with the check result in the note).
+ClassMethod Decide(kind As %String, ref As %String, decision As %String, note As %String, Output action As BasketOdds.Data.Action) As %Status
+{
+    set sc = $$$OK, started = 0
+    try {
+        if '$SYSTEM.Security.Check(..#RESOURCE, "USE") {
+            throw ##class(BasketOdds.API.Error).New(403, "Approving needs the " _ ..#RESOURCE _ " resource")
+        }
+        if ",buy,reduce,expedite,discard,humidity," '[ ("," _ kind _ ",") {
+            throw ##class(BasketOdds.API.Error).New(400, "kind must be buy, reduce, expedite, discard or humidity")
+        }
+        if (decision '= "approve") && (decision '= "reject") {
+            throw ##class(BasketOdds.API.Error).New(400, "decision must be approve or reject")
+        }
+        set note = $zstrip(note, "<>W")
+        if ((decision = "reject") || (kind = "humidity")) && (note = "") {
+            throw ##class(BasketOdds.API.Error).New(400, $select(kind = "humidity": "note must say what the check found", 1: "note must say why it is rejected"))
+        }
+        if $length(note) > 500 {
+            throw ##class(BasketOdds.API.Error).New(400, "note is limited to 500 characters")
+        }
+        set action = ..FromSuggestion(kind, ref)
+        set dup = ..OpenFor(action.kind, action.ref, $select(kind = "buy": action.oddsRun, 1: ""))
+        if dup '= "" {
+            throw ##class(BasketOdds.API.Error).New(409, "Already decided as " _ dup)
+        }
+        set action.uid = ..NewUid(kind)
+        set action.status = $case(decision, "reject": "rejected", : $select(kind = "humidity": "done", 1: "approved"))
+        set action.note = note
+        set action.decidedBy = $username
+        set action.decidedAt = $zdatetime($horolog, 3)
+        set action.decidedAsOf = ##class(BasketOdds.Config).AsOf()
+        set action.updatedAt = action.decidedAt
+        tstart
+        set started = 1
+        $$$ThrowOnError(action.%Save())
+        $$$ThrowOnError(..Event(action, "", action.status, note, $username))
+        if action.status = "approved" {
+            set action.issueUid = action.uid
+            $$$ThrowOnError(action.%Save())
+            $$$ThrowOnError(##class(BasketOdds.SCO.Issues).Upsert(..Issue(action)))
+        } elseif kind = "humidity" {
+            set action.issueUid = action.ref
+            $$$ThrowOnError(action.%Save())
+            $$$ThrowOnError(##class(BasketOdds.SCO.Issues).Close(action.ref, "Checked: " _ note, $username))
+        }
+        tcommit
+        set started = 0
+    } catch ex {
+        trollback:started 1
+        set sc = ex.AsStatus()
+        // Keep the HTTP status for the REST layer.
+        throw:ex.%IsA("BasketOdds.API.Error") ex
+    }
+    quit sc
+}
+
+/// Cancels an approved action that SCO does not show yet.
+ClassMethod Cancel(uid As %String, note As %String) As BasketOdds.Data.Action
+{
+    if '$SYSTEM.Security.Check(..#RESOURCE, "USE") {
+        throw ##class(BasketOdds.API.Error).New(403, "Cancelling needs the " _ ..#RESOURCE _ " resource")
+    }
+    set note = $zstrip(note, "<>W")
+    if note = "" {
+        throw ##class(BasketOdds.API.Error).New(400, "note must say why it is cancelled")
+    }
+    set action = ##class(BasketOdds.Data.Action).UidIndexOpen(uid)
+    if '$isobject(action) {
+        throw ##class(BasketOdds.API.Error).New(404, "No action " _ uid)
+    }
+    if action.status '= "approved" {
+        throw ##class(BasketOdds.API.Error).New(409, "Only an approved action can be cancelled; " _ uid _ " is " _ action.status)
+    }
+    tstart
+    $$$ThrowOnError(..Move(action, "cancelled", "Cancelled: " _ note, $username))
+    $$$ThrowOnError(##class(BasketOdds.SCO.Issues).Close(action.issueUid, "Cancelled in Basket Odds: " _ note, $username, "noLongerValid"))
+    tcommit
+    quit action
+}
+
+/// Looks at SCO and moves every open action that SCO shows done. Returns the
+/// number of actions moved.
+ClassMethod Reconcile() As %Integer
+{
+    set moved = 0
+    set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT uid FROM BasketOdds_Data.Action WHERE status IN ('approved', 'ordered') ORDER BY ID")
+    while rs.%Next() {
+        set action = ##class(BasketOdds.Data.Action).UidIndexOpen(rs.uid)
+        set before = action.status
+        set sc = ..ReconcileOne(action)
+        if $$$ISERR(sc) {
+            do ##class(%SYS.System).WriteToConsoleLog("Basket Odds reconcile " _ rs.uid _ ": " _ $SYSTEM.Status.GetErrorText(sc))
+        }
+        set:action.status'=before moved = moved + 1
+    }
+    quit moved
+}
+
+ClassMethod ReconcileOne(action As BasketOdds.Data.Action) As %Status
+{
+    set asOf = ##class(BasketOdds.Config).AsOf()
+    if (action.kind = "buy") && (action.status = "approved") {
+        // A purchase order line for the same supplier and part, created in SCO
+        // after the approval and not already matched to another action; the
+        // closest quantity wins.
+        set sql = "SELECT TOP 1 %EXACT(l.uid) AS line, l.quantity, %EXACT(p.uid) AS po FROM SC_Data.PurchaseOrderLine l "
+            _ "JOIN SC_Data.PurchaseOrder p ON p.uid = l.purchaseOrderId "
+            _ "WHERE p.supplierId = ? AND l.productId = ? AND p.recordCreatedTime >= ? "
+            _ "AND l.uid NOT IN (SELECT poLineRef FROM BasketOdds_Data.Action WHERE poLineRef IS NOT NULL) "
+            _ "ORDER BY ABS(l.quantity - ?)"
+        set rs = ##class(%SQL.Statement).%ExecDirect(, sql, action.supplierId, action.partId, action.decidedAt, action.units)
+        if rs.%Next() {
+            set action.poLineRef = rs.line
+            quit ..Move(action, "ordered", "Ordered in SCO: purchase order " _ rs.po _ ", line " _ rs.line _ ", " _ rs.quantity _ " units.", ..#SYSTEMUSER)
+        }
+        quit $$$OK
+    }
+    if (action.kind = "buy") && (action.status = "ordered") {
+        set got = ..Received(action.poLineRef), want = ..LineQty(action.poLineRef)
+        if (want '= "") && (got >= want) {
+            set note = "Arrived: " _ got _ " units received in full on purchase order line " _ action.poLineRef _ "."
+            quit ..Finish(action, "arrived", note)
+        }
+        quit $$$OK
+    }
+    if action.kind = "reduce" {
+        set want = ..LineQty(action.ref)
+        if (want = "") || ((want - ..Shipped(action.ref)) <= action.keepUnits) {
+            quit ..Finish(action, "done", "Done in SCO: the purchase order line now has " _ $select(want = "": "been removed", 1: (want - ..Shipped(action.ref)) _ " units left to come") _ ".")
+        }
+        quit $$$OK
+    }
+    if action.kind = "expedite" {
+        set type = $piece(action.ref, "|"), ref = $piece(action.ref, "|", 2, *)
+        if type = "transit" {
+            &sql(SELECT CAST(actualTimeOfArrival AS DATE) INTO :arrived FROM SC_Data.SupplyShipment WHERE uid = :ref)
+            set:SQLCODE'=0 arrived = ""
+        } else {
+            set want = ..LineQty(ref)
+            set arrived = $select((want '= "") && (..Received(ref) >= want): asOf, 1: "")
+        }
+        if arrived '= "" {
+            quit ..Finish(action, "done", "Delivered on " _ $zdate(arrived, 3) _ $select(arrived <= action.arriveBy: ", on or before ", 1: ", after ") _ "the day asked (" _ $zdate(action.arriveBy, 3) _ ").")
+        }
+        quit $$$OK
+    }
+    if action.kind = "discard" {
+        set lot = action.ref
+        &sql(SELECT quantity INTO :qty FROM SC_Data.ProductInventory WHERE uid = :lot)
+        if (SQLCODE '= 0) || (qty <= 0) {
+            quit ..Finish(action, "done", "Done in SCO: the lot is no longer in stock.")
+        }
+    }
+    quit $$$OK
+}
+
+/// Builds an action from a suggestion of the newest odds run (or SCO data
+/// for discard and humidity). Throws 404 when there is no such suggestion.
+ClassMethod FromSuggestion(kind As %String, ref As %String) As BasketOdds.Data.Action
+{
+    set runId = ##class(BasketOdds.Engine.Odds).LatestRun()
+    set asOf = ##class(BasketOdds.Config).AsOf()
+    set a = ##class(BasketOdds.Data.Action).%New()
+    set a.kind = kind, a.oddsRun = runId, a.ref = ref
+    set found = 0
+    if kind = "buy" {
+        set part = $piece(ref, "|"), line = +$piece(ref, "|", 2)
+        &sql(SELECT supplierId, units, orderBy, arriveBy, value INTO :sup, :units, :by, :arrive, :value
+             FROM BasketOdds_Data.BuyLine WHERE oddsRun = :runId AND partId = :part AND lineNo = :line)
+        if SQLCODE = 0 {
+            if sup = "" {
+                throw ##class(BasketOdds.API.Error).New(409, "No supplier has delivered " _ part _ " before: find a source first")
+            }
+            set found = 1, a.supplierId = sup, a.partId = part, a.units = units, a.orderBy = by, a.arriveBy = arrive
+            set a.value = value, a.ref = part _ "|" _ line
+            set a.effect = ..PlanEffect(runId)
+        }
+    } elseif kind = "reduce" {
+        &sql(SELECT supplierId, partId, cutUnits, keepUnits, value INTO :sup, :part, :cut, :keep, :value
+             FROM BasketOdds_Data.BuyCut WHERE oddsRun = :runId AND orderLineRef = :ref)
+        if SQLCODE = 0 {
+            set found = 1, a.supplierId = sup, a.partId = part, a.units = cut, a.keepUnits = keep, a.value = value
+            set a.effect = "In 9 futures out of 10 at least " _ cut _ " units of this line expire before any basket can use them; no basket is lost by the cut."
+        }
+    } elseif kind = "expedite" {
+        &sql(SELECT deliveryKind, supplierId, partId, units, plannedDay, gainBaskets, gainOrders
+             INTO :dk, :sup, :part, :units, :planned, :gain, :gainOrders
+             FROM BasketOdds_Data.ExpediteOption WHERE oddsRun = :runId AND deliveryRef = :ref)
+        if SQLCODE = 0 {
+            set found = 1, a.ref = dk _ "|" _ ref, a.supplierId = sup, a.partId = part, a.units = units
+            set a.arriveBy = $select(planned < asOf: asOf + 1, 1: planned)
+            set a.effect = "Measured: +" _ gain _ " baskets and +" _ gainOrders _ " orders on time if it arrives by the planned day."
+        }
+    } elseif kind = "discard" {
+        &sql(SELECT productId, quantity, expirationDate INTO :part, :qty, :exp FROM SC_Data.ProductInventory WHERE uid = :ref)
+        if (SQLCODE = 0) && (qty > 0) && (##class(BasketOdds.Cube.Fn).Day(exp) < asOf) {
+            set found = 1, a.partId = part, a.units = qty
+            &sql(SELECT unitCost INTO :cost FROM BasketOdds_Data.ShelfLoss WHERE oddsRun = :runId AND partId = :part)
+            set:SQLCODE=0 a.value = $fnumber(qty * cost, "", 2)
+            set a.effect = "Expired on " _ $zdate(##class(BasketOdds.Cube.Fn).Day(exp), 3) _ ": still counted as stock in SCO."
+        }
+    } elseif kind = "humidity" {
+        set spell = ##class(BasketOdds.Data.HumiditySpell).UidIndexOpen(ref)
+        if $isobject(spell) {
+            set found = 1, a.units = spell.units
+            set a.effect = spell.action
+        }
+    }
+    if 'found {
+        throw ##class(BasketOdds.API.Error).New(404, "No " _ kind _ " suggestion " _ ref _ " in the newest run")
+    }
+    quit a
+}
+
+/// The measured effect of the whole buy plan of a run, in one sentence.
+ClassMethod PlanEffect(runId As %Integer) As %String
+{
+    set check = ##class(%DynamicObject).%FromJSON(##class(BasketOdds.Data.OddsRun).%OpenId(runId).buyCheck)
+    quit "Buy plan of run " _ runId _ ", measured: baskets on time " _ check.now.basketsOnTime _ " now, "
+        _ check.withBuys.basketsOnTime _ " with the purchases; shelf-life loss $" _ $fnumber(check.now.expiredValue, ",", 0)
+        _ " now, $" _ $fnumber(check.withBoth.expiredValue, ",", 0) _ " with purchases and reductions."
+}
+
+/// uid of an open action (approved or ordered) on the same thing, or "".
+ClassMethod OpenFor(kind As %String, ref As %String, oddsRun As %String) As %String
+{
+    set sql = "SELECT uid FROM BasketOdds_Data.Action WHERE kind = ? AND ref = ? AND status IN ('approved', 'ordered', 'done')"
+    set:kind'="humidity" sql = "SELECT uid FROM BasketOdds_Data.Action WHERE kind = ? AND ref = ? AND status IN ('approved', 'ordered')"
+    set:oddsRun'="" sql = sql _ " AND oddsRun = " _ +oddsRun
+    set rs = ##class(%SQL.Statement).%ExecDirect(, sql, kind, ref)
+    quit $select(rs.%Next(): rs.uid, 1: "")
+}
+
+ClassMethod NewUid(kind As %String) As %String
+{
+    quit "BO-" _ $zconvert(kind, "U") _ "-" _ $translate($justify($increment(^BasketOdds.ActionId), 5), " ", "0")
+}
+
+ClassMethod Move(action As BasketOdds.Data.Action, to As %String, note As %String, user As %String) As %Status
+{
+    set from = action.status
+    set action.status = to, action.updatedAt = $zdatetime($horolog, 3)
+    set sc = action.%Save()
+    quit:$$$ISERR(sc) sc
+    quit ..Event(action, from, to, note, user)
+}
+
+/// Moves to the final status and closes the SCO issue with the result.
+ClassMethod Finish(action As BasketOdds.Data.Action, to As %String, note As %String) As %Status
+{
+    tstart
+    set sc = ..Move(action, to, note, ..#SYSTEMUSER)
+    set:$$$ISOK(sc) sc = ##class(BasketOdds.SCO.Issues).Close(action.issueUid, note, action.decidedBy)
+    if $$$ISOK(sc) {
+        tcommit
+    } else {
+        trollback 1
+    }
+    quit sc
+}
+
+ClassMethod Event(action As BasketOdds.Data.Action, from As %String, to As %String, note As %String, user As %String) As %Status
+{
+    set e = ##class(BasketOdds.Data.ActionEvent).%New()
+    set e.actionUid = action.uid, e.eventAt = $zdatetime($horolog, 3), e.asOf = ##class(BasketOdds.Config).AsOf()
+    set e.byUser = user, e.fromStatus = from, e.toStatus = to, e.note = $extract(note, 1, 500)
+    quit e.%Save()
+}
+
+/// The SCO issue for an approved action. SCO keeps description to 128 and
+/// issueData to 512 characters; the full record is the Action row.
+ClassMethod Issue(a As BasketOdds.Data.Action) As %DynamicObject
+{
+    set asOf = ##class(BasketOdds.Config).AsOf()
+    if a.kind = "buy" {
+        set text = "Buy " _ $fnumber(a.units, ",", 0) _ " " _ a.partId _ " from " _ a.supplierId _ ": order by "
+            _ $zdate(a.orderBy, 3) _ ", arrive by " _ $zdate(a.arriveBy, 3)
+        set due = a.orderBy
+    } elseif a.kind = "reduce" {
+        set text = "Reduce PO line of " _ a.partId _ " with " _ a.supplierId _ " to " _ $fnumber(a.keepUnits, ",", 0)
+            _ " units (cut " _ $fnumber(a.units, ",", 0) _ ", would expire)"
+        set due = asOf
+    } elseif a.kind = "expedite" {
+        set text = "Ask " _ a.supplierId _ " to deliver " _ $fnumber(a.units, ",", 0) _ " " _ a.partId _ " by " _ $zdate(a.arriveBy, 3)
+        set due = a.arriveBy
+    } else {
+        set text = "Discard expired lot of " _ a.partId _ " (" _ $fnumber(a.units, ",", 0) _ " units) and take it out of stock"
+        set due = asOf
+    }
+    set data = {"action": (a.kind), "part": (a.partId), "supplier": (a.supplierId), "units": (a.units),
+        "keep": (a.keepUnits), "orderBy": ($select(a.orderBy = "": "", 1: $zdate(a.orderBy, 3))),
+        "arriveBy": ($select(a.arriveBy = "": "", 1: $zdate(a.arriveBy, 3))), "value": (+a.value),
+        "approvedBy": (a.decidedBy), "ref": ($extract(a.ref, 1, 80)), "record": "BasketOdds_Data.Action"}.%ToJSON()
+    quit {
+        "uid": (a.uid),
+        "description": ($extract(text, 1, 128)),
+        "triggerType": "API",
+        "triggerObjectId": "BasketOdds.Engine.Actions",
+        "impactedObjectType": "Product",
+        "impactedObjectId": (a.partId),
+        "status": "open",
+        "severity": ($select(a.kind = "expedite": 2, 1: 3)),
+        "urgency": ($select(due - asOf <= 1: 1, due - asOf <= 7: 2, 1: 3)),
+        "issueData": ($extract(data, 1, 512))
+    }
+}
+
+ClassMethod LineQty(line As %String) As %Integer
+{
+    &sql(SELECT quantity INTO :q FROM SC_Data.PurchaseOrderLine WHERE uid = :line)
+    quit $select(SQLCODE = 0: +q, 1: "")
+}
+
+/// Units of a purchase order line shipped by the supplier.
+ClassMethod Shipped(line As %String) As %Integer
+{
+    &sql(SELECT ISNULL(SUM(quantityShipped), 0) INTO :q FROM SC_Data.SupplyShipmentLine WHERE purchaseOrderLineId = :line)
+    quit +$get(q)
+}
+
+/// Units of a purchase order line in shipments that have arrived.
+ClassMethod Received(line As %String) As %Integer
+{
+    &sql(SELECT ISNULL(SUM(l.quantityShipped), 0) INTO :q FROM SC_Data.SupplyShipmentLine l
+         JOIN SC_Data.SupplyShipment s ON s.uid = l.supplyShipmentId
+         WHERE l.purchaseOrderLineId = :line AND s.actualTimeOfArrival IS NOT NULL)
+    quit +$get(q)
+}
+
+}

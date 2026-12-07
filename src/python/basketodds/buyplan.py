@@ -248,3 +248,18 @@ def buy_plan(snapshot, runs=300, check_runs=100, seed=20261211, base=None):
 
 def iso(day):
     return None if day is None else datetime.date.fromordinal(day).isoformat()
+
+
+def suggested_units(query, as_of, horizon, part, runs=100, seed=20261211):
+    """Units of part the buy plan would suggest now, approved decisions
+    included (used by the installer check of the actions)."""
+    from .source import build_snapshot
+
+    snap = build_snapshot(query, as_of, horizon)
+    prep = prepare(snap, with_plan=True)
+    curves, _, _ = net_requirements(prep, runs, seed)
+    if part not in curves:
+        return 0
+    lots = buy_lots(curves[part], part, prep["fresh_life"].get(part, 365), prep["mrsl"], as_of,
+                    snap.get("lead_times", {}))
+    return sum(lot["units"] for lot in lots)

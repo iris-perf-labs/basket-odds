@@ -1,0 +1,67 @@
+/// A decision taken on a Basket Odds suggestion, followed until SCO shows it
+/// done. Every change of status is also written to ActionEvent.
+///
+///   buy       approved -> ordered (an SCO purchase order line matches it)
+///             -> arrived (that line is received in full)
+///   reduce    approved -> done (the SCO line has no more than keepUnits left)
+///   expedite  approved -> done (the delivery arrived)
+///   discard   approved -> done (the lot is gone from the SCO stock)
+///   humidity  done when someone closes the SCO issue with the check result
+///   any       rejected (not approved, with the reason) or cancelled
+Class BasketOdds.Data.Action Extends %Persistent
+{
+
+Property uid As %String(MAXLEN = 40) [ Required ];
+
+Property kind As %String(MAXLEN = 12, VALUELIST = ",buy,reduce,expedite,discard,humidity") [ Required ];
+
+Property status As %String(MAXLEN = 12, VALUELIST = ",approved,rejected,ordered,arrived,done,cancelled") [ Required ];
+
+/// What it acts on: purchase order line uid (reduce), delivery ref (expedite),
+/// lot uid (discard), spell uid (humidity), part|purchase number (buy).
+Property ref As %String(MAXLEN = 80);
+
+/// Odds run whose suggestion was approved.
+Property oddsRun As %Integer;
+
+Property supplierId As %String(MAXLEN = 32);
+
+Property partId As %String(MAXLEN = 32);
+
+Property units As %Integer;
+
+/// reduce: units the purchase order line keeps.
+Property keepUnits As %Integer;
+
+/// buy: last day to order; arriveBy: day it has to be in the warehouse.
+Property orderBy As %Date;
+
+Property arriveBy As %Date;
+
+Property value As %Numeric(SCALE = 2);
+
+/// The measured effect shown when it was approved.
+Property effect As %String(MAXLEN = 500);
+
+Property note As %String(MAXLEN = 500);
+
+Property decidedBy As %String(MAXLEN = 64);
+
+/// Real clock of the decision, and the business date it was taken on.
+Property decidedAt As %TimeStamp;
+
+Property decidedAsOf As %Date;
+
+/// buy: the SCO purchase order line it became.
+Property poLineRef As %String(MAXLEN = 80);
+
+/// SCO issue that carries it (same uid).
+Property issueUid As %String(MAXLEN = 40);
+
+Property updatedAt As %TimeStamp;
+
+Index UidIndex On uid [ Unique ];
+
+Index KindRef On (kind, ref);
+
+}

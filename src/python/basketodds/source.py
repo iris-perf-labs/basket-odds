@@ -10,6 +10,11 @@ in upper case by default, and the uids here are lower case.
 import datetime
 from collections import defaultdict
 
+from .decisions import apply_decisions
+
+
+HOROLOG_ZERO = datetime.date(1840, 12, 31).toordinal()
+
 
 def day(value):
     """Day number from an SCO date or timestamp ('2026-12-11' or '2026-12-11 09:00:00')."""
@@ -19,14 +24,18 @@ def day(value):
         return value.date().toordinal()
     if isinstance(value, datetime.date):
         return value.toordinal()
-    return datetime.date.fromisoformat(str(value)[:10]).toordinal()
+    text = str(value).strip()
+    if text.isdigit():
+        # A %Date column of our own tables comes as its $horolog day number.
+        return int(text) + HOROLOG_ZERO
+    return datetime.date.fromisoformat(text[:10]).toordinal()
 
 
 OPEN_SALES = ("OPEN", "PARTIALSHIP")
 OPEN_PURCHASE = ("OPEN", "PARTIALSHIP")
 
 
-def build_snapshot(query, as_of, horizon, mrsl_days=21, rule="EDD", with_plan=True):
+def build_snapshot(query, as_of, horizon, mrsl_days=21, rule="EDD", with_plan=True, with_decisions=True):
     bom = defaultdict(list)
     for product, part, qty in query(
             "SELECT productId, itemId, quantity FROM SC_Data.BOM WHERE isAlternate IS NULL OR isAlternate = 0"):
@@ -121,7 +130,15 @@ def build_snapshot(query, as_of, horizon, mrsl_days=21, rule="EDD", with_plan=Tr
         if qty:
             unit_cost[part] = float(value or 0) / float(qty)
 
-    return {
+    decisions = []
+    if with_decisions:
+        for uid, kind, status, supplier, part, units, order_by, ref, keep in query(
+                "SELECT uid, kind, status, supplierId, partId, units, orderBy, ref, keepUnits "
+                "FROM BasketOdds_Data.Action WHERE status = ?", "approved"):
+            decisions.append({"uid": uid, "kind": kind, "status": status, "supplier": supplier, "part": part,
+                              "units": units or 0, "orderBy": day(order_by), "ref": ref, "keep": keep or 0})
+
+    snapshot = {
         "unit_cost": unit_cost,
         "as_of": as_of,
         "horizon": horizon,
@@ -137,3 +154,4 @@ def build_snapshot(query, as_of, horizon, mrsl_days=21, rule="EDD", with_plan=Tr
         "forecast": forecast,
         "lead_times": {"%s|%s" % k: v for k, v in lead.items()},
     }
+    return apply_decisions(snapshot, decisions)

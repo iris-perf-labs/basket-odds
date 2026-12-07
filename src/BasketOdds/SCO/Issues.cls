@@ -38,4 +38,34 @@ ClassMethod Upsert(issue As %DynamicObject) As %Status
     quit sc
 }
 
+/// Closes an issue with a note: the result of the action, who resolved it.
+/// resolutionType: manual (done) or noLongerValid (cancelled).
+ClassMethod Close(uid As %String, note As %String, user As %String, resolutionType As %String = "manual") As %Status
+{
+    set sc = $$$OK
+    new %response
+    try {
+        set api = "SC.Core.API.Data.IssueApiImpl"
+        set %response = ##class(%CSP.Response).%New()
+        set issue = $classmethod(api, "GetIssueById", uid, .code)
+        if $get(code) '= 200 {
+            $$$ThrowStatus($$$ERROR($$$GeneralError, "Issue " _ uid _ " lookup answered " _ $get(code)))
+        }
+        quit:issue.status="closed"
+        // Only the closing fields: the lookup also returns ID, which the
+        // update refuses.
+        set body = {"status": "closed", "resolutionType": (resolutionType), "resolutionNote": ($extract(note, 1, 500)),
+            "resolutionUser": (user), "closeTime": ($zdatetime($ztimestamp, 3, 7))}
+        set %response = ##class(%CSP.Response).%New()
+        set reply = $classmethod(api, "UpdateIssue", uid, body)
+        set status = +%response.Status
+        if (status < 200) || (status >= 300) {
+            set sc = $$$ERROR($$$GeneralError, "Issue " _ uid _ " not closed: " _ %response.Status _ " " _ $select($isobject($get(reply)): reply.%ToJSON(), 1: ""))
+        }
+    } catch ex {
+        set sc = ex.AsStatus()
+    }
+    quit sc
+}
+
 }

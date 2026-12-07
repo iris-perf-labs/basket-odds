@@ -779,3 +779,75 @@ APIs novas: `GET /backtest` e `GET /health`.
 - Furos conhecidos: o backtest cobre o atraso de fornecedor (a maior incerteza), nao o pedido inteiro, porque
   o estoque de 01/12 nao pode ser reconstruido lote a lote com os dados. Capacidade e preco por fornecedor
   nao existem nos dados.
+
+## Etapa 6, parte 1: acoes aprovadas, acompanhamento no SCO e auditoria
+
+O app sugere; uma pessoa decide. Cada decisao vira uma acao acompanhada ate o SCO mostrar que foi feita, com
+uma issue no SCO e uma trilha de auditoria.
+
+### Os tipos de acao e o caminho de cada um
+
+- Comprar (do plano de compra): aprovada, pedida (uma linha de pedido de compra no SCO casa com ela),
+  chegou (a linha foi recebida por inteiro).
+- Reduzir uma linha de compra: aprovada, feita (a linha no SCO tem no maximo as unidades a manter).
+- Pedir antecipacao ao fornecedor: aprovada, feita (a entrega chegou; a nota diz se chegou no dia pedido).
+- Descartar lote vencido: aprovada, feita (o lote saiu do estoque no SCO).
+- Umidade: a pessoa fecha a issue do SCO com o resultado da verificacao (estilo HACCP: leitura, limite,
+  acao, responsavel, verificacao).
+- Qualquer uma pode ser rejeitada (com motivo obrigatorio) ou cancelada antes de acontecer.
+
+### Nao comprar duas vezes
+
+A pergunta do usuario era: como nao comprar a mesma coisa duas vezes? Entre "aprovado aqui" e "pedido no
+SCO" ha dias em que alguem pode pedir de novo. Entao:
+
+- compra aprovada conta como entrega a caminho nas rodadas seguintes: pedida no dia limite (ou hoje, se ja
+  passou), chegando depois de um prazo sorteado do historico do fornecedor para a peca;
+- quando aparece no SCO uma linha de pedido do mesmo fornecedor e peca, criada depois da aprovacao (o SCO
+  preenche sozinho a hora de criacao do registro), a acao passa a "pedida" e a aprovacao para de contar: a
+  linha do SCO e que conta, nunca as duas;
+- reducao aprovada: a linha conta so as unidades a manter, ate o SCO mostrar a linha reduzida;
+- antecipacao e descarte nao mudam a simulacao ate o SCO mostrar: sao pedidos, nao fatos.
+
+### Issue no SCO e auditoria
+
+- Aprovar abre uma issue no SCO com o mesmo codigo da acao (ex.: BO-BUY-00008), com o que fazer, ate quando
+  e o efeito medido. Quando o SCO mostra a acao feita, a issue fecha com o resultado na nota, tipo de
+  resolucao manual e quem aprovou. Cancelar fecha como "nao e mais valida".
+- Trilha de auditoria: cada mudanca de status e uma linha com quem, quando (relogio e data de negocio), de
+  qual status para qual, e a nota. Uma linha gravada nao muda: o objeto recusa salvar de novo e um gatilho
+  SQL recusa UPDATE.
+- Aprovar exige o recurso BasketOdds_Approve (papel BasketOddsApprover). Ler nao exige.
+
+API: `GET /actions` (sugestoes da rodada mais nova e acoes decididas), `POST /actions` (decidir),
+`GET /actions/{uid}` (com historico), `POST /actions/{uid}/cancel`.
+
+### A conferencia
+
+No instalador, de ponta a ponta, dentro de uma transacao desfeita no fim (nada fica no app nem no SCO):
+aprova a primeira compra sugerida; confere acao, auditoria e issue aberta; pergunta de novo ao plano de
+compra; cria um pedido de compra no SCO; confere "pedida"; cria a entrega; confere "chegou", issue fechada
+e tres linhas de auditoria; tenta aprovar sugestao inexistente (404) e alterar auditoria (recusado).
+
+Resultado: PART008, 5.367 unidades aprovadas; o plano sugeria 10.653 unidades de PART008 antes e 5.286
+depois, exatamente 5.367 a menos.
+
+Teste negativo: com a compra aprovada desligada no motor, o plano continuou sugerindo 10.653 e a conferencia
+acusou a compra em dobro.
+
+### O que deu errado no caminho
+
+- `at` e palavra reservada no SQL do IRIS: os eventos gravavam, mas toda consulta falhava. Virou `eventAt`, e
+  agora todas as 478 propriedades das nossas classes sao varridas contra a lista de reservadas. Sobrou so
+  `time` numa mensagem de interoperabilidade que nao e consultada por SQL.
+- O IRIS devolve datas `%Date` ao Python como numero de dias. A leitura de datas agora aceita os dois
+  formatos, com teste.
+- Fechar issue no SCO: a atualizacao recusa o campo ID que a consulta devolve, e a hora de fechamento tem de
+  vir em ISO com "T" e "Z". O fechamento agora manda so os campos de fechamento.
+
+### Revisao
+
+- Pressuposto: o pedido de compra que casa com a aprovacao e o do mesmo fornecedor e peca, criado depois
+  dela, com a quantidade mais proxima. Um pedido parcial casa e a acao segue ate a linha ser recebida.
+- Falta testar a recusa (403) com um usuario sem o recurso de aprovacao: vai para os testes da etapa 9.
+- Proximo: metas salvas ("preciso de N cestas no dia X") com alerta diario quando a chance cair abaixo de 90%.

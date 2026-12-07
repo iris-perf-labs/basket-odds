@@ -10,6 +10,8 @@ ClassMethod Run(Output runId As %Integer, rule As %String = "EDD") As %Status
     set sc = $$$OK
     set runId = ""
     try {
+        // Decisions SCO already shows done stop counting as on the way.
+        do ##class(BasketOdds.Engine.Actions).Reconcile()
         set run = ##class(BasketOdds.Data.OddsRun).%New()
         set run.asOf = ##class(BasketOdds.Config).AsOf()
         set run.horizon = ##class(BasketOdds.Config).Horizon()

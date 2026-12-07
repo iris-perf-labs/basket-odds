@@ -17,6 +17,10 @@ XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
   <Route Url="/buy" Method="GET" Call="Buy"/>
   <Route Url="/backtest" Method="GET" Call="Backtest"/>
   <Route Url="/health" Method="GET" Call="Health"/>
+  <Route Url="/actions" Method="GET" Call="Actions"/>
+  <Route Url="/actions" Method="POST" Call="Decide"/>
+  <Route Url="/actions/:uid" Method="GET" Call="Action"/>
+  <Route Url="/actions/:uid/cancel" Method="POST" Call="Cancel"/>
 </Routes>
 }
 
@@ -95,6 +99,66 @@ ClassMethod Health() As %Status
     quit $$$OK
 }
 
+/// GET /actions
+ClassMethod Actions() As %Status
+{
+    try {
+        write ##class(BasketOdds.API.Actions).List().%ToJSON()
+    } catch ex {
+        do ..Fail(ex)
+    }
+    quit $$$OK
+}
+
+/// GET /actions/:uid
+ClassMethod Action(uid As %String) As %Status
+{
+    try {
+        write ##class(BasketOdds.API.Actions).One(uid).%ToJSON()
+    } catch ex {
+        do ..Fail(ex)
+    }
+    quit $$$OK
+}
+
+/// POST /actions {"kind": "buy", "ref": "PART008|1", "decision": "approve", "note": "..."}
+ClassMethod Decide() As %Status
+{
+    try {
+        set answer = ##class(BasketOdds.API.Actions).Decide(..Body())
+        set %response.Status = "201 Created"
+        write answer.%ToJSON()
+    } catch ex {
+        do ..Fail(ex)
+    }
+    quit $$$OK
+}
+
+/// POST /actions/:uid/cancel {"note": "..."}
+ClassMethod Cancel(uid As %String) As %Status
+{
+    try {
+        write ##class(BasketOdds.API.Actions).Cancel(uid, ..Body()).%ToJSON()
+    } catch ex {
+        do ..Fail(ex)
+    }
+    quit $$$OK
+}
+
+/// JSON body of the request; 400 when it is not a JSON object.
+ClassMethod Body() As %DynamicObject
+{
+    try {
+        set body = ##class(%DynamicObject).%FromJSON(%request.Content)
+    } catch {
+        set body = ""
+    }
+    if '$isobject(body) || 'body.%IsA("%DynamicObject") {
+        throw ##class(BasketOdds.API.Error).New(400, "The body must be a JSON object")
+    }
+    quit body
+}
+
 /// Writes {"error": {"status": n, "message": "..."}} with the matching HTTP status.
 /// Unexpected errors are logged and answered as 500 without internal details.
 ClassMethod Fail(ex As %Exception.AbstractException)
@@ -107,7 +171,7 @@ ClassMethod Fail(ex As %Exception.AbstractException)
         set status = 500
         set message = "Internal error, see the IRIS application error log"
     }
-    set %response.Status = status _ " " _ $case(status, 400: "Bad Request", 404: "Not Found", : "Internal Server Error")
+    set %response.Status = status _ " " _ $case(status, 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 409: "Conflict", : "Internal Server Error")
     write {"error": {"status": (status), "message": (message)}}.%ToJSON()
 }
 

@@ -27,6 +27,7 @@ ClassMethod Run(dataDir As %String) As %Status
         $$$ThrowOnError(##class(BasketOdds.Setup.BacktestCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Engine.Health).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.DataHealthCheck).Run())
+        $$$ThrowOnError(##class(BasketOdds.Setup.ActionsCheck).Run())
         write "CHECK: OK", !
     } catch ex {
         set sc = ex.AsStatus()
@@ -81,7 +82,14 @@ ClassMethod WebApp() As %Status
     } else {
         $$$ThrowOnError(##class(Security.Applications).Create(name, .props))
     }
-    write "Web app: ", name, !
+    // Approving actions needs this resource; the role groups it for planners.
+    if '##class(Security.Resources).Exists("BasketOdds_Approve") {
+        $$$ThrowOnError(##class(Security.Resources).Create("BasketOdds_Approve", "Approve Basket Odds actions", "", ""))
+    }
+    if '##class(Security.Roles).Exists("BasketOddsApprover") {
+        $$$ThrowOnError(##class(Security.Roles).Create("BasketOddsApprover", "Approves Basket Odds actions", "BasketOdds_Approve" _ ":U"))
+    }
+    write "Web app: ", name, " (approving needs ", "BasketOdds_Approve", ")", !
     quit $$$OK
 }
 

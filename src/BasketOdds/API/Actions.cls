@@ -1,0 +1,98 @@
+/// Actions: what the newest run suggests, what was decided, and where each
+/// decision stands in SCO. GET reads; POST decides (needs BasketOdds_Approve).
+Class BasketOdds.API.Actions
+{
+
+ClassMethod List() As %DynamicObject
+{
+    do ##class(BasketOdds.Engine.Actions).Reconcile()
+    set runId = ##class(BasketOdds.Engine.Odds).LatestRun()
+    set asOf = ##class(BasketOdds.Config).AsOf()
+    set sug = {"buy": [], "reduce": [], "expedite": [], "discard": []}
+    if runId '= "" {
+        set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT partId, lineNo, supplierId, units, orderBy, arriveBy, value "
+            _ "FROM BasketOdds_Data.BuyLine WHERE oddsRun = ? ORDER BY orderBy, partId, lineNo", runId)
+        while rs.%Next() {
+            set ref = rs.partId _ "|" _ rs.lineNo
+            do sug.buy.%Push({"ref": (ref), "item": (rs.partId), "supplier": (rs.supplierId), "units": (+rs.units),
+                "orderBy": ($select(rs.orderBy = "": "", 1: $zdate(rs.orderBy, 3))), "arriveBy": ($zdate(rs.arriveBy, 3)),
+                "value": (+rs.value), "decided": (##class(BasketOdds.Engine.Actions).OpenFor("buy", ref, runId))})
+        }
+        set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT orderLineRef, supplierId, partId, units, cutUnits, keepUnits, value "
+            _ "FROM BasketOdds_Data.BuyCut WHERE oddsRun = ? ORDER BY value DESC", runId)
+        while rs.%Next() {
+            do sug.reduce.%Push({"ref": (rs.orderLineRef), "item": (rs.partId), "supplier": (rs.supplierId), "units": (+rs.units),
+                "reduceBy": (+rs.cutUnits), "keep": (+rs.keepUnits), "value": (+rs.value),
+                "decided": (##class(BasketOdds.Engine.Actions).OpenFor("reduce", rs.orderLineRef, ""))})
+        }
+        set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT deliveryKind, deliveryRef, supplierId, partId, units, gainBaskets, gainOrders "
+            _ "FROM BasketOdds_Data.ExpediteOption WHERE oddsRun = ? ORDER BY rank", runId)
+        while rs.%Next() {
+            do sug.expedite.%Push({"ref": (rs.deliveryRef), "kind": (rs.deliveryKind), "item": (rs.partId), "supplier": (rs.supplierId),
+                "units": (+rs.units), "gainBaskets": (+rs.gainBaskets), "gainOrders": (+rs.gainOrders),
+                "decided": (##class(BasketOdds.Engine.Actions).OpenFor("expedite", rs.deliveryKind _ "|" _ rs.deliveryRef, ""))})
+        }
+    }
+    set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT uid, productId, quantity, expirationDate FROM SC_Data.ProductInventory "
+        _ "WHERE quantity > 0 ORDER BY expirationDate")
+    while rs.%Next() {
+        set day = ##class(BasketOdds.Cube.Fn).Day(rs.expirationDate)
+        continue:(day="")||(day>=asOf)
+        do sug.discard.%Push({"ref": (rs.uid), "item": (rs.productId), "units": (+rs.quantity), "expired": ($zdate(day, 3)),
+            "decided": (##class(BasketOdds.Engine.Actions).OpenFor("discard", rs.uid, ""))})
+    }
+    set tracked = []
+    set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT uid FROM BasketOdds_Data.Action ORDER BY ID DESC")
+    while rs.%Next() {
+        do tracked.%Push(..One(rs.uid, 0))
+    }
+    quit {
+        "asOf": ($zdate(asOf, 3)),
+        "oddsRun": (runId),
+        "howItWorks": "Approve or reject a suggestion with POST /actions {kind, ref, decision, note}. An approved buy counts as a delivery on the way in the next runs, so it is not suggested again; once SCO has a purchase order line for it, that line counts instead. Each approved action opens an SCO issue with the same uid, closed with the result when SCO shows it done.",
+        "suggestions": (sug),
+        "decided": (tracked)
+    }
+}
+
+ClassMethod One(uid As %String, withEvents As %Boolean = 1) As %DynamicObject
+{
+    set a = ##class(BasketOdds.Data.Action).UidIndexOpen(uid)
+    if '$isobject(a) {
+        throw ##class(BasketOdds.API.Error).New(404, "No action " _ uid)
+    }
+    set o = {"uid": (a.uid), "kind": (a.kind), "status": (a.status), "ref": (a.ref), "item": (a.partId),
+        "supplier": (a.supplierId), "units": (a.units), "keep": (a.keepUnits),
+        "orderBy": ($select(a.orderBy = "": "", 1: $zdate(a.orderBy, 3))),
+        "arriveBy": ($select(a.arriveBy = "": "", 1: $zdate(a.arriveBy, 3))), "value": (+a.value),
+        "effect": (a.effect), "note": (a.note), "decidedBy": (a.decidedBy), "decidedAt": (a.decidedAt),
+        "purchaseOrderLine": (a.poLineRef), "scoIssue": (a.issueUid), "updatedAt": (a.updatedAt)}
+    if withEvents {
+        set o.history = []
+        set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT eventAt, byUser, fromStatus, toStatus, note FROM BasketOdds_Data.ActionEvent "
+            _ "WHERE actionUid = ? ORDER BY eventAt, ID", uid)
+        while rs.%Next() {
+            do o.history.%Push({"at": (rs.eventAt), "by": (rs.byUser), "from": (rs.fromStatus), "to": (rs.toStatus), "note": (rs.note)})
+        }
+    }
+    quit o
+}
+
+ClassMethod Decide(body As %DynamicObject) As %DynamicObject
+{
+    do ##class(BasketOdds.Engine.Actions).Reconcile()
+    set sc = ##class(BasketOdds.Engine.Actions).Decide(body.kind, body.ref, body.decision, body.note, .action)
+    if $$$ISERR(sc) {
+        do ##class(%SYS.System).WriteToConsoleLog("Basket Odds decide: " _ $SYSTEM.Status.GetErrorText(sc))
+        throw ##class(BasketOdds.API.Error).New(500, "The decision was not saved")
+    }
+    quit ..One(action.uid)
+}
+
+ClassMethod Cancel(uid As %String, body As %DynamicObject) As %DynamicObject
+{
+    set action = ##class(BasketOdds.Engine.Actions).Cancel(uid, body.note)
+    quit ..One(action.uid)
+}
+
+}
