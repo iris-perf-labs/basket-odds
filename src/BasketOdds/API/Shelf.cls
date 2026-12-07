@@ -75,6 +75,7 @@ ClassMethod Report() As %DynamicObject
     quit {
         "asOf": ($zdate(asOf, 3)),
         "storeRule": ("A lot ships to a store only if it expires after " _ $zdate(cutoff, 3) _ " (" _ ..#MRSLDAYS _ " days)."),
+        "valueBasis": "US dollars at the average unit cost paid on purchase orders for each item (the data has no cost per lot).",
         "totals": {
             "expiredValue": (+run.shelfExpiredValue),
             "under21Value": (+run.shelfUnder21Value),
