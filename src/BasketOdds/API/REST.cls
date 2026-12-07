@@ -29,6 +29,36 @@ XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
 }
 
 /// GET /lots/next?item=PART004[&asOf=YYYY-MM-DD][&minDays=21][&location=LOC-WARE-001]
+/// Runs before every route. Security headers on every answer (S7). A request that writes must
+/// carry JSON, which a plain HTML form on another site cannot send, and must not come from another
+/// origin (S5). Nothing writes on GET.
+ClassMethod OnPreDispatch(pUrl As %String, pMethod As %String, ByRef pContinue As %Boolean) As %Status
+{
+    do %response.SetHeader("X-Content-Type-Options", "nosniff")
+    do %response.SetHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+    do %response.SetHeader("Referrer-Policy", "no-referrer")
+    do %response.SetHeader("Cache-Control", "no-store")
+    set pContinue = 1
+    if pMethod = "GET" quit $$$OK
+
+    set type = $zconvert($zstrip($piece(%request.ContentType, ";"), "<>W"), "L")
+    set origin = $get(%request.CgiEnvs("HTTP_ORIGIN"))
+    set host = $get(%request.CgiEnvs("HTTP_HOST"))
+    set site = $zconvert($get(%request.CgiEnvs("HTTP_SEC_FETCH_SITE")), "L")
+    set status = "", message = ""
+    if type '= "application/json" {
+        set status = "415 Unsupported Media Type", message = "Send the body as JSON (Content-Type: application/json)."
+    } elseif (site = "cross-site") || (site = "same-site") || ((origin '= "") && ($piece(origin, "://", 2) '= host)) {
+        set status = "403 Forbidden", message = "Requests that write must come from this app."
+    }
+    if status '= "" {
+        set %response.Status = status
+        write {"error": {"status": (+status), "message": (message)}}.%ToJSON()
+        set pContinue = 0
+    }
+    quit $$$OK
+}
+
 ClassMethod NextLot() As %Status
 {
     try {

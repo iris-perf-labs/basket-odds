@@ -893,3 +893,15 @@ como causa precisa existir em alguma receita ou ficar vazia. Teste negativo: a r
 reprova a rodada antiga ("501 orders and 15 plan weeks name a cause that is not a part") e
 aprova a rodada nova. Os numeros conferidos continuam iguais: 308.9 pedidos no prazo,
 4817.2 cestas do plano, $885,010 de perda projetada.
+
+## Etapa 7, prototipo, e etapa 9, parte 1: a API so aceita escrita vinda do app
+
+Prototipo clicavel feito com os numeros reais (seis telas: Today, Orders, Purchases, Shelf life,
+Goals, Trust), em revisao antes de virar codigo. Montar o prototipo foi o que achou o vazio gravado
+como texto da parte anterior.
+
+Na API, toda resposta agora leva os cabecalhos de seguranca (nosniff, Content-Security-Policy sem
+nenhuma fonte, frame-ancestors none, sem referrer, sem cache). Toda rota que grava exige corpo JSON
+(um formulario HTML de outro site nao consegue mandar) e recusa pedido de outra origem.
+Conferido com curl: formulario comum 415, Origin de outro site 403, Sec-Fetch-Site cross-site 403,
+mesma origem e script sem Origin passam para a validacao normal (400 com o motivo).
