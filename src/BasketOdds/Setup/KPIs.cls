@@ -1,0 +1,131 @@
+/// Registers the Basket Odds KPIs in SCO and checks them against plain SQL.
+/// Can run again: an existing KPI is updated, a missing one is created.
+Class BasketOdds.Setup.KPIs
+{
+
+/// Task 1, supplier on-time delivery. Two KPIs on the same cube:
+///   SupplierOnTimeRequested  delivered on or before the day the warehouse asked for
+///   SupplierOnTimeCommitted  delivered on or before the day the supplier promised
+/// Only shipments delivered as of the business date count (open ones are
+/// neither on time nor late yet). Higher is better: watching below 90, warning below 80.
+ClassMethod Definitions() As %DynamicArray
+{
+    set list = []
+    for target = "Requested", "Committed" {
+        set label = $select(target = "Requested": "requested", 1: "committed")
+        do list.%Push({
+            "name": ("SupplierOnTime" _ target),
+            "label": ("Supplier on-time vs " _ label _ " date"),
+            "description": ("Share of delivered supply shipments that arrived on or before the " _ label _ " day."),
+            "type": "DeepSee",
+            "baseObject": "SupplyShipment",
+            "status": "active",
+            "watchingThreshold": 90,
+            "warningThreshold": 80,
+            "issueKpi": false,
+            "deepseeKpiSpec": {
+                "namespace": "SC",
+                "cube": "BOSupplierDelivery",
+                "kpiMeasure": "%COUNT",
+                "valueType": "percentage",
+                "kpiConditions": [("[vs" _ target _ "].[H1].[status].&[OnTime]")],
+                "baseConditions": ["[delivery].[H1].[status].&[Delivered]"],
+                "kpiDimensions": [
+                    {"name": "supplier", "label": "Supplier", "cubeDimension": "[supplier].[H1].[name]"}
+                ]
+            }
+        })
+    }
+    quit list
+}
+
+/// Builds the cube and creates or updates every KPI.
+ClassMethod Register() As %Status
+{
+    set sc = ##class(%DeepSee.Utils).%BuildCube("BOSupplierDelivery", 0, 0)
+    quit:$$$ISERR(sc) sc
+    write "Cube: BOSupplierDelivery built", !
+    // The SCO KPI API is written for REST calls and sets the HTTP status on
+    // %response, so it needs one even when called from inside IRIS.
+    new %response
+    set iter = ..Definitions().%GetIterator()
+    while iter.%GetNext(, .def) && $$$ISOK(sc) {
+        set name = def.name
+        set %response = ##class(%CSP.Response).%New()
+        // GetKpiIdByName answers -1 when the KPI does not exist.
+        if ##class(SC.Core.API.KPI.KpiApiImpl).GetKpiIdByName(name) > 0 {
+            set reply = ##class(SC.Core.API.KPI.KpiApiImpl).UpdateKpiDefinition(name, def)
+            set action = "updated"
+        } else {
+            set reply = ##class(SC.Core.API.KPI.KpiApiImpl).CreateKpiDefinition(def)
+            set action = "created"
+        }
+        set status = +%response.Status
+        if (status >= 400) || (##class(SC.Core.API.KPI.KpiApiImpl).GetKpiIdByName(name) < 1) {
+            set sc = $$$ERROR($$$GeneralError, "KPI " _ name _ " not saved: " _ %response.Status _ " " _ $select($isobject($get(reply)): reply.%ToJSON(), 1: ""))
+        } else {
+            write "KPI: ", name, " ", action, !
+        }
+    }
+    quit sc
+}
+
+/// Compares the cube with an independent SQL count, per supplier:
+/// delivered shipments, on time vs requested, on time vs committed.
+/// A wrong member key or a date rule that differs from the SQL shows up here.
+ClassMethod Check() As %Status
+{
+    set asOf = ##class(BasketOdds.Config).AsOfText()
+    set sql = "SELECT %EXACT(s.name), COUNT(*), "
+        _ "SUM(CASE WHEN CAST(sh.actualTimeOfArrival AS DATE) <= CAST(sh.requestedTimeOfArrival AS DATE) THEN 1 ELSE 0 END), "
+        _ "SUM(CASE WHEN CAST(sh.actualTimeOfArrival AS DATE) <= CAST(sh.committedTimeOfArrival AS DATE) THEN 1 ELSE 0 END) "
+        _ "FROM SC_Data.SupplyShipment sh JOIN SC_Data.Supplier s ON s.uid = sh.supplierId "
+        _ "WHERE sh.actualTimeOfArrival IS NOT NULL AND CAST(sh.actualTimeOfArrival AS DATE) <= ? "
+        _ "GROUP BY %EXACT(s.name)"
+    // Logical mode: a DATE is the $horolog day number, so pass that, not the text.
+    set rs = ##class(%SQL.Statement).%ExecDirect(, sql, ##class(BasketOdds.Config).AsOf())
+    if rs.%SQLCODE < 0 {
+        quit $$$ERROR($$$SQLError, rs.%SQLCODE, rs.%Message)
+    }
+    while rs.%Next() {
+        set expected(rs.%GetData(1)) = $listbuild(+rs.%GetData(2), +rs.%GetData(3), +rs.%GetData(4))
+    }
+
+    set mdx = "SELECT {[Measures].[%COUNT], "
+        _ "([Measures].[%COUNT], [vsRequested].[H1].[status].&[OnTime]), "
+        _ "([Measures].[%COUNT], [vsCommitted].[H1].[status].&[OnTime])} ON 0, "
+        _ "NON EMPTY [supplier].[H1].[name].Members ON 1 "
+        _ "FROM [BOSupplierDelivery] WHERE [delivery].[H1].[status].&[Delivered]"
+    set result = ##class(%DeepSee.ResultSet).%ExecuteDirect(mdx, , .sc)
+    quit:$$$ISERR(sc) sc
+
+    set errors = ""
+    set totals = $listbuild(0, 0, 0)
+    for row = 1:1:result.%GetRowCount() {
+        set supplier = result.%GetOrdinalLabel(.label, 2, row)
+        set supplier = $get(label(1))
+        set got = $listbuild(+result.%GetOrdinalValue(1, row), +result.%GetOrdinalValue(2, row), +result.%GetOrdinalValue(3, row))
+        set want = $get(expected(supplier))
+        if got '= want {
+            set errors = errors _ $listbuild(supplier _ " cube " _ $listtostring(got, "/") _ " sql " _ $listtostring(want, "/"))
+        }
+        kill expected(supplier)
+        for i = 1:1:3 {
+            set $list(totals, i) = $list(totals, i) + $list(got, i)
+        }
+    }
+    set supplier = ""
+    for {
+        set supplier = $order(expected(supplier))
+        quit:supplier=""
+        set errors = errors _ $listbuild(supplier _ " missing from cube")
+    }
+    write "KPI check: delivered ", $list(totals, 1), ", on time vs requested ", $list(totals, 2),
+        ", on time vs committed ", $list(totals, 3), " (as of ", asOf, ")", !
+    if errors '= "" {
+        quit $$$ERROR($$$GeneralError, "Cube differs from SQL: " _ $listtostring(errors, "; "))
+    }
+    quit $$$OK
+}
+
+}

@@ -14,6 +14,8 @@ ClassMethod Run(dataDir As %String) As %Status
         $$$ThrowOnError(..Security())
         $$$ThrowOnError(..LoadDataset(dataDir))
         $$$ThrowOnError(..CheckDataset())
+        $$$ThrowOnError(##class(BasketOdds.Setup.KPIs).Register())
+        $$$ThrowOnError(##class(BasketOdds.Setup.KPIs).Check())
         write "CHECK: OK", !
     } catch ex {
         set sc = ex.AsStatus()
