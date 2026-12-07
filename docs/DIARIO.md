@@ -99,4 +99,33 @@ Allocated 5082MB shared memory
 3986MB global buffers, 398MB routine buffers
 ```
 
-Correcao: um `merge.cpf` no build fixa o cache em 512 MB (o dataset inteiro cabe com folga). Isso
+Correcao: o build ajusta o `iris.cpf` antes do primeiro start e fixa o cache em 512 MB (o dataset
+inteiro cabe com folga). A primeira tentativa usou `iris merge`, que falhou porque so funciona com a
+
+Resultado do build limpo (sem cache):
+
+```
+512MB global buffers, 128MB routine buffers
+Dataset: loaded in 20 s
+CHECK: OK
+```
+
+Memoria do container rodando: 319 MB (antes: 5 GB reservados).
+
+### Revisao da etapa 1
+
+O que esta bom:
+
+- Um comando (`docker compose up -d --build`), sem passo manual; dados conferidos por hash e por
+  contagem; falha alta se algo nao bater.
+- Um container so; portas so em 127.0.0.1 (testado: da rede local nao responde).
+- Memoria fixa e baixa.
+
+Furos encontrados e o que fazer:
+
+| Furo | Risco | Quando resolver |
+|---|---|---|
+| Usuario e senha padrao (SuperUser/SYS) | demo publica aberta | etapa 7: usuario so de leitura para a demo |
+| Nao ha um comando de conferencia para o jurado rodar depois | dificil provar que instalou certo | etapa 9: `check` que roda as conferencias de todas as etapas |
+| README ainda nao existe | | etapa 10 (rascunho antes, para nao acumular) |
+| Build precisa de internet (baixa o dataset) | sem rede, sem build | aceitavel: depois do build tudo funciona offline; documentar |
