@@ -440,3 +440,111 @@ conferencias passaram (`CHECK: OK`).
   ninguem consulta essa tabela por SQL, mas fica anotado.
 - Furo: o modelo de zonas nao foi calibrado com sensor real (nao ha sensor no dataset). Os parametros
   estao numa tabela e podem ser ajustados sem mexer no codigo.
+
+## 07/12/2026 (segunda, noite) - Etapa 5: o motor de chances
+
+### A pergunta
+
+O Sam quer saber, na segunda de manha, o que vai sair no prazo e o que ele faz hoje para salvar o resto.
+Antes de escrever o motor, olhamos os dados com essa pergunta na cabeca, e eles mudaram o desenho:
+
+- Os 504 pedidos de loja abertos precisam de pouca peca. Faltam bengalinhas, biscoito de gengibre e
+  Papai Noel de chocolate no estoque de hoje, mas as remessas a caminho chegam antes das datas.
+- O historico dos pedidos de loja mostra 73% saindo no prazo, e o atraso nao tem relacao com estoque:
+  e a variacao normal da expedicao.
+- O risco de peca de verdade esta na demanda que ainda vai chegar. O plano de demanda do dataset tem
+  cerca de 11 mil cestas ate 27/01. So de Papai Noel de chocolate seriam quase 20 mil unidades.
+
+Entao o motor responde duas coisas: a chance de cada pedido aceito sair no prazo, e quanto do plano de
+demanda as pecas em estoque e a caminho conseguem cobrir, semana a semana.
+
+### Como o motor funciona
+
+Monte Carlo: 500 futuros possiveis. Em cada um:
+
+1. Cada remessa a caminho chega no ETA mais um atraso sorteado do historico daquele fornecedor. Cada
+   compra ainda nao despachada chega na data pedida mais um atraso sorteado do mesmo jeito. Uma remessa
+   que ja esta atrasada so sorteia atrasos maiores que o atraso que ela ja tem.
+2. Dia a dia, os pedidos aceitos pegam pecas primeiro, pela data comprometida mais cedo (EDD). Uma cesta
+   so sai inteira (kit completo). Lote sai por FEFO e so conta se ainda tiver 21 dias de validade na data
+   do pedido (a mesma regra da tarefa 2).
+3. Depois vem o plano de demanda: cada semana do plano menos o que as lojas ja pediram para aquela
+   semana, espalhado pelos dias. Pode ser atendido em parte. E nunca pega peca que um pedido aceito
+   ainda espera.
+4. A expedicao sorteia o atraso normal do historico.
+
+Resultado: chance por pedido, cestas do plano no prazo, atrasadas e sem peca, qual peca trava, e qual
+fornecedor causa cada atraso. Tudo com semente fixa: o mesmo dado da o mesmo numero em qualquer maquina.
+
+As regras com nome (EDD, FCFS, FEFO, kit completo, validade minima na expedicao) estao no topo do
+codigo do motor, cada uma com o motivo.
+
+### O que saiu (semana de 11/12)
+
+- 504 pedidos abertos, 82 ja vencidos antes de 11/12. Dos outros, cerca de 309 saem no prazo, quase
+  todos os que atrasam por causa da expedicao, nao de peca.
+- Plano de demanda: 9.425 cestas ainda nao pedidas ate 31/01. Cerca de 4.800 saem no prazo e cerca de
+  3.200 nao tem peca ate 31/01. A peca que trava e o Papai Noel de chocolate (PART008): a partir de 22/12
+  a cesta Chocolate Deluxe e a bandeja Office Party param de fechar.
+- O fornecedor que mais atrasa cestas e a SUP-0004 (cerca de 690 cestas). A acao com maior efeito medido
+  e cobrar dela a compra de 470 Papai Noel: cerca de 81 cestas a mais no prazo.
+
+### Cobrar fornecedor, com efeito medido
+
+Para cada remessa que mais causa atraso, o motor roda os mesmos futuros de novo com a remessa chegando
+no maximo na data planejada (adiantada continua adiantada). Mesma semente, entao a diferenca e a acao e
+nao a sorte.
+
+Duas surpresas honestas:
+
+- A primeira versao fixava a chegada na data planejada, o que tirava tambem a chance de chegar adiantada.
+  Um teste pegou: a acao parecia piorar. Agora e "no maximo nesta data".
+- Algumas cobrancas ainda dao ganho levemente negativo. Nao e erro: um lote que chega antes tambem vence
+  antes, e com a regra dos 21 dias ele pode deixar de servir para as semanas seguintes. A tela vai mostrar
+  so as que ajudam, e dizer por que as outras nao entram.
+
+### A conferencia
+
+O motor roda em Python puro (testado fora do IRIS com 21 testes) e le os dados do SCO por SQL. Duas
+conferencias:
+
+1. Montamos o mesmo retrato dos dados direto dos CSVs do concurso, com pandas, sem o codigo do app. O
+   retrato do IRIS e o do pandas sao identicos, e a simulacao com a mesma semente da exatamente o mesmo
+   resultado. Na primeira tentativa nao bateu, e o erro estava no nosso pandas: para descontar o que ja
+   chegou das compras, ele usava a expedicao de vendas. O app estava certo.
+2. No instalador, uma conferencia recalcula por SQL, sem o codigo do motor: pedidos abertos com saldo,
+   cestas por pedido, pedidos ja vencidos e o plano liquido por produto e semana. Confere tambem que
+   chance fica entre 0 e 1, e que cada cesta do plano conta uma vez so (no prazo + atrasada + sem peca =
+   planejada).
+
+Teste negativo: tiramos de proposito o `%EXACT` que corrigiu um bug real no caminho (o IRIS agrupa texto
+em maiusculas e os ids sao minusculos, entao as quantidades ja expedidas nao eram descontadas). A
+conferencia falhou em tres pontos: "orders engine 520/1033/93 sql 504/916/82", 86 pedidos com cestas
+diferentes, e o plano de varias semanas. Voltamos o `%EXACT` e passou.
+
+### O que deu errado no caminho
+
+- A validade de uma remessa nova: primeiro usamos a mediana dos lotes em estoque, que ja estao velhos
+  (14 dias para biscoito). Com a regra dos 21 dias, nada que chegasse serviria. Agora vale a validade do
+  lote mais fresco da peca (40 a 50 dias), que e a melhor estimativa da validade no recebimento.
+- O plano de demanda pegava peca que um pedido aceito, travado em outra peca, ia precisar depois. Agora o
+  plano nunca mexe no que um pedido aceito espera, e um teste garante isso.
+- Desempenho: para cortar tempo, pulamos pecas sem saldo. A primeira versao pulava cedo demais (peca sem
+  saldo para uma cesta de 3 unidades ainda servia para uma de 1). O total mudou um pouquinho, e isso
+  denunciou. Corrigido e com teste.
+- Um `GROUP BY orderStatus` em `SC_Data.SalesOrder` derruba o compilador de SQL (`<FRAMESTACK>`). A mesma
+  consulta funciona em `PurchaseOrder`. Anotado para investigar e reportar.
+
+### Revisao da etapa 5 (parte 1) e do conjunto 1-5
+
+- Motor testado fora do IRIS, resultado identico ao de uma conta independente, conferencia com teste
+  negativo no instalador. OK.
+- Regras declaradas e parametros num lugar so (data, horizonte, rodadas, semente). OK.
+- Pedidos aceitos protegidos: o plano nunca pega a peca deles. OK.
+- Furo: ainda falta o simulador de meta ligado ao app (o calculo existe e esta testado), o backtest com
+  calibracao e a saude dos dados. Proximas partes da etapa 5.
+- Furo: o motor leva cerca de 40 s no instalador. Aceitavel no build; para a tela vai rodar por agenda e
+  a tela le o ultimo resultado.
+- Furo: a variacao normal da expedicao (27% de atraso no historico) pesa mais que peca nos pedidos aceitos.
+  O app nao tem como mexer nela; vai aparecer separada na tela, para o Sam nao cobrar fornecedor por um
+  atraso que e da expedicao.

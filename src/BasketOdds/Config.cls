@@ -20,6 +20,31 @@ ClassMethod AsOfText() As %String
     quit $zdate(..AsOf(), 3)
 }
 
+/// Last day the odds look at: the end of the holiday season in the demand plan.
+Parameter DEFAULTHORIZON = "2027-01-31";
+
+ClassMethod Horizon() As %Date
+{
+    quit $zdateh($get(^BasketOdds.Config("horizon"), ..#DEFAULTHORIZON), 3)
+}
+
+/// Simulated futures for the odds, and for each "ask the supplier" option.
+/// Fixed seed: the same data gives the same numbers on every machine.
+ClassMethod Runs() As %Integer
+{
+    quit +$get(^BasketOdds.Config("runs"), 500)
+}
+
+ClassMethod OptionRuns() As %Integer
+{
+    quit +$get(^BasketOdds.Config("optionRuns"), 100)
+}
+
+ClassMethod Seed() As %Integer
+{
+    quit +$get(^BasketOdds.Config("seed"), 20261211)
+}
+
 /// Changes the business date (YYYY-MM-DD). Cubes must be rebuilt afterwards.
 ClassMethod SetAsOf(date As %String) As %Status
 {

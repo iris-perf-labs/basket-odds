@@ -1,0 +1,131 @@
+"""Builds the engine snapshot from the SCO tables (SC_Data.*).
+
+query(sql, *params) runs one SQL statement and returns rows as tuples. Inside
+IRIS it wraps iris.sql; in tests it can be anything that answers the same SQL.
+Everything the engine draws from comes from here, so this file is the list of
+data the odds depend on. GROUP BY keys go through %EXACT: IRIS groups strings
+in upper case by default, and the uids here are lower case.
+"""
+
+import datetime
+from collections import defaultdict
+
+
+def day(value):
+    """Day number from an SCO date or timestamp ('2026-12-11' or '2026-12-11 09:00:00')."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime.datetime):
+        return value.date().toordinal()
+    if isinstance(value, datetime.date):
+        return value.toordinal()
+    return datetime.date.fromisoformat(str(value)[:10]).toordinal()
+
+
+OPEN_SALES = ("OPEN", "PARTIALSHIP")
+OPEN_PURCHASE = ("OPEN", "PARTIALSHIP")
+
+
+def build_snapshot(query, as_of, horizon, mrsl_days=21, rule="EDD", with_plan=True):
+    bom = defaultdict(list)
+    for product, part, qty in query(
+            "SELECT productId, itemId, quantity FROM SC_Data.BOM WHERE isAlternate IS NULL OR isAlternate = 0"):
+        bom[product].append((part, int(qty)))
+
+    lots, fresh = [], {}
+    for part, expiry, qty in query("SELECT productId, expirationDate, quantity FROM SC_Data.ProductInventory"):
+        e = day(expiry)
+        if e is None:
+            continue
+        # A new delivery lasts as long as the freshest lot of the part we hold.
+        fresh[part] = max(fresh.get(part, 0), e - as_of)
+        if qty and qty > 0:
+            lots.append((part, e, int(qty)))
+
+    sold = defaultdict(int)
+    for line, qty in query("SELECT %EXACT(salesOrderLineId), SUM(quantityShipped) FROM SC_Data.SalesShipmentLine "
+                           "GROUP BY %EXACT(salesOrderLineId)"):
+        sold[line] = int(qty or 0)
+    orders = {}
+    for uid, customer, placed, committed, line, product, qty in query(
+            "SELECT o.uid, o.customerId, o.orderPlacedDate, o.committedShipDate, l.uid, l.productId, l.quantity "
+            "FROM SC_Data.SalesOrder o JOIN SC_Data.SalesOrderLine l ON l.salesOrderId = o.uid "
+            "WHERE o.orderStatus IN (?, ?)", *OPEN_SALES):
+        rest = int(qty) - sold[line]
+        if rest <= 0:
+            continue
+        o = orders.setdefault(uid, {"id": uid, "customer": customer, "placed": day(placed),
+                                    "committed": day(committed), "lines": defaultdict(int)})
+        o["lines"][product] += rest
+    orders = [dict(o, lines=dict(o["lines"])) for o in orders.values()]
+
+    received = defaultdict(int)
+    for line, qty in query("SELECT %EXACT(purchaseOrderLineId), SUM(quantityShipped) FROM SC_Data.SupplyShipmentLine "
+                           "GROUP BY %EXACT(purchaseOrderLineId)"):
+        received[line] = int(qty or 0)
+    inbound = []
+    for uid, supplier, eta, part, qty in query(
+            "SELECT s.uid, s.supplierId, s.estimatedTimeOfArrival, l.productId, l.quantityShipped "
+            "FROM SC_Data.SupplyShipment s JOIN SC_Data.SupplyShipmentLine l ON l.supplyShipmentId = s.uid "
+            "WHERE s.status = ?", "SHIPPED"):
+        inbound.append({"id": "SHIP|%s|%s" % (uid, part), "kind": "transit", "supplier": supplier,
+                        "part": part, "qty": int(qty), "base": day(eta), "ref": uid})
+    for line, supplier, ship, part, qty in query(
+            "SELECT l.uid, p.supplierId, p.requestedShipDate, l.productId, l.quantity "
+            "FROM SC_Data.PurchaseOrder p JOIN SC_Data.PurchaseOrderLine l ON l.purchaseOrderId = p.uid "
+            "WHERE p.orderStatus IN (?, ?)", *OPEN_PURCHASE):
+        rest = int(qty) - received[line]
+        if rest > 0:
+            inbound.append({"id": "PO|%s" % line, "kind": "po", "supplier": supplier, "part": part,
+                            "qty": rest, "base": day(ship), "ref": line})
+
+    offsets = defaultdict(lambda: {"transit": [], "po": []})
+    for supplier, eta, arrived in query(
+            "SELECT supplierId, estimatedTimeOfArrival, actualTimeOfArrival FROM SC_Data.SupplyShipment "
+            "WHERE status = ?", "DELIVERED"):
+        if eta and arrived:
+            offsets[supplier]["transit"].append(day(arrived) - day(eta))
+    lead = defaultdict(list)
+    for supplier, part, placed, ship, arrived in query(
+            "SELECT s.supplierId, l.productId, p.orderPlacedDate, p.requestedShipDate, s.actualTimeOfArrival "
+            "FROM SC_Data.SupplyShipment s "
+            "JOIN SC_Data.SupplyShipmentLine l ON l.supplyShipmentId = s.uid "
+            "JOIN SC_Data.PurchaseOrder p ON p.uid = l.purchaseOrderId "
+            "WHERE s.status = ?", "DELIVERED"):
+        if ship and arrived:
+            offsets[supplier]["po"].append(day(arrived) - day(ship))
+        if placed and arrived:
+            lead[(supplier, part)].append(day(arrived) - day(placed))
+
+    handling = []
+    for committed, shipped in query(
+            "SELECT o.committedShipDate, MIN(sh.actualShipDate) "
+            "FROM SC_Data.SalesOrder o "
+            "JOIN SC_Data.SalesShipmentLine sl ON sl.salesOrderId = o.uid "
+            "JOIN SC_Data.SalesShipment sh ON sh.uid = sl.salesShipmentId "
+            "WHERE o.orderStatus = ? GROUP BY o.uid", "CLOSED"):
+        if committed and shipped:
+            handling.append(day(shipped) - day(committed))
+
+    forecast = []
+    if with_plan:
+        for product, start, days, qty in query(
+                "SELECT productId, startDate, timeFrameDays, quantity FROM SC_Data.DemandPlan"):
+            if start and days and qty:
+                forecast.append({"product": product, "start": day(start), "days": int(days), "qty": int(qty)})
+
+    return {
+        "as_of": as_of,
+        "horizon": horizon,
+        "mrsl_days": mrsl_days,
+        "rule": rule,
+        "bom": dict(bom),
+        "lots": lots,
+        "fresh_life": fresh,
+        "orders": orders,
+        "inbound": inbound,
+        "offsets": {k: v for k, v in offsets.items()},
+        "handling": handling,
+        "forecast": forecast,
+        "lead_times": {"%s|%s" % k: v for k, v in lead.items()},
+    }

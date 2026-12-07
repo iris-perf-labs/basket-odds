@@ -21,6 +21,8 @@ ClassMethod Run(dataDir As %String) As %Status
         $$$ThrowOnError(##class(BasketOdds.Setup.LotsCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Humidity.Assess).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.HumidityCheck).Run())
+        $$$ThrowOnError(##class(BasketOdds.Engine.Odds).Run())
+        $$$ThrowOnError(##class(BasketOdds.Setup.OddsCheck).Run())
         write "CHECK: OK", !
     } catch ex {
         set sc = ex.AsStatus()

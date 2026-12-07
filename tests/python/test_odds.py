@@ -1,0 +1,172 @@
+"""Tests for the Monte Carlo engine (run: python -m pytest tests/python)."""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src", "python"))
+
+from basketodds.odds import expedite_options, goal, order_by, plan_chunks, prepare, run_once, simulate  # noqa: E402
+
+DAY = 1000  # as of
+
+
+def snapshot(**changes):
+    """Two baskets: A needs 2 x P1 + 1 x P2, B needs 1 x P2. No randomness by default."""
+    s = {
+        "as_of": DAY,
+        "horizon": DAY + 40,
+        "mrsl_days": 21,
+        "bom": {"A": [("P1", 2), ("P2", 1)], "B": [("P2", 1)]},
+        "lots": [("P1", DAY + 100, 4), ("P2", DAY + 100, 10)],
+        "orders": [
+            {"id": "o1", "placed": DAY - 3, "committed": DAY + 5, "lines": {"A": 1}},
+            {"id": "o2", "placed": DAY - 2, "committed": DAY + 6, "lines": {"A": 1}},
+            {"id": "o3", "placed": DAY - 5, "committed": DAY + 7, "lines": {"A": 1}},
+        ],
+        "inbound": [
+            {"id": "s1", "kind": "transit", "supplier": "S1", "part": "P1", "qty": 10, "base": DAY + 10},
+        ],
+        "offsets": {"S1": {"transit": [0]}},
+        "fresh_life": {"P1": 200, "P2": 200},
+        "handling": [0],
+    }
+    s.update(changes)
+    return s
+
+
+def test_edd_full_kit_and_blocking_part():
+    result = simulate(snapshot(), runs=5)
+    by = {o["id"]: o for o in result["orders"]}
+    # 4 units of P1 cover two baskets: the two earliest due dates win (EDD).
+    assert by["o1"]["pOnTime"] == 1 and by["o2"]["pOnTime"] == 1
+    # o3 waits for shipment s1 (day 10), after its committed day 7.
+    assert by["o3"]["pOnTime"] == 0
+    assert by["o3"]["blockingPart"] == "P1"
+    assert by["o3"]["shipP50"] == DAY + 10
+    assert result["lateOrdersBySupplier"] == {"S1": 1.0}
+
+
+def test_fcfs_changes_who_wins():
+    result = simulate(snapshot(rule="FCFS"), runs=5)
+    by = {o["id"]: o for o in result["orders"]}
+    # o3 was placed first, so under FCFS it takes stock and o2 waits.
+    assert by["o3"]["pOnTime"] == 1 and by["o2"]["pOnTime"] == 0
+
+
+def test_minimum_remaining_shelf_life():
+    # P1 expires 25 days out: only 4 days after o1's committed day plus 21.
+    s = snapshot(lots=[("P1", DAY + 25, 4), ("P2", DAY + 100, 10)])
+    by = {o["id"]: o for o in simulate(s, runs=3)["orders"]}
+    assert by["o1"]["pOnTime"] == 0
+    s = snapshot(lots=[("P1", DAY + 27, 4), ("P2", DAY + 100, 10)])
+    by = {o["id"]: o for o in simulate(s, runs=3)["orders"]}
+    assert by["o1"]["pOnTime"] == 1 and by["o2"]["pOnTime"] == 0  # day 6 + 21 = 27, not after 27
+
+
+def test_overdue_delivery_draws_only_possible_delays():
+    # ETA was 5 days ago; history has delays -2..8. Only 5..8 are still possible.
+    s = snapshot(inbound=[{"id": "s1", "kind": "transit", "supplier": "S1", "part": "P1", "qty": 10, "base": DAY - 5}],
+                 offsets={"S1": {"transit": list(range(-2, 9))}})
+    prep = prepare(s)
+    assert sorted(prep["inbound"][0]["ok"]) == [5, 6, 7, 8]
+
+
+def test_expedite_measures_the_gain():
+    s = snapshot(offsets={"S1": {"transit": [-6, 0, 3]}})
+    base, options = expedite_options(s, runs=200)
+    assert options and options[0]["inbound"] == "s1"
+    # No later than its ETA (day 10) still misses o3's day 7, and an early
+    # arrival stays early: the action changes nothing, and says so.
+    assert abs(options[0]["gainOrders"]) < 1e-9
+    s = snapshot(inbound=[{"id": "s1", "kind": "transit", "supplier": "S1", "part": "P1", "qty": 10, "base": DAY + 6}],
+                 offsets={"S1": {"transit": [0, 4]}})
+    base, options = expedite_options(s, runs=400)
+    assert 0.3 < options[0]["gainOrders"] < 0.7  # half the futures were late, now none
+
+
+def test_same_seed_same_answer():
+    s = snapshot(offsets={"S1": {"transit": [-6, 0, 3]}}, handling=[-1, 0, 2])
+    assert simulate(s, runs=50, seed=7) == simulate(s, runs=50, seed=7)
+
+
+def test_goal_respects_accepted_orders():
+    s = snapshot()
+    # By day 20 the shipment is in: 4 + 10 = 14 P1, accepted orders take 6, 8 left: 4 baskets of A.
+    g = goal(s, "A", 4, DAY + 20, runs=10)
+    assert g["pReach"] == 1 and g["max90"] == 4
+    g = goal(s, "A", 5, DAY + 20, runs=10)
+    assert g["pReach"] == 0 and g["bottleneck"] == "P1"
+    # Before the shipment, nothing is free: the third accepted order still needs P1.
+    g = goal(s, "A", 1, DAY + 8, runs=10)
+    assert g["max90"] == 0
+
+
+def test_order_by_uses_the_pessimistic_lead_time():
+    assert order_by(DAY + 20, [3, 4, 5, 6, 7, 8, 9, 10, 11, 20]) == DAY + 20 - 20
+    assert order_by(DAY + 20, [5] * 10) == DAY + 15
+
+
+def test_run_once_reports_unshipped_orders():
+    s = snapshot(horizon=DAY + 8)
+    prep = prepare(s)
+    import random
+    result, _, _ = run_once(prep, random.Random(1))
+    assert result["o3"][0] is None and result["o3"][2] == "P1"
+
+
+def test_plan_is_net_of_placed_orders_and_spread_over_the_week():
+    s = snapshot(forecast=[{"product": "A", "start": DAY + 5, "days": 2, "qty": 7}])
+    chunks = plan_chunks(s)
+    # o1 (day 5) and o2 (day 6) already took 2 of the 7: 5 left, 3 on day 5, 2 on day 6.
+    assert [(c["due"], c["units"]) for c in chunks] == [(DAY + 5, 3), (DAY + 6, 2)]
+
+
+def test_plan_comes_after_accepted_orders_and_fills_in_part():
+    s = snapshot(lots=[("P1", DAY + 100, 8), ("P2", DAY + 100, 10)],
+                 forecast=[{"product": "A", "start": DAY + 8, "days": 1, "qty": 3}])
+    r = simulate(s, runs=3)
+    # 8 P1: three accepted orders take 6, the plan gets 1 basket on time,
+    # the other 2 wait for shipment s1 on day 10.
+    assert [o["pOnTime"] for o in r["orders"]] == [1, 1, 1]
+    week = r["plan"][0]
+    assert week["planned"] == 3 and week["onTimeMean"] == 1 and week["lateMean"] == 2
+    assert week["shortPart"] == "P1"
+    assert r["lateBasketsBySupplier"] == {"S1": 2.0}
+
+
+def test_plan_never_served_without_supply():
+    s = snapshot(inbound=[], forecast=[{"product": "A", "start": DAY + 8, "days": 1, "qty": 3}])
+    r = simulate(s, runs=3)
+    assert r["plan"][0]["neverMean"] == 3 and r["shortBasketsByPart"] == {"P1": 3.0}
+
+
+def test_plan_never_takes_parts_a_waiting_order_needs():
+    # o3 waits for P1; the plan wants B (only P2). o3 also needs 1 P2: the plan
+    # must leave it, even though o3 is not ready yet.
+    s = snapshot(lots=[("P1", DAY + 100, 4), ("P2", DAY + 100, 4)],
+                 forecast=[{"product": "B", "start": DAY + 1, "days": 1, "qty": 5}])
+    r = simulate(s, runs=3)
+    assert r["plan"][0]["onTimeMean"] == 1  # 4 P2 - 2 taken by o1, o2 - 1 held for o3
+    assert [o["pParts"] for o in r["orders"]] == [1, 1, 0]
+    assert r["orders"][2]["shipP50"] == DAY + 10
+
+
+def test_a_part_short_for_a_big_basket_still_serves_a_small_one():
+    # 5 P2: o1 and o2 take 2, 1 is held for o3, 2 are free. C needs 3 per
+    # basket (none), B needs 1 per basket (both free units).
+    bom = {"A": [("P1", 2), ("P2", 1)], "B": [("P2", 1)], "C": [("P2", 3)]}
+    s = snapshot(bom=bom, inbound=[], lots=[("P1", DAY + 100, 4), ("P2", DAY + 100, 5)],
+                 forecast=[{"product": "C", "start": DAY + 1, "days": 1, "qty": 1},
+                           {"product": "B", "start": DAY + 2, "days": 1, "qty": 2}])
+    plan = {w["product"]: w for w in simulate(s, runs=2)["plan"]}
+    assert plan["C"]["onTimeMean"] == 0 and plan["B"]["onTimeMean"] == 2
+
+
+def test_row_order_does_not_change_the_answer():
+    s = snapshot(offsets={"S1": {"transit": [3, -6, 0]}}, handling=[2, -1, 0],
+                 inbound=[{"id": "s2", "kind": "transit", "supplier": "S1", "part": "P2", "qty": 5, "base": DAY + 3},
+                          {"id": "s1", "kind": "transit", "supplier": "S1", "part": "P1", "qty": 10, "base": DAY + 10}])
+    t = snapshot(offsets={"S1": {"transit": [0, 3, -6]}}, handling=[0, 2, -1],
+                 inbound=list(reversed(s["inbound"])), orders=list(reversed(s["orders"])),
+                 lots=list(reversed(s["lots"])))
+    assert simulate(s, runs=30, seed=3) == simulate(t, runs=30, seed=3)
