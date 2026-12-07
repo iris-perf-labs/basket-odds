@@ -21,6 +21,10 @@ XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
   <Route Url="/actions" Method="POST" Call="Decide"/>
   <Route Url="/actions/:uid" Method="GET" Call="Action"/>
   <Route Url="/actions/:uid/cancel" Method="POST" Call="Cancel"/>
+  <Route Url="/goals" Method="GET" Call="Goals"/>
+  <Route Url="/goals" Method="POST" Call="SaveGoal"/>
+  <Route Url="/goals/:uid" Method="GET" Call="OneGoal"/>
+  <Route Url="/goals/:uid/cancel" Method="POST" Call="CancelGoal"/>
 </Routes>
 }
 
@@ -139,6 +143,52 @@ ClassMethod Cancel(uid As %String) As %Status
 {
     try {
         write ##class(BasketOdds.API.Actions).Cancel(uid, ..Body()).%ToJSON()
+    } catch ex {
+        do ..Fail(ex)
+    }
+    quit $$$OK
+}
+
+/// GET /goals
+ClassMethod Goals() As %Status
+{
+    try {
+        write ##class(BasketOdds.API.Goals).List().%ToJSON()
+    } catch ex {
+        do ..Fail(ex)
+    }
+    quit $$$OK
+}
+
+/// GET /goals/:uid
+ClassMethod OneGoal(uid As %String) As %Status
+{
+    try {
+        write ##class(BasketOdds.API.Goals).One(uid).%ToJSON()
+    } catch ex {
+        do ..Fail(ex)
+    }
+    quit $$$OK
+}
+
+/// POST /goals {"product": "PROD003", "baskets": 1500, "by": "2026-12-23", "note": "..."}
+ClassMethod SaveGoal() As %Status
+{
+    try {
+        set answer = ##class(BasketOdds.API.Goals).Create(..Body())
+        set %response.Status = "201 Created"
+        write answer.%ToJSON()
+    } catch ex {
+        do ..Fail(ex)
+    }
+    quit $$$OK
+}
+
+/// POST /goals/:uid/cancel
+ClassMethod CancelGoal(uid As %String) As %Status
+{
+    try {
+        write ##class(BasketOdds.API.Goals).Cancel(uid).%ToJSON()
     } catch ex {
         do ..Fail(ex)
     }

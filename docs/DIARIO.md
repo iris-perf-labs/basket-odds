@@ -851,3 +851,31 @@ acusou a compra em dobro.
   dela, com a quantidade mais proxima. Um pedido parcial casa e a acao segue ate a linha ser recebida.
 - Falta testar a recusa (403) com um usuario sem o recurso de aprovacao: vai para os testes da etapa 9.
 - Proximo: metas salvas ("preciso de N cestas no dia X") com alerta diario quando a chance cair abaixo de 90%.
+
+## Etapa 6, parte 2: metas salvas com alerta diario
+
+Ideia do usuario: "informar quantas cestas preciso em determinado dia e ter o alerta diario". O simulador de
+meta ja respondia na hora; agora a meta fica salva e e conferida todo dia.
+
+- Meta: produto, quantidade, data. Ao salvar, ja roda o simulador e guarda a chance, o maximo com 90% e a
+  primeira coisa a fazer.
+- Todo dia (tarefa do IRIS as 06:00, "Basket Odds daily"): segue as acoes aprovadas no SCO, roda as chances e
+  o plano de compra, a saude dos dados e todas as metas. Cada conferencia de meta fica no historico, entao da
+  para ver a chance subir ou cair.
+- Abaixo de 90%: a meta fica "em risco" e abre (ou atualiza) uma issue no SCO com o mesmo codigo da meta,
+  dizendo o que fazer. Exemplo: 1.500 cestas de PROD003 ate 23/12, 0% de chance, "pedir cerca de 1.574
+  PART008 do SUP-0001 ate 16/12". Voltando a 90% ou mais, a issue fecha com "de volta ao rumo". Cancelar a
+  meta ou passar da data fecha a issue como "nao e mais valida".
+- Salvar ou cancelar meta exige o mesmo recurso de aprovar acoes.
+
+API: `GET /goals`, `POST /goals`, `GET /goals/{uid}` (com historico), `POST /goals/{uid}/cancel`.
+
+Conferencia (transacao desfeita no fim): a meta impossivel fica em risco com a mesma chance que o simulador
+da sozinho e issue aberta; a meta de 1 cesta fica no rumo e sem issue; cancelar fecha a issue; uma linha de
+historico por conferencia. Teste negativo: com o limite de 90% trocado por 0, a meta impossivel passou como
+"no rumo" e a conferencia acusou as tres diferencas. A tarefa diaria rodou de verdade em 54 s, com os mesmos
+numeros de sempre.
+
+Pressupostos (anotados para o usuario confirmar): a meta disputa as pecas so com os pedidos aceitos, como no
+simulador (o plano de demanda fica de fora, porque a meta e o plano que se quer testar); a tarefa diaria roda
+com o usuario administrador do container.

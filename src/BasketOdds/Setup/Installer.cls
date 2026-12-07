@@ -28,6 +28,8 @@ ClassMethod Run(dataDir As %String) As %Status
         $$$ThrowOnError(##class(BasketOdds.Engine.Health).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.DataHealthCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.ActionsCheck).Run())
+        $$$ThrowOnError(##class(BasketOdds.Setup.GoalsCheck).Run())
+        $$$ThrowOnError(..DailyTask())
         write "CHECK: OK", !
     } catch ex {
         set sc = ex.AsStatus()
@@ -63,6 +65,22 @@ ClassMethod Humidity() As %Status
     $$$QuitOnError(##class(BasketOdds.Setup.Production).WaitForWeather(rows, since))
     $$$QuitOnError(##class(BasketOdds.Humidity.Model).Seed())
     quit ##class(BasketOdds.Humidity.Model).Run()
+}
+
+/// Schedules BasketOdds.Engine.Daily every day at 06:00 (created once).
+ClassMethod DailyTask() As %Status
+{
+    set name = ##class(BasketOdds.Engine.Daily).#TaskName
+    set id = ##class(%SYS.Task).FindId(name)
+    set task = $select(id '= "": ##class(%SYS.Task).%OpenId(id), 1: ##class(%SYS.Task).%New())
+    set task.Name = name, task.NameSpace = "SC", task.TaskClass = "BasketOdds.Engine.Daily"
+    set task.Description = "Follow approved actions in SCO, run the odds and the buy plan, check data health and saved goals."
+    set task.TimePeriod = 0, task.TimePeriodEvery = 1, task.DailyFrequency = 0, task.DailyStartTime = 6 * 3600
+    set task.RunAsUser = "SuperUser"
+    set sc = task.%Save()
+    quit:$$$ISERR(sc) sc
+    write "Daily task: ", name, " at 06:00 (id ", task.%Id(), ")", !
+    quit $$$OK
 }
 
 /// Creates or updates the web application of our REST API. Password login

@@ -8,6 +8,13 @@ Parameter MAXBASKETS = 20000;
 ClassMethod Plan(product As %String, baskets As %String, by As %String) As %DynamicObject
 {
     set product = $zconvert($zstrip(product, "<>W"), "U")
+    do ..Validate(product, baskets, by, .due)
+    quit ..Report(product, +baskets, due)
+}
+
+/// Throws 400 or 404 on bad input; returns the due day.
+ClassMethod Validate(product As %String, baskets As %String, by As %String, Output due As %Date)
+{
     if product = "" {
         throw ##class(BasketOdds.API.Error).New(400, "product is required, for example ?product=PROD003&baskets=300&by=2026-12-23")
     }
@@ -27,7 +34,13 @@ ClassMethod Plan(product As %String, baskets As %String, by As %String) As %Dyna
     if 'n {
         throw ##class(BasketOdds.API.Error).New(404, "No recipe (BOM) for product " _ product)
     }
-    set json = ..Compute(##class(BasketOdds.Humidity.Model).PythonPath(), asOf, horizon, product, +baskets, due, ##class(BasketOdds.Config).Seed())
+}
+
+/// The goal simulator's answer for valid input.
+ClassMethod Report(product As %String, baskets As %Integer, due As %Date) As %DynamicObject
+{
+    set json = ..Compute(##class(BasketOdds.Humidity.Model).PythonPath(), ##class(BasketOdds.Config).AsOf(),
+        ##class(BasketOdds.Config).Horizon(), product, baskets, due, ##class(BasketOdds.Config).Seed())
     quit ##class(%DynamicObject).%FromJSON(json)
 }
 
