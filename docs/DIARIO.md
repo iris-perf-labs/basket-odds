@@ -1156,3 +1156,36 @@ plano sugerindo de novo as mesmas 10.653 unidades de PART008; as duas acoes cont
 Testes negativos: desfazer duas vezes (409), sem nota (400), acao que nao existe (404) e compra que o
 SCO ja pediu (409 com o motivo), os 4 recusados. Na primeira rodada a propria conferencia errou ao ler
 a nota com MAX, que devolve o texto em maiusculas; passou a ler a linha direto.
+
+## Etapa 9, parte 12: auditoria campo a campo (Community Idea DPI-I-978)
+
+Bonus da ideia da comunidade "Audit Trail History at the Field Level". Ate aqui a auditoria guardava
+cada mudanca de status de uma acao. Agora cada campo de uma compra, reducao ou meta fica guardado
+quando muda: valor antigo, valor novo, quem, quando e a data dos dados. Fica na tabela
+BasketOdds_Data.FieldChange, alimentada por trigger, entao vale tambem para mudanca feita por SQL
+direto, e nao so pela API. O detalhe de uma acao (GET /actions/{uid}) e de uma meta mostra a lista
+em fieldHistory.
+
+Decisoes:
+- Trigger em vez de codigo na API: uma mudanca por fora da API e justamente a que mais precisa
+  aparecer.
+- As linhas de auditoria nao se alteram nem se apagam: a classe recusa salvar de novo e ha triggers
+  que recusam UPDATE e DELETE, tambem na auditoria de status que ja existia.
+- Correcao de seguranca encontrada nessa conferencia: o usuario leitor tinha INSERT e UPDATE nas
+  tabelas do app, entao alguem conectado por ODBC (o caminho do Power BI) podia mudar uma acao ou
+  forjar uma linha de auditoria. Agora o leitor so tem SELECT. Escrever virou direito da API: o
+  papel BasketOddsWriter so e concedido enquanto a requisicao roda no web app do Basket Odds.
+- Segunda correcao, achada ao testar pela API como o Sam e nao como administrador: desfazer uma
+  compra aprovada respondia 500, porque a API de dados do SCO nao lia o issue para fecha-lo. O web
+  app do SCO concede o papel SC_SC_Dictionary_All a quem usa a API de dados; o nosso web app passou
+  a conceder o mesmo, so durante a requisicao. A mensagem de erro do fechamento agora traz a
+  resposta do SCO, que foi o que mostrou a causa.
+
+Conferencia nova no instalador e no %UnitTest (transacao desfeita no fim): decidir uma compra
+ajustada grava uma linha por campo (status, unidades, origem, com valor antigo vazio) e o issue do
+SCO entra como mudanca; um UPDATE por SQL da nota aparece com o usuario; na tabela inteira, cada
+mudanca de status da auditoria antiga tem a sua linha campo a campo, nenhuma faltando. Testes
+negativos: UPDATE e DELETE nas duas auditorias sao recusados; o leitor nao consegue inserir,
+alterar nem apagar em nenhuma das tres tabelas; e, tirando do web app o papel do SCO, a conferencia
+falha dizendo "the REST app does not grant the SCO data role". Pela API, como o Sam: aprovar e
+desfazer uma compra responderam 201 e 200, com fieldHistory no detalhe.

@@ -31,6 +31,7 @@ ClassMethod Run(dataDir As %String, fromPackage As %Boolean = 0) As %Status
         $$$ThrowOnError(##class(BasketOdds.Setup.ActionsCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.PurchaseCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.UndoCheck).Run())
+        $$$ThrowOnError(##class(BasketOdds.Setup.AuditCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.StockCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.ExplainCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.GoalsCheck).Run())
@@ -134,6 +135,20 @@ ClassMethod WebApp() As %Status
     set props("Enabled") = 1
     set props("AutheEnabled") = 32
     set props("Description") = "Basket Odds REST API"
+    // Writing to the app tables is a right of the API, not of the user: the
+    // BasketOddsWriter role is granted only while a request runs in this web
+    // application. A reader connected by ODBC (the Power BI path) can select
+    // but cannot write, so it cannot change an action or forge an audit row.
+    if '##class(Security.Roles).Exists("BasketOddsWriter") {
+        $$$ThrowOnError(##class(Security.Roles).Create("BasketOddsWriter", "Writes the Basket Odds tables, only inside the REST API", ""))
+    }
+    set props("MatchRoles") = ":BasketOddsWriter"
+    // Approving and undoing open and close SCO issues through the SCO Data
+    // API, which reads the data model with the role its own REST app grants
+    // (SC_SC_Dictionary_All). Without it a planner gets a 500 on undo.
+    if ##class(Security.Roles).Exists("SC_SC_Dictionary_All") {
+        set props("MatchRoles") = props("MatchRoles") _ ":SC_SC_Dictionary_All"
+    }
     if ##class(Security.Applications).Exists(name) {
         $$$ThrowOnError(##class(Security.Applications).Modify(name, .props))
     } else {
@@ -206,7 +221,10 @@ ClassMethod Users(replaceDefaults As %Boolean = 1) As %Status
     }
 
     set $namespace = "SC"
-    for sql = "GRANT SELECT ON SCHEMA SC_Data TO BasketOddsViewer", "GRANT SELECT, INSERT, UPDATE ON SCHEMA BasketOdds_Data TO BasketOddsViewer", "GRANT SELECT ON SCHEMA BasketOdds_BI TO BasketOddsViewer" {
+    // Installs before this version gave the reader role INSERT and UPDATE: take them back.
+    do ##class(%SQL.Statement).%ExecDirect(, "REVOKE INSERT, UPDATE ON SCHEMA BasketOdds_Data FROM BasketOddsViewer")
+    for sql = "GRANT SELECT ON SCHEMA SC_Data TO BasketOddsViewer", "GRANT SELECT ON SCHEMA BasketOdds_Data TO BasketOddsViewer",
+              "GRANT SELECT ON SCHEMA BasketOdds_BI TO BasketOddsViewer", "GRANT SELECT, INSERT, UPDATE ON SCHEMA BasketOdds_Data TO BasketOddsWriter" {
         set rs = ##class(%SQL.Statement).%ExecDirect(, sql)
         if rs.%SQLCODE < 0 quit
     }

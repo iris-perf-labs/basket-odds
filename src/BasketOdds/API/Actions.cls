@@ -79,6 +79,7 @@ ClassMethod One(uid As %String, withEvents As %Boolean = 1) As %DynamicObject
         while rs.%Next() {
             do o.history.%Push({"at": (rs.eventAt), "by": (rs.byUser), "from": (rs.fromStatus), "to": (rs.toStatus), "note": (rs.note)})
         }
+        set o.fieldHistory = ##class(BasketOdds.API.Audit).Fields(uid)
     }
     quit o
 }

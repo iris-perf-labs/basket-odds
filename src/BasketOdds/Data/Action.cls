@@ -73,4 +73,22 @@ Index UidIndex On uid [ Unique ];
 
 Index KindRef On (kind, ref);
 
+/// Field-level audit (BasketOdds.Data.FieldChange), for app and SQL changes alike.
+Trigger FieldLog [ Event = INSERT/UPDATE, Foreach = row/object, Time = AFTER ]
+{
+    do ##class(BasketOdds.Data.FieldChange).Log("Action", {uid}, "status", {status*O}, {status*N}, %oper)
+    do ##class(BasketOdds.Data.FieldChange).Log("Action", {uid}, "units", {units*O}, {units*N}, %oper)
+    do ##class(BasketOdds.Data.FieldChange).Log("Action", {uid}, "keepUnits", {keepUnits*O}, {keepUnits*N}, %oper)
+    do ##class(BasketOdds.Data.FieldChange).Log("Action", {uid}, "supplierId", {supplierId*O}, {supplierId*N}, %oper)
+    do ##class(BasketOdds.Data.FieldChange).Log("Action", {uid}, "orderBy", {orderBy*O}, {orderBy*N}, %oper, 1)
+    do ##class(BasketOdds.Data.FieldChange).Log("Action", {uid}, "arriveBy", {arriveBy*O}, {arriveBy*N}, %oper, 1)
+    do ##class(BasketOdds.Data.FieldChange).Log("Action", {uid}, "value", {value*O}, {value*N}, %oper)
+    do ##class(BasketOdds.Data.FieldChange).Log("Action", {uid}, "effect", {effect*O}, {effect*N}, %oper)
+    do ##class(BasketOdds.Data.FieldChange).Log("Action", {uid}, "note", {note*O}, {note*N}, %oper)
+    do ##class(BasketOdds.Data.FieldChange).Log("Action", {uid}, "poLineRef", {poLineRef*O}, {poLineRef*N}, %oper)
+    do ##class(BasketOdds.Data.FieldChange).Log("Action", {uid}, "issueUid", {issueUid*O}, {issueUid*N}, %oper)
+    do ##class(BasketOdds.Data.FieldChange).Log("Action", {uid}, "origin", {origin*O}, {origin*N}, %oper)
+    do ##class(BasketOdds.Data.FieldChange).Log("Action", {uid}, "suggested", {suggested*O}, {suggested*N}, %oper)
+}
+
 }

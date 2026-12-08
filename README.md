@@ -86,6 +86,7 @@ against their own run summary, backtest, data health, approvals, shaped purchase
 | Embedded Python | the simulation, backtest and goal planner run inside IRIS |
 | IPM | `module.xml`, verified on a clean SCO |
 | BI visualization | six SQL views for Power BI, see docs/POWERBI.md |
+| Community Idea DPI-I-978, audit trail at the field level | every change to a purchase or a goal is kept field by field (old value, new value, who, when), also changes made by SQL; the rows cannot be edited or deleted, and the detail of an action or goal lists them as `fieldHistory` |
 
 ## Choices we made
 

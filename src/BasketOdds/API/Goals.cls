@@ -33,6 +33,7 @@ ClassMethod One(uid As %String, withHistory As %Boolean = 1) As %DynamicObject
             do o.history.%Push({"asOf": ($zdate(rs.checkedAsOf, 3)), "at": (rs.checkedAt), "chance": (+rs.chance),
                 "verdict": (rs.verdict), "mostWith90": (rs.mostWith90), "bottleneck": (rs.bottleneck), "todo": (rs.todo)})
         }
+        set o.fieldHistory = ##class(BasketOdds.API.Audit).Fields(uid)
     }
     quit o
 }

@@ -21,7 +21,9 @@ same numbers as the API (`BasketOdds.Setup.BICheck`).
 2. Install the InterSystems IRIS ODBC driver for Windows (64-bit) from the InterSystems WRC or
    the IRIS community kit.
 3. In Power BI Desktop: Get data, "InterSystems IRIS", server `localhost`, port `1972`,
-   namespace `SC`. Sign in as `viewer` with `BO_DEMO_PASSWORD`. This user only reads.
+   namespace `SC`. Sign in as `viewer` with `BO_DEMO_PASSWORD`. This user only reads: over ODBC it has SELECT
+   and nothing else, so a report cannot change a decision or its audit trail. Writing is a
+   right of the REST API, granted only while a request runs there.
 4. Pick the tables under `BasketOdds_BI`.
 
 ## The report

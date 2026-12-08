@@ -63,6 +63,16 @@ for pair in "viewer:false" "sam:true"; do
     fi
 done
 
+# Field-level audit: an action's detail lists every field change, when there is one.
+uid=$(curl -s -m 30 -u "$V" "$BASE/actions" | grep -o '"uid":"BO-[A-Z]*-[0-9]*"' | head -1 | cut -d'"' -f4)
+if [ -z "$uid" ]; then
+    echo "ok    no action yet, field history not checked"
+elif curl -s -m 30 -u "$V" "$BASE/actions/$uid" | grep -q '"fieldHistory":\[{'; then
+    echo "ok    action $uid has a field history"
+else
+    echo "FAIL  action $uid has no field history"; FAILS=$((FAILS + 1))
+fi
+
 headers=$(curl -s -D - -o /dev/null -u "$V" "$BASE/status" | tr 'A-Z' 'a-z')
 for h in "x-content-type-options: nosniff" "frame-ancestors 'none'" "referrer-policy: no-referrer"; do
     case "$headers" in

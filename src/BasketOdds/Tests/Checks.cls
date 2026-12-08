@@ -71,6 +71,11 @@ Method TestUndo()
     do $$$AssertStatusOK(##class(BasketOdds.Setup.UndoCheck).Run(), "Undo writes a new record, reopens or cancels, and refuses what SCO already has")
 }
 
+Method TestAudit()
+{
+    do $$$AssertStatusOK(##class(BasketOdds.Setup.AuditCheck).Run(), "Every field change is recorded, cannot be edited and the reader cannot write")
+}
+
 Method TestDashboard()
 {
     do $$$AssertStatusOK(##class(BasketOdds.Setup.Dashboard).Check(), "Dashboard pivots run and late orders match SQL and the run")

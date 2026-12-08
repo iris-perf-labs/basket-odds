@@ -33,4 +33,10 @@ Trigger NoUpdate [ Event = UPDATE, Foreach = row/object ]
     set %ok = 0, %msg = "Audit rows cannot be changed"
 }
 
+/// Nor deleted, through SQL or objects.
+Trigger NoDelete [ Event = DELETE, Foreach = row/object ]
+{
+    set %ok = 0, %msg = "Audit rows cannot be deleted"
+}
+
 }

@@ -49,7 +49,7 @@ ClassMethod Close(uid As %String, note As %String, user As %String, resolutionTy
         set %response = ##class(%CSP.Response).%New()
         set issue = $classmethod(api, "GetIssueById", uid, .code)
         if $get(code) '= 200 {
-            $$$ThrowStatus($$$ERROR($$$GeneralError, "Issue " _ uid _ " lookup answered " _ $get(code)))
+            $$$ThrowStatus($$$ERROR($$$GeneralError, "Issue " _ uid _ " lookup answered " _ $get(code) _ " " _ $select($isobject($get(issue)): $extract(issue.%ToJSON(), 1, 300), 1: $get(issue))))
         }
         quit:issue.status="closed"
         // Only the closing fields: the lookup also returns ID, which the
