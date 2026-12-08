@@ -16,6 +16,8 @@ XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
   <Route Url="/explain" Method="GET" Call="Explain"/>
   <Route Url="/openapi.json" Method="GET" Call="OpenAPI"/>
   <Route Url="/lots/next" Method="GET" Call="NextLot"/>
+  <Route Url="/board" Method="GET" Call="Board"/>
+  <Route Url="/reach" Method="GET" Call="Reach"/>
   <Route Url="/goal" Method="GET" Call="Goal"/>
   <Route Url="/shelf" Method="GET" Call="Shelf"/>
   <Route Url="/stock" Method="GET" Call="Stock"/>
@@ -136,8 +138,31 @@ ClassMethod Goal() As %Status
         set answer = ##class(BasketOdds.API.Goal).Plan(
             $get(%request.Data("product", 1)),
             $get(%request.Data("baskets", 1)),
-            $get(%request.Data("by", 1)))
+            $get(%request.Data("by", 1)),
+            $get(%request.Data("quick", 1)))
         write answer.%ToJSON()
+    } catch ex {
+        do ..Fail(ex)
+    }
+    quit $$$OK
+}
+
+/// GET /board
+ClassMethod Board() As %Status
+{
+    try {
+        write ##class(BasketOdds.API.Board).Report()
+    } catch ex {
+        do ..Fail(ex)
+    }
+    quit $$$OK
+}
+
+/// GET /reach
+ClassMethod Reach() As %Status
+{
+    try {
+        do ##class(BasketOdds.Engine.Reach).Latest().OutputToDevice()
     } catch ex {
         do ..Fail(ex)
     }

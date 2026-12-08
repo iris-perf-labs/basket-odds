@@ -232,3 +232,68 @@ def test_expired_stock_is_traced_to_the_delivery_it_came_in():
     # Fresh enough: o3 takes 2, the other 8 are still in date on day 40.
     s = snapshot(fresh_life={"P1": 60, "P2": 200})
     assert simulate(s, runs=2)["expiredByInbound"] == {}
+
+
+def test_goal_with_purchase_buys_the_shortfall_in_time():
+    from basketodds.goalplan import goal_report
+    s = snapshot(lead_times={"S1|P1": [3, 4, 5, 6, 7, 8, 9, 10, 11, 12]})
+    r = goal_report(s, "A", 6, DAY + 20, runs=20)
+    buy = r["purchase"]
+    # 4 P1 short in every future; ordered from S1 on its last safe day, it lands by day 20.
+    # Ordered on the day the slowest past delivery (12 days) still lands by day 20.
+    assert buy["orders"] == [{"part": "P1", "supplier": "S1", "units": 4, "orderOn": DAY + 8, "orderBy": DAY + 8,
+                              "orderFrom": None, "arriveBy90": DAY + 20, "value": 0.0}]
+    assert buy["pReach"] == 1.0 and buy["max90"] == 6 and buy["tooLate"] == []
+    # Without the purchase the answer is unchanged: buying is tested, never assumed.
+    assert r["pReach"] == 0.0
+
+
+def test_goal_with_purchase_says_when_no_order_can_arrive():
+    from basketodds.goalplan import goal_report
+    s = snapshot(lead_times={"S1|P1": [9, 10, 11, 12]})
+    # Due in 8 days, the supplier needs 12 in 9 of 10 orders: too late to buy.
+    r = goal_report(s, "A", 5, DAY + 8, runs=10)
+    assert r["purchase"]["orders"] == [] and r["purchase"]["tooLate"] == ["P1"]
+    assert r["purchase"]["pReach"] == r["pReach"]
+
+
+def test_goal_with_purchase_warns_when_buying_now_is_too_early():
+    from basketodds.goalplan import goal_report
+    s = snapshot(lead_times={"S1|P1": [3, 4, 5, 6, 7, 8, 9, 10, 11, 12]}, fresh_life={"P1": 30, "P2": 200})
+    r = goal_report(s, "A", 6, DAY + 30, runs=10)
+    # A delivery lasts 30 days and must keep 21 on day 30: arriving before day 21 is
+    # too early, so with a fast lead (4 days in 1 of 10 orders) not before day 17.
+    o = r["purchase"]["orders"][0]
+    assert o["orderFrom"] == DAY + 30 + 21 - 30 - 4 and o["orderBy"] == DAY + 30 - 12
+    assert o["orderOn"] == DAY + 18
+
+
+def test_goal_with_purchase_orders_on_the_safe_day_not_the_last_one():
+    from basketodds.goalplan import goal_report
+    # Lead mostly 3 days: 19 of 20 past orders took 3, the slowest seen took 12.
+    s = snapshot(lead_times={"S1|P1": [3] * 19 + [12]})
+    r = goal_report(s, "A", 6, DAY + 20, runs=20)
+    o = r["purchase"]["orders"][0]
+    assert o["orderBy"] == DAY + 17 and o["orderOn"] == DAY + 8
+    assert r["purchase"]["pReach"] == 1.0
+
+
+def test_quick_goal_skips_the_earliest_day_search():
+    from basketodds.goalplan import goal_report
+    s = snapshot(lead_times={"S1|P1": [3, 4, 5, 6, 7, 8, 9, 10, 11, 12]})
+    r = goal_report(s, "A", 6, DAY + 20, runs=300, quick=True)
+    assert r["runs"] == 100 and r["earliestDayForQty"] is None and r["purchase"]["pReach"] == 1.0
+
+
+def test_reach_table_floor_and_first_day_a_purchase_helps():
+    from basketodds.reach import reach_table
+    s = snapshot(lead_times={"S1|P1": [3, 4, 5, 6, 7, 8, 9, 10, 11, 12], "S1|P2": [2]})
+    t = reach_table(s, runs=10)
+    a = t["products"]["A"]
+    # Today 4 P1 and 10 P2 on hand; the three accepted orders hold 6 P1 and 3 P2, so A is 0.
+    assert a["kits"][0][10] == 0
+    # Day 10: shipment s1 brings 10 P1; after the orders, 8 P1 and 7 P2 are free: 4 baskets.
+    assert a["kits"][10][10] == 4
+    # A purchase placed today helps from the day its slowest part arrives (P1, 12 days).
+    assert a["buyArrives"] == t["days"][12]
+    assert t["parts"]["P1"]["fastestSupplier"] == "S1" and t["parts"]["P1"]["leadDaysP90"] == 12

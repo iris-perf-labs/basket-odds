@@ -73,6 +73,15 @@ for example in $(curl -s -m 30 -u "$V" "$BASE/openapi.json" | grep -o '"x-exampl
     check "example GET $example" 200 -u "$V" "$BASE$example"
 done
 
+# The app: plain files without a password; what it reads needs one.
+APPURL="http://localhost:${WEB_PORT:-52773}/basketodds/app"
+check "app page without password"     200 "$APPURL/index.html"
+check "app script without password"   200 "$APPURL/app.js"
+check "board needs a password"        401 "$BASE/board"
+check "board for the app"             200 -u "$V" "$BASE/board"
+check "goal table for the app"        200 -u "$V" "$BASE/reach"
+check "goal with a purchase, quick"   200 -u "$V" "$BASE/goal?product=PROD003&baskets=1500&by=2026-12-23&quick=1"
+
 # Field-level audit: an action's detail lists every field change, when there is one.
 uid=$(curl -s -m 30 -u "$V" "$BASE/actions" | grep -o '"uid":"BO-[A-Z]*-[0-9]*"' | head -1 | cut -d'"' -f4)
 if [ -z "$uid" ]; then

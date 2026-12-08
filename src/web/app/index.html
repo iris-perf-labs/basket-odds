@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Basket Odds</title>
+<link rel="stylesheet" href="app.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<div class="gate" id="gate">
+  <form class="signin panel" id="signin" autocomplete="on">
+    <div class="logo"><svg viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="7" fill="var(--brand)"/><path d="M6 11h14l-1.6 8.2a2 2 0 0 1-2 1.6H9.6a2 2 0 0 1-2-1.6z" fill="#fff"/><path d="M9 11l3-5M17 11l-3-5" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>Basket Odds</div>
+    <p class="note">Holiday baskets: what ships on time, what to buy, what to move out of the humid zone.</p>
+    <label class="field">User<input id="user" name="username" autocomplete="username" required></label>
+    <label class="field">Password<input id="password" name="password" type="password" autocomplete="current-password" required></label>
+    <button class="btn pri wide" type="submit" id="go">Sign in</button>
+    <p class="bad" id="message" role="alert" hidden></p>
+    <p class="note">The password stays in this page only while it is open and goes to the API on every request (HTTP Basic). Sign in as viewer to read, or as sam to approve.</p>
+  </form>
+</div>
+<div class="app" id="app" hidden>
+  <aside class="side">
+    <div class="logo"><svg viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="7" fill="var(--brand)"/><path d="M6 11h14l-1.6 8.2a2 2 0 0 1-2 1.6H9.6a2 2 0 0 1-2-1.6z" fill="#fff"/><path d="M9 11l3-5M17 11l-3-5" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>Basket Odds</div>
+    <nav id="nav"></nav>
+    <div class="foot">
+      <div class="user"><span class="avatar" id="avatar"></span><div><b id="uname"></b><br><span class="note" id="urole"></span></div></div>
+      <button class="linkbtn" id="reload">Reload the data</button>
+      <button class="linkbtn" id="theme">Switch light or dark</button>
+      <button class="linkbtn" id="signout">Sign out</button>
+    </div>
+  </aside>
+  <main id="main"></main>
+</div>
+<div class="sheet" id="sheet"></div>
+<nav class="bottom" id="bottom" hidden></nav>
+<div id="drawerWrap"><div class="scrim" id="scrim"></div><aside class="drawer" id="drawer" aria-label="Details"></aside></div>
+<div class="tip" id="tip"></div>
+<div class="toast" id="toast" role="status"></div>
+</body>
+</html>

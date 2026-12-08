@@ -473,13 +473,20 @@ def expedite_options(snapshot, runs=300, seed=20261211, top=10, base=None):
 # Goal: "N more baskets of product X by day D"
 # ---------------------------------------------------------------------------
 
-def goal(snapshot, product, qty, due, runs=1000, seed=20261211):
+def goal(snapshot, product, qty, due, runs=1000, seed=20261211, extra=None):
     """Chance of building qty more baskets of product by day due, without
     taking parts promised to accepted orders (the goal comes after them; the
     demand plan is left out, because the goal is the plan the user is testing).
     Also: the bottleneck part, the most baskets with 90% chance by due, and the
-    shortfall per part."""
+    shortfall per part.
+
+    extra: new purchases to test (same shape as the buy plan's), delivered
+    after a lead time drawn from the supplier's past on their own random
+    stream, so every future keeps the same luck with or without them."""
     prep = prepare(snapshot, with_plan=False)
+    if extra:
+        prep["extra"] = extra
+    xrng = random.Random(seed + 1)
     rng = random.Random(seed)
     recipe = prep["bom"].get(product)
     if not recipe:
@@ -487,7 +494,7 @@ def goal(snapshot, product, qty, due, runs=1000, seed=20261211):
     mrsl = prep["mrsl"]
     kits, short, limiting = [], defaultdict(list), defaultdict(int)
     for _ in range(runs):
-        _, _, snaps, _ = run_once(prep, rng, watch_days=[due])
+        _, _, snaps, _ = run_once(prep, rng, watch_days=[due], xrng=xrng)
         stock, pend = snaps.get(due, ({}, {}))
         best, best_part = None, None
         for part, per in recipe:

@@ -1,0 +1,183 @@
+"""Everything the app's screens read in one answer (GET /board): the newest odds
+run, names, suppliers, open purchases, lots, revenue by basket, humidity per
+zone and hour, and the SCO issues Basket Odds opened.
+
+Reads only: stored results of the daily run and SCO tables. One request instead
+of a dozen, because the IRIS Community edition has few connections to share.
+"""
+
+import datetime
+import json
+from collections import defaultdict
+
+H0 = datetime.date(1840, 12, 31)
+
+
+def _d(v):
+    """IRIS date (int), timestamp or text -> 'YYYY-MM-DD' or 'YYYY-MM-DD HH:MM:SS'."""
+    if v is None or v == "":
+        return None
+    if isinstance(v, int):
+        return (H0 + datetime.timedelta(days=v)).isoformat()
+    return str(v)[:19].replace("T", " ")
+
+
+def _f(v):
+    return float(v or 0)
+
+
+def board(query, as_of_h):
+    as_of = _d(as_of_h)
+    run_row = query("SELECT ID, runs, seed, allocationRule, mrslDays, startedAt, seconds, openOrders, alreadyLate, "
+                    "ordersOnTimeMean, ordersOnTimeP10, ordersOnTimeP90, planBaskets, planOnTimeMean, planLateMean, "
+                    "planNeverMean, buyCheck FROM BasketOdds_Data.OddsRun WHERE seconds IS NOT NULL ORDER BY ID DESC")
+    if not run_row:
+        raise LookupError("no finished odds run yet")
+    (run, runs, seed, rule, mrsl, started, seconds, open_orders, late, on_time, p10, p90,
+     plan_b, plan_on, plan_late, plan_never, buy_check) = run_row[0]
+    out = {
+        "asOf": as_of,
+        "run": {"id": run, "runs": runs, "seed": seed, "rule": rule, "mrslDays": mrsl,
+                "startedAt": _d(started), "seconds": _f(seconds)},
+        "summary": {"openOrders": open_orders, "alreadyLate": late, "ordersOnTime": round(_f(on_time), 1),
+                    "p10": p10, "p90": p90, "planBaskets": plan_b, "planOnTime": round(_f(plan_on), 1),
+                    "planLate": round(_f(plan_late), 1), "planNever": round(_f(plan_never), 1),
+                    "buyCheck": json.loads(buy_check) if buy_check else None},
+    }
+
+    names = {u: n for u, n in query("SELECT uid, name FROM SC_Data.Product")}
+    products = sorted({p for (p,) in query("SELECT DISTINCT productId FROM SC_Data.BOM")})
+    out["products"] = [{"id": p, "name": names.get(p, p)} for p in products]
+    out["parts"] = [{"id": p, "name": names.get(p, p)}
+                    for (p,) in query("SELECT DISTINCT itemId FROM SC_Data.BOM ORDER BY itemId")]
+    sup_names = {u: n for u, n in query("SELECT uid, name FROM SC_Data.Supplier")}
+
+    out["orders"] = [
+        {"id": o, "customer": c or "", "due": _d(due), "baskets": b, "late": int(bool(lt)), "pParts": _f(pp),
+         "p": _f(p), "p50": _d(s50), "p90": _d(s90), "part": bp or "", "pBlocked": _f(pb)}
+        for o, c, due, b, lt, pp, p, s50, s90, bp, pb in query(
+            "SELECT o.orderUid, c.name, o.committedShip, o.baskets, o.alreadyLate, o.pParts, o.pOnTime, o.shipP50, "
+            "o.shipP90, o.blockingPart, o.pBlocked FROM BasketOdds_Data.OrderOdds o "
+            "LEFT JOIN SC_Data.Customer c ON c.uid = o.customerId WHERE o.oddsRun = ? ORDER BY o.committedShip, o.orderUid", run)]
+    out["plan"] = [
+        {"product": pr, "week": _d(wk), "planned": pl, "onTime": round(_f(on), 1), "p10": a, "p90": b,
+         "late": round(_f(lt), 1), "never": round(_f(nv), 1), "short": sp or ""}
+        for pr, wk, pl, on, a, b, lt, nv, sp in query(
+            "SELECT productId, weekStart, planned, onTimeMean, onTimeP10, onTimeP90, lateMean, neverMean, shortPart "
+            "FROM BasketOdds_Data.PlanOdds WHERE oddsRun = ? ORDER BY weekStart, productId", run)]
+    impact = {s: (_f(lb), _f(lo)) for s, lb, lo in query(
+        "SELECT supplierId, lateBaskets, lateOrders FROM BasketOdds_Data.SupplierImpact WHERE oddsRun = ?", run)}
+
+    # Suppliers: delivered shipments on or before the committed and the requested day.
+    sup = {}
+    for uid, name in sup_names.items():
+        sup[uid] = {"id": uid, "name": name, "delivered": 0, "onTimeCommitted": 0, "onTimeRequested": 0,
+                    "daysLate": [], "inTransit": 0, "weeks": defaultdict(lambda: [0, 0]),
+                    "lateBaskets": impact.get(uid, (0.0, 0.0))[0], "lateOrders": impact.get(uid, (0.0, 0.0))[1]}
+    for s, act, com, req, status in query(
+            "SELECT supplierId, CAST(actualTimeOfArrival AS DATE), CAST(committedTimeOfArrival AS DATE), "
+            "CAST(requestedTimeOfArrival AS DATE), status FROM SC_Data.SupplyShipment"):
+        r = sup.get(s)
+        if not r:
+            continue
+        act, com, req = _d(act), _d(com), _d(req)
+        if act and act <= as_of:
+            r["delivered"] += 1
+            ok = bool(com) and act <= com
+            r["onTimeCommitted"] += ok
+            r["onTimeRequested"] += bool(req) and act <= req
+            if com and not ok:
+                r["daysLate"].append((datetime.date.fromisoformat(act) - datetime.date.fromisoformat(com)).days)
+            wk = datetime.date.fromisoformat(act)
+            wk = (wk - datetime.timedelta(days=wk.weekday())).isoformat()
+            r["weeks"][wk][0] += 1
+            r["weeks"][wk][1] += ok
+        elif status != "Delivered":
+            r["inTransit"] += 1
+    for r in sup.values():
+        dl = sorted(r.pop("daysLate"))
+        r["medianDaysLate"] = dl[len(dl) // 2] if dl else 0
+        r["weeks"] = [{"week": k, "delivered": v[0], "onTime": v[1]} for k, v in sorted(r["weeks"].items())]
+    out["suppliers"] = sorted(sup.values(), key=lambda r: r["id"])
+
+    # Open purchase lines: what is already bought and on its way.
+    shipped = defaultdict(lambda: [0.0, None, None])
+    for line, qty, status, eta, arrived in query(
+            "SELECT l.purchaseOrderLineId, l.quantityShipped, s.status, CAST(s.estimatedTimeOfArrival AS DATE), "
+            "CAST(s.actualTimeOfArrival AS DATE) FROM SC_Data.SupplyShipmentLine l "
+            "JOIN SC_Data.SupplyShipment s ON s.uid = l.supplyShipmentId"):
+        x = shipped[line]
+        x[0] += _f(qty)
+        x[1] = status
+        x[2] = _d(arrived) or _d(eta)
+    po = []
+    for uid, poid, sid, pid, qty, val, req, com, st, placed in query(
+            "SELECT l.uid, o.uid, o.supplierId, l.productId, l.quantity, l.value, CAST(l.requestedDeliveryDate AS DATE), "
+            "CAST(o.committedDeliveryDate AS DATE), o.orderStatus, CAST(o.orderPlacedDate AS DATE) "
+            "FROM SC_Data.PurchaseOrderLine l JOIN SC_Data.PurchaseOrder o ON o.uid = l.purchaseOrderId "
+            "WHERE o.orderStatus IN ('Open', 'PartialShip') ORDER BY l.uid"):
+        s = shipped.get(uid, [0.0, None, None])
+        po.append({"line": uid, "po": poid, "supplier": sid, "item": pid, "units": _f(qty), "value": _f(val),
+                   "placed": _d(placed), "requested": _d(req), "committed": _d(com), "poStatus": st,
+                   "shippedUnits": s[0], "shipmentStatus": s[1], "eta": s[2]})
+    out["openPurchases"] = po
+
+    out["lots"] = [{"lot": u, "lotNumber": n, "item": p, "units": _f(q), "expires": _d(e), "status": st, "value": _f(v)}
+                   for u, n, p, q, e, st, v in query(
+                       "SELECT uid, lotNumber, productId, quantity, expirationDate, status, inventoryValue "
+                       "FROM SC_Data.ProductInventory WHERE quantity > 0 ORDER BY productId, expirationDate, uid")]
+
+    # Revenue by basket: shipped (closed orders) and still open, with the part at risk.
+    p_on = {o: (lt, p) for o, lt, p in query(
+        "SELECT orderUid, alreadyLate, pOnTime FROM BasketOdds_Data.OrderOdds WHERE oddsRun = ?", run)}
+    rev = defaultdict(lambda: {"closed": 0.0, "open": 0.0, "atRisk": 0.0, "openUnits": 0})
+    for so, pid, qty, val in query(
+            "SELECT o.uid, l.productId, l.quantity, l.value FROM SC_Data.SalesOrderLine l "
+            "JOIN SC_Data.SalesOrder o ON o.uid = l.salesOrderId"):
+        r = rev[pid]
+        v = _f(val)
+        if so in p_on:
+            lt, p = p_on[so]
+            r["open"] += v
+            r["openUnits"] += int(_f(qty))
+            r["atRisk"] += v if lt else v * (1 - _f(p))
+        else:
+            r["closed"] += v
+    out["revenue"] = [{"product": k, **{x: round(y, 2) if isinstance(y, float) else y for x, y in v.items()}}
+                      for k, v in sorted(rev.items())]
+
+    # Humidity per zone and hour, 7 days from today, with the limits and the spells to act on.
+    out["zones"] = [{"code": c, "name": n, "description": de, "setpoint": _f(sp), "leak": _f(lk)}
+                    for c, n, de, sp, lk in query("SELECT code, name, description, setpoint, leak "
+                                                  "FROM BasketOdds_Data.Zone ORDER BY code")]
+    out["limits"] = [{"category": c, "warnAbove": _f(w), "criticalAbove": _f(cr), "note": n}
+                     for c, w, cr, n in query("SELECT category, warnAbove, criticalAbove, note "
+                                              "FROM BasketOdds_Data.HumidityLimit ORDER BY category")]
+    end = (datetime.date.fromisoformat(as_of) + datetime.timedelta(days=7)).isoformat()
+    hours = defaultdict(dict)
+    for z, h, rh, out_rh in query(
+            "SELECT zoneCode, readingHour, relativeHumidity, outdoorHumidity FROM BasketOdds_Data.ZoneHumidity "
+            "WHERE readingHour >= ? AND readingHour < ? ORDER BY readingHour, zoneCode", as_of, end):
+        hh = _d(h)[:13]
+        hours[hh][z] = round(_f(rh), 1)
+        hours[hh]["outdoor"] = round(_f(out_rh), 1)
+    out["humidityHours"] = [{"hour": k, **v} for k, v in sorted(hours.items())]
+    out["spells"] = [
+        {"uid": u, "zoneCode": z, "startHour": _d(s), "endHour": _d(e), "hours": h, "peakHumidity": pk,
+         "peakHour": _d(ph), "riskLevel": rl, "limitCategory": lc, "warnAbove": w, "criticalAbove": cr,
+         "lots": lo, "units": un, "categories": ca, "action": ac, "owner": ow, "verification": ve}
+        for u, z, s, e, h, pk, ph, rl, lc, w, cr, lo, un, ca, ac, ow, ve in query(
+            "SELECT uid, zoneCode, startHour, endHour, hours, peakHumidity, peakHour, riskLevel, limitCategory, "
+            "warnAbove, criticalAbove, lots, units, categories, action, owner, verification "
+            "FROM BasketOdds_Data.HumiditySpell WHERE assessedAsOf = ? ORDER BY startHour, zoneCode", as_of_h)]
+
+    out["issues"] = [{"uid": u, "category": c, "status": s, "severity": sv, "description": de,
+                      "created": _d(t), "object": o}
+                     for u, c, s, sv, de, t, o in query(
+                         "SELECT uid, issueCategory, status, severity, description, recordCreatedTime, impactedObjectId "
+                         "FROM SC_Data.Issue WHERE triggerObjectId %STARTSWITH 'BasketOdds.' ORDER BY recordCreatedTime, uid")]
+    return out
+
+
+def board_json(query, as_of_h):
+    return json.dumps(board(query, as_of_h), separators=(",", ":"))

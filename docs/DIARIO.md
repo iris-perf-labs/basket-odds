@@ -1368,3 +1368,60 @@ prazo, 82 ja atrasados, 51,1% do plano no prazo, 4817,2 de 9425 cestas, $885,010
 6 compras e 25 linhas a cortar). Teste negativo: pelo ODBC o viewer nao consegue apagar nem
 alterar nada nas views.
 
+
+## Etapa 9, parte 17 - o app de verdade, na API, e o simulador com compra
+
+O prototipo v3 (aprovado como direcao) virou o app em src/web/app: as mesmas telas, agora lendo a API
+ao vivo em vez de um JSON congelado. Login como na pagina da API: a senha fica so na memoria da pagina
+e vai em cada pedido (HTTP Basic). O que o /me diz manda na tela: o viewer ve tudo e todo botao de
+gravar fica desligado, com um aviso no topo.
+
+Rotas novas para nao montar a tela com dez chamadas:
+- GET /board: o que as telas leem da rodada mais nova (pedidos, plano por semana, fornecedores, linhas
+  de compra abertas, lotes, receita por cesta, zonas, limites, umidade de 7 dias, periodos umidos e
+  issues abertas pelo app).
+- GET /reach: a tabela do simulador de metas, gravada no fim de cada rodada (Data.Reach): por cesta e
+  dia, quantas cestas da para montar em 21 quantis dos futuros; por peca, o que sobra livre; e o dia
+  em que um pedido feito hoje chega, pelo fornecedor mais rapido (90% das entregas).
+- GET /goal ganhou withPurchase (a chance se a Sam comprar, e o plano) e ?quick=1 (100 futuros, sem a
+  busca do primeiro dia seguro, que o app ja le do /reach).
+
+O simulador, redesenhado depois da duvida da Sam ("a curva so desce, entao nao posso ter mais
+demanda la na frente?"). A curva conta so o estoque e o que ja foi pedido: sobe quando as entregas
+chegam e cai quando os pedidos das lojas e o vencimento levam as pecas. Faltava dizer o que uma compra
+muda. Agora:
+- uma linha "um pedido feito hoje chega aqui" no dia de chegada do fornecedor mais rapido, e daquele
+  dia em diante uma faixa verde: qualquer meta ali e alcancavel comprando para ela;
+- a meta vira uma barra: a parte que o estoque cobre e a parte que a compra tem que trazer;
+- tres numeros: sem comprar nada (chance e o maximo seguro), comprando para as cestas que faltam (a
+  chance simulada com a compra como entrega) e ate quando pedir (o melhor dia e o ultimo);
+- a linha do plano: quantas unidades de qual peca, de qual fornecedor, em que dia, e "nao antes de"
+  quando comprar cedo faria o lote chegar perto demais do vencimento no dia da meta;
+- um botao para aprovar cada compra do plano, que vai como compra planejada (POST /actions, ref new) e
+  passa pela mesma medicao e trilha de auditoria das sugestoes.
+Exemplo da base: 1.500 Chocolate Deluxe ate 23/12. Sem comprar: 0%, o maximo seguro e 945. Comprando
+1.664 Dark Chocolate Santas da North Pole Confections em 15/12 (ultimo dia 16/12, chega ate 22/12 em 9
+de 10 entregas, $5,408): 93%.
+
+Decisoes:
+- O app e HTML e JavaScript puros servidos pelo IRIS, sem etapa de build: o mesmo container entrega
+  tudo e o jurado nao instala nada.
+- Os dados chegam um pedido por vez. A edicao Community do IRIS tem poucas conexoes, e o Power BI ja
+  mostrou o que acontece quando um cliente abre varias ao mesmo tempo.
+- A resposta com compra leva alguns segundos (e a simulacao inteira de novo). O app mostra na hora a
+  estimativa pela tabela do /reach, marcada como estimativa, e troca pelo numero simulado quando ele
+  chega; so pede quando os controles param, e um pedido por vez.
+- Toda gravacao vai para a API e o app le os dados de novo: nada de estado so na tela. Aprovar um grupo
+  (todos os lotes vencidos, os cortes da semana) e um POST por linha, cada um com sua issue no SCO.
+- O piloto automatico do prototipo ficou de fora: nao tem regra no servidor, e uma decisao que so
+  existe na tela nao passa pela auditoria. Fica anotado como ideia.
+- A aba de compras aprovadas mostra os status reais (aprovada, pedida no SCO, chegou, rejeitada), e
+  cada cartao abre a trilha da acao com o botao de desfazer.
+- Pedidos da API sem cache do navegador: depois de gravar, a releitura nao pode vir de uma copia velha.
+
+Conferencias: o glossario ganhou 40 campos que o /board e o /reach trazem (zonas, fornecedores, plano,
+umidade); a conferencia do "?" passa com 131 campos numericos. O smoke confere a pagina do app sem
+senha, o /board com e sem senha, o /reach e o /goal com compra. Todas as telas, abas e gavetas abertas
+uma a uma sem erro no console; os corpos dos POST conferidos (umidade com nota, aprovacao em grupo,
+compra do plano, meta); viewer com todos os botoes de gravar desligados. Teste negativo: aprovar umidade
+sem nota nao envia nada, e senha errada volta para o login.

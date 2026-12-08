@@ -5,11 +5,13 @@ Class BasketOdds.API.Goal
 
 Parameter MAXBASKETS = 20000;
 
-ClassMethod Plan(product As %String, baskets As %String, by As %String) As %DynamicObject
+/// quick: 100 futures and no earliest-day search, for the app's simulator, which reads the
+/// floor and the earliest day from the stored table (GET /reach) and asks only for the purchase.
+ClassMethod Plan(product As %String, baskets As %String, by As %String, quick As %String = "") As %DynamicObject
 {
     set product = $zconvert($zstrip(product, "<>W"), "U")
     do ..Validate(product, baskets, by, .due)
-    quit ..Report(product, +baskets, due)
+    quit ..Report(product, +baskets, due, (quick = 1) || ($zconvert(quick, "L") = "true"))
 }
 
 /// Throws 400 or 404 on bad input; returns the due day.
@@ -37,14 +39,14 @@ ClassMethod Validate(product As %String, baskets As %String, by As %String, Outp
 }
 
 /// The goal simulator's answer for valid input.
-ClassMethod Report(product As %String, baskets As %Integer, due As %Date) As %DynamicObject
+ClassMethod Report(product As %String, baskets As %Integer, due As %Date, quick As %Boolean = 0) As %DynamicObject
 {
     set json = ..Compute(##class(BasketOdds.Humidity.Model).PythonPath(), ##class(BasketOdds.Config).AsOf(),
-        ##class(BasketOdds.Config).Horizon(), product, baskets, due, ##class(BasketOdds.Config).Seed())
+        ##class(BasketOdds.Config).Horizon(), product, baskets, due, ##class(BasketOdds.Config).Seed(), quick)
     quit ##class(%DynamicObject).%FromJSON(json)
 }
 
-ClassMethod Compute(pythonPath As %String, asOf As %Date, horizon As %Date, product As %String, baskets As %Integer, due As %Date, seed As %Integer) As %String [ Language = python ]
+ClassMethod Compute(pythonPath As %String, asOf As %Date, horizon As %Date, product As %String, baskets As %Integer, due As %Date, seed As %Integer, quick As %Boolean = 0) As %String [ Language = python ]
 {
     import sys
     import iris
@@ -56,7 +58,8 @@ ClassMethod Compute(pythonPath As %String, asOf As %Date, horizon As %Date, prod
     def query(sql, *params):
         return list(iris.sql.exec(sql, *params))
 
-    return report_json(query, from_horolog(asOf), from_horolog(horizon), product, baskets, from_horolog(due), seed=seed)
+    return report_json(query, from_horolog(asOf), from_horolog(horizon), product, baskets, from_horolog(due), seed=seed,
+                       quick=bool(quick))
 }
 
 }

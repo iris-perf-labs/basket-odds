@@ -15,7 +15,8 @@ from collections import defaultdict
 
 import random
 
-from .odds import _available, goal, order_by, prepare, run_once
+from .odds import _available, _pct, goal, order_by, prepare, run_once
+from .whatif import lead_pool
 from .source import build_snapshot
 
 
@@ -46,7 +47,58 @@ def earliest_day(snapshot, product, qty, due, horizon, runs=100, seed=20261211, 
     return next((d for d in days if hits[d] / runs >= confidence), None)
 
 
-def goal_report(snapshot, product, qty, due, runs=300, seed=20261211):
+def purchase_plan(snapshot, result, product, qty, due, runs=300, seed=20261211):
+    """What to buy so the goal holds, and the chance once it is bought.
+
+    For every part still short in 1 of 10 futures: the units short in that
+    future, from the supplier whose last safe order day is the latest (the
+    fastest one). Ordered on the day its slowest past delivery would still
+    arrive in time (or today, if that day has passed): ordering on the last
+    day of the 90% lead would stack the delivery risk on the stock risk and
+    land near 81%, not 90%. A delivery lasts as long as the
+    freshest lot of the part (fresh life) and must still have the minimum
+    shelf life on the goal day, so ordering much earlier can make it expire
+    first: the plan also says from which day it is worth ordering.
+    Suppliers have no capacity limit in the data; the plan assumes none."""
+    as_of = snapshot["as_of"]
+    mrsl = snapshot.get("mrsl_days", 21)
+    life = snapshot.get("fresh_life", {})
+    cost = snapshot.get("unit_cost", {})
+    orders, too_late, extra = [], [], []
+    for p in result["parts"]:
+        units = int(p["shortP90"])
+        if units <= 0:
+            continue
+        in_time = [o for o in p["orderMore"] if o["inTime"]]
+        if not in_time:
+            too_late.append(p["part"])
+            continue
+        best = in_time[0]
+        pool, _ = lead_pool(snapshot, best["supplier"], p["part"])
+        fresh = life.get(p["part"], 365)
+        # Earliest order day whose delivery, even a fast one, still has
+        # mrsl days of shelf life left on the goal day.
+        order_from = due + mrsl - fresh - _pct(pool, 0.1)
+        order_on = max(as_of, due - max(pool), order_from)
+        orders.append({"part": p["part"], "supplier": best["supplier"], "units": units,
+                       "orderOn": order_on, "orderBy": best["orderBy"],
+                       "orderFrom": order_from if order_from > as_of else None,
+                       "arriveBy90": order_on + best["leadP90"],
+                       "value": round(units * cost.get(p["part"], 0.0), 2)})
+        extra.append({"id": "GOAL|" + p["part"], "kind": "new", "supplier": best["supplier"], "part": p["part"],
+                      "qty": units, "base": order_on, "lead": pool, "ref": "GOAL|" + p["part"]})
+    if not extra:
+        return {"orders": [], "tooLate": too_late, "pReach": result["pReach"], "max90": result["max90"]}
+    after = goal(snapshot, product, qty, due, runs=runs, seed=seed, extra=extra)
+    return {"orders": orders, "tooLate": too_late, "pReach": after["pReach"], "max90": after["max90"]}
+
+
+def goal_report(snapshot, product, qty, due, runs=300, seed=20261211, quick=False):
+    """quick: for the app's simulator, which already reads the floor and the
+    earliest day from the stored table (reach.py): 100 futures and no
+    earliest-day search, so the purchase plan answers in a few seconds."""
+    if quick:
+        runs = min(runs, 100)
     as_of, horizon = snapshot["as_of"], snapshot["horizon"]
     result = goal(snapshot, product, qty, due, runs=runs, seed=seed)
     lead = snapshot.get("lead_times", {})
@@ -80,8 +132,10 @@ def goal_report(snapshot, product, qty, due, runs=300, seed=20261211):
                           orderMore=order_more))
 
     result["parts"] = parts
-    result["earliestDayForQty"] = None if result["pReach"] >= 0.9 else \
+    result["earliestDayForQty"] = None if result["pReach"] >= 0.9 or quick else \
         earliest_day(snapshot, product, qty, due, horizon, seed=seed)
+    result["purchase"] = None if result["pReach"] >= 0.9 else \
+        purchase_plan(snapshot, result, product, qty, due, runs=runs, seed=seed)
     if result["pReach"] >= 0.9:
         verdict = "yes"
     elif result["pReach"] >= 0.5:
@@ -96,12 +150,27 @@ def _iso(day):
     return None if day is None else datetime.date.fromordinal(day).isoformat()
 
 
-def report_json(query, as_of, horizon, product, qty, due, runs=300, seed=20261211):
+def _purchase_json(p):
+    if p is None:
+        return None
+    return {
+        "chance": round(p["pReach"], 3),
+        "mostWith90": p["max90"],
+        "orders": [{"part": o["part"], "supplier": o["supplier"], "units": o["units"],
+                    "orderOn": _iso(o["orderOn"]), "orderBy": _iso(o["orderBy"]), "notBefore": _iso(o["orderFrom"]),
+                    "arriveBy90": _iso(o["arriveBy90"]), "value": o["value"]} for o in p["orders"]],
+        "noOrderInTime": p["tooLate"],
+        "assumes": "Suppliers can deliver any quantity; each purchase is placed on its orderOn day "
+                   "(orderBy is the last day, with 9 of 10 past deliveries in time).",
+    }
+
+
+def report_json(query, as_of, horizon, product, qty, due, runs=300, seed=20261211, quick=False):
     """The goal report as JSON text for the REST API (dates as YYYY-MM-DD)."""
     snap = build_snapshot(query, as_of, horizon, with_plan=False)
     if product not in snap["bom"]:
         raise ValueError("unknown product")
-    r = goal_report(snap, product, qty, due, runs=runs, seed=seed)
+    r = goal_report(snap, product, qty, due, runs=runs, seed=seed, quick=quick)
     out = {
         "product": product,
         "baskets": qty,
@@ -113,6 +182,7 @@ def report_json(query, as_of, horizon, product, qty, due, runs=300, seed=2026121
         "mostTypical": r["maxP50"],
         "earliestDayFor90": _iso(r["earliestDayForQty"]),
         "bottleneck": r["bottleneck"],
+        "withPurchase": _purchase_json(r["purchase"]),
         "rule": "Accepted store orders keep their parts; the goal gets what is left. "
                 "Lots count only with 21 days of shelf life left on the goal day.",
         "runs": r["runs"],

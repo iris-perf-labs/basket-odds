@@ -10,8 +10,9 @@ exploded into parts by the bill of materials. Out come numbers Sam can act on:
 - the chance each open store order ships on its committed day, and the part that holds it;
 - what to buy, from whom, and by when, checked so that none of it expires unused;
 - open purchase lines to cut because the units would expire before any basket uses them;
-- a goal simulator: "1,500 Chocolate Deluxe baskets by Dec 23, can we?" with the answer, the
-  missing part and the last day to order it.
+- a goal simulator: "1,500 Chocolate Deluxe baskets by Dec 23, can we?" with the chance with
+  what is in stock and on order, the chance if Sam buys for it, what to order, from whom, on which
+  day (and not before which day, so it does not expire first).
 
 Every suggestion is measured before Sam acts ("+81 baskets on time"), approved by a person, written
 to an audit trail and opened as an SCO issue. Late suppliers, goals at risk and humid spells are
@@ -30,6 +31,7 @@ docker compose up -d --build
 sh scripts/smoke.sh         # waits for the app, then prints SMOKE: OK
 ```
 
+- The app: http://localhost:52773/basketodds/app/ (sign in as sam to approve, or viewer to read)
 - Management Portal: http://localhost:52773/csp/sys/UtilHome.csp (SuperUser, `BO_ADMIN_PASSWORD`)
 - API: http://localhost:52773/api/basketodds/v1/status (viewer or sam, `BO_DEMO_PASSWORD`)
 - API documentation you can run: http://localhost:52773/basketodds/api-docs/index.html (sign in
@@ -43,6 +45,7 @@ the build.
 
 | What | Where |
 |---|---|
+| The app Sam works in: today's decisions, goals and simulator, orders, purchases, suppliers, humidity, expiry, accuracy, history | `src/web/app/` (plain HTML and JavaScript on the REST API, no build step) |
 | The simulation engine (plain Python, tested with pytest) | `src/python/basketodds/` |
 | How it runs inside IRIS (Embedded Python) | `src/BasketOdds/Engine/Odds.cls` |
 | Installer and the checks it runs at build time | `src/BasketOdds/Setup/` |

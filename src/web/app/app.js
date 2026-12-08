@@ -1,0 +1,1114 @@
+"use strict";
+/* Basket Odds: the screens Sam works in, on the live API.
+   The password stays in this page only, in memory, and goes to the API on every request (HTTP Basic).
+   Every number comes from the API; the page only lays it out. Writes go to the API and the data is read again. */
+const API = "/api/basketodds/v1";
+let AUTH = "", ME = null, APP = null;
+const KEEP = { page: null, tab: {}, sim: null, cache: { byDay: {}, lot: {}, goal: {} } };
+
+class Fail extends Error { constructor(status, message) { super(message); this.status = status; } }
+async function call(path, body) {
+  const init = { headers: { Authorization: AUTH, Accept: "application/json" }, credentials: "omit", cache: "no-store" };
+  if (body !== undefined) { init.method = "POST"; init.headers["Content-Type"] = "application/json"; init.body = JSON.stringify(body); }
+  const r = await fetch(API + path, init);
+  let j = null;
+  try { j = await r.json(); } catch (e) { j = null; }
+  if (!r.ok) throw new Fail(r.status, (j && j.error && j.error.message) || (r.status === 401 ? "User or password not accepted" : path + " answered " + r.status));
+  return j;
+}
+
+/* One request at a time: the community edition of IRIS has few connections to spare. */
+async function loadAll(say) {
+  const st = await call("/status");
+  if (!st.ready) throw new Fail(503, "The first daily run has not finished yet. Try again in a minute.");
+  say("Simulated futures for every open order");
+  const board = await call("/board");
+  say("Goal simulator table");
+  const reach = await call("/reach");
+  say("Suggestions and decisions");
+  const actions = await call("/actions");
+  const goals = await call("/goals");
+  say("Shelf life and the buy plan");
+  const shelf = await call("/shelf");
+  const buy = await call("/buy");
+  say("How accurate the method was on the past");
+  const backtest = await call("/backtest");
+  const health = await call("/health");
+  return build({ st, board, reach, actions, goals, shelf, buy, backtest, health });
+}
+
+function build(a) {
+  const { board, shelf, buy } = a;
+  const parts = {};
+  board.parts.forEach(p => { parts[p.id] = p.name; });
+  [...shelf.byItem, ...buy.buy, ...buy.reduce, ...shelf.useBeforeExpiry, ...shelf.discardNow].forEach(r => { if (r.itemName) parts[r.item] = r.itemName; });
+  const weeks = {};
+  board.plan.forEach(w => {
+    const d = new Date(w.week + "T12:00:00"); d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    const monday = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    const k = weeks[monday] || (weeks[monday] = { week: monday, planned: 0, onTime: 0, late: 0, never: 0 });
+    ["planned", "onTime", "late", "never"].forEach(f => { k[f] += w[f]; });
+  });
+  const units = { expired: 0, under21: 0, usable: 0 };
+  shelf.byItem.forEach(i => { units.expired += i.expiredUnits; units.under21 += i.under21Units; units.usable += i.usableUnits; });
+  const decided = a.actions.decided.slice().sort((x, y) => (x.decidedAt < y.decidedAt ? 1 : -1));
+  return {
+    asOf: board.asOf, horizon: buy.horizon, run: board.run, summary: board.summary, orders: board.orders, plan: board.plan,
+    weeks: Object.values(weeks).sort((x, y) => (x.week < y.week ? -1 : 1)),
+    products: Object.fromEntries(board.products.map(p => [p.id, p.name])),
+    suppliers: Object.fromEntries(board.suppliers.map(s => [s.id, s.name])),
+    parts, buy, suggestions: a.actions.suggestions, decided, shelf, shelfUnits: units,
+    spells: board.spells, goals: a.goals.goals, goalRule: a.goals.rule,
+    backtest: a.backtest, health: a.health, reach: a.reach, more: board,
+  };
+}
+
+/* ---------- sign in, load, reload ---------- */
+const $id = id => document.getElementById(id);
+function loadingScreen(t) { $id("main").innerHTML = `<div class="loading" aria-live="polite"><b>Reading the latest run</b><span id="ldmsg">${t}</span></div>`; }
+async function refresh(after) {
+  try {
+    const D = await loadAll(t => { const e = $id("ldmsg"); if (e) e.textContent = t; });
+    APP = startApp(D, ME);
+    if (after) after(APP);
+  } catch (e) {
+    if (e.status === 401) return signOut("Signed out: the API no longer accepts this user.");
+    $id("main").innerHTML = `<div class="loading"><b>Could not read the data</b><span>${String(e.message).replace(/[<>&]/g, "")}</span><p><button class="btn" id="retry">Try again</button></p></div>`;
+    $id("retry").onclick = () => { loadingScreen("Trying again"); refresh(after); };
+  }
+}
+function signOut(msg) {
+  AUTH = ""; ME = null; APP = null;
+  $id("app").hidden = true; $id("bottom").hidden = true; $id("gate").hidden = false;
+  $id("password").value = "";
+  const m = $id("message"); m.hidden = !msg; m.textContent = msg || "";
+}
+$id("signin").addEventListener("submit", async e => {
+  e.preventDefault();
+  const user = $id("user").value.trim(), pw = $id("password").value, m = $id("message"), b = $id("go");
+  AUTH = "Basic " + btoa(unescape(encodeURIComponent(user + ":" + pw)));
+  b.disabled = true; m.hidden = true;
+  try {
+    ME = await call("/me");
+    $id("password").value = "";
+    $id("gate").hidden = true; $id("app").hidden = false; $id("bottom").hidden = false;
+    $id("uname").textContent = ME.user;
+    $id("avatar").textContent = ME.user.slice(0, 2).toUpperCase();
+    $id("urole").textContent = ME.canApprove ? "Planner, approves" : "Viewer, reads only";
+    loadingScreen("Checking the API");
+    refresh();
+  } catch (err) {
+    AUTH = "";
+    m.textContent = err.status === 401 ? "User or password not accepted." : err.message;
+    m.hidden = false;
+  } finally { b.disabled = false; }
+});
+$id("signout").onclick = () => signOut("");
+$id("reload").onclick = () => { loadingScreen("Reading again"); refresh(); };
+$id("theme").onclick = () => { const r = document.documentElement; r.dataset.theme = r.dataset.theme === "dark" ? "light" : "dark"; if (APP) APP.render(); };
+if (matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
+$id("scrim").onclick = () => APP && APP.closeDrawer();
+addEventListener("keydown", e => { if (e.key === "Escape" && APP) APP.closeDrawer(); });
+addEventListener("hashchange", () => { if (APP) APP.hash(); });
+
+function startApp(D, ME) {
+const R = D.reach, M = D.more;
+
+/* ---------- format ---------- */
+const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"], DOW = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+const dt = s => new Date(String(s).slice(0, 10) + "T12:00:00");
+const fd = s => s ? MON[dt(s).getMonth()] + " " + dt(s).getDate() : "";
+const fdy = s => s ? fd(s) + ", " + dt(s).getFullYear() : "";
+const fdw = s => DOW[dt(s).getDay()] + ", " + fd(s);
+const fh = s => DOW[dt(s).getDay()] + " " + fd(s) + ", " + String(s).slice(11, 13) + ":00";
+const n0 = v => Math.round(v).toLocaleString("en-US");
+const n1 = v => (Math.round(v * 10) / 10).toLocaleString("en-US");
+const usd = v => "$" + Math.round(v).toLocaleString("en-US");
+const usdk = v => Math.abs(v) >= 1e6 ? "$" + (v / 1e6).toFixed(2) + "M" : Math.abs(v) >= 1e4 ? "$" + (v / 1e3).toFixed(1) + "k" : usd(v);
+const pct = v => Math.round(v * 100) + "%";
+const days = (a, b) => Math.round((dt(b) - dt(a)) / 864e5);
+const addDays = (s, n) => { const d = dt(s); d.setDate(d.getDate() + n); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const part = id => D.parts[id] || id, sup = id => D.suppliers[id] || id, prod = id => D.products[id] || id;
+const nowHM = () => { const d = new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+const AS = D.asOf, S = D.summary, C = D.buy.check, MIN21 = addDays(D.asOf, 21);
+const ZONES = Object.fromEntries(M.zones.map(z => [z.code, z]));
+const zname = c => (ZONES[c] ? ZONES[c].name : c);
+const ZCOL = { DOCK: "var(--s2)", PERIM: "var(--s1)", CORE: "var(--s3)" };
+const ZSHORT = { DOCK: "Dock", PERIM: "Perimeter", CORE: "Core" };
+const fixText = t => String(t || "").replace(/PART\d+/g, m => part(m)).replace(/SUP-\d+/g, m => sup(m)).replace(/(\d{4}-\d{2}-\d{2})/g, m => fd(m));
+const toast = t => { const e = document.getElementById("toast"); e.textContent = t; e.style.display = "block"; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = "none", 2800); };
+const sum = (a, f) => a.reduce((s, x) => s + (f ? f(x) : x), 0);
+
+/* ---------- icons ---------- */
+const STI = {
+  crit: '<svg viewBox="0 0 16 16"><path d="M5 1h6l4 4v6l-4 4H5l-4-4V5z"/><path d="M7.2 4h1.6v5H7.2zM7.2 10.5h1.6v1.6H7.2z" fill="#fff"/></svg>',
+  serious: '<svg viewBox="0 0 16 16"><path d="M8 1l7.5 13h-15z"/><path d="M7.2 5.5h1.6v4.5H7.2zM7.2 11h1.6v1.5H7.2z" fill="#fff"/></svg>',
+  warn: '<svg viewBox="0 0 16 16"><path d="M8 1l7.5 13h-15z"/><path d="M7.2 5.5h1.6v4.5H7.2zM7.2 11h1.6v1.5H7.2z" fill="#0b0b0b"/></svg>',
+  good: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.5"/><path d="M4.5 8.2l2.3 2.3 4.7-4.8" stroke="#fff" stroke-width="1.8" fill="none"/></svg>',
+  info: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.5"/><path d="M7.2 7h1.6v5H7.2zM7.2 4h1.6v1.6H7.2z" fill="#fff"/></svg>',
+  brand: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.5"/><path d="M7.2 7h1.6v5H7.2zM7.2 4h1.6v1.6H7.2z" fill="#fff"/></svg>',
+};
+const chip = (k, t, big) => `<span class="chip ${k}${big ? " big" : ""}">${STI[k]}${esc(t)}</span>`;
+const IC = {
+  today: '<path d="M3 5h18M3 12h18M3 19h12"/>',
+  sim: '<path d="M4 19l5-6 4 3 7-9"/><path d="M15 7h5v5"/>',
+  orders: '<path d="M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"/>',
+  buy: '<path d="M3 4h2l2.4 11h11L21 7H6.2"/><circle cx="9" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/>',
+  truck: '<path d="M2 6h11v10H2zM13 10h4l3 3v3h-7z"/><circle cx="6" cy="18" r="1.8"/><circle cx="17" cy="18" r="1.8"/>',
+  shelf: '<path d="M12 3v4M5 7h14l-1 13H6zM9 12h6"/>',
+  humidity: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>',
+  trust: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".8"/>',
+  history: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  goals: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/>',
+  rush: '<path d="M3 12h10M9 7l5 5-5 5M17 5v14"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  cut: '<circle cx="6" cy="7" r="2.5"/><circle cx="6" cy="17" r="2.5"/><path d="M8 8.5L20 18M8 15.5L20 6"/>',
+  more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
+  bot: '<rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01"/>',
+};
+const icon = (k, cls) => `<span class="ico ${cls}"><svg viewBox="0 0 24 24">${IC[k]}</svg></span>`;
+const INFO = '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.5"/><path d="M7.2 7h1.6v5H7.2zM7.2 4h1.6v1.6H7.2z" fill="#fff"/></svg>';
+const explain = h => `<div class="explain">${INFO}<div>${h}</div></div>`;
+
+/* ---------- tooltip ---------- */
+const tip = document.getElementById("tip");
+const showTip = (e, h) => { tip.innerHTML = h; tip.style.display = "block"; const w = tip.offsetWidth, hh = tip.offsetHeight; let x = e.clientX + 14, y = e.clientY + 14; if (x + w > innerWidth - 8) x = e.clientX - w - 14; if (y + hh > innerHeight - 8) y = e.clientY - hh - 14; tip.style.left = x + "px"; tip.style.top = y + "px"; };
+const hideTip = () => { tip.style.display = "none"; };
+const bindTips = root => root.querySelectorAll("[data-tip]").forEach(n => { n.onmousemove = e => showTip(e, n.dataset.tip); n.onmouseleave = hideTip; });
+
+/* ---------- goal simulator: the engine's futures, read back ---------- */
+const BASKETS = Object.keys(R.products).sort((a, b) => prod(a) < prod(b) ? -1 : 1);
+const dayIx = s => Math.max(0, Math.min(R.days.length - 1, R.days.indexOf(s) >= 0 ? R.days.indexOf(s) : days(R.asOf, s)));
+function chanceOf(product, qty, day) {
+  const k = R.products[product].kits[dayIx(day)];
+  if (qty <= 0) return 1;
+  const j = k.findIndex(v => v >= qty);
+  if (j < 0) return 0;
+  if (j === 0) return 1;
+  const f = (qty - k[j - 1]) / Math.max(1e-9, k[j] - k[j - 1]);
+  return Math.max(0, Math.min(1, 1 - (R.steps[j - 1] + f * (R.steps[j] - R.steps[j - 1]))));
+}
+function safeMax(product, day) {
+  let lo = 0, hi = R.products[product].kits[dayIx(day)][20];
+  while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (chanceOf(product, mid, day) >= 0.9) lo = mid; else hi = mid - 1; }
+  return lo;
+}
+function simulate(product, qty, day) {
+  const i = dayIx(day), k = R.products[product].kits[i];
+  const chance = chanceOf(product, qty, day), sure = safeMax(product, day), typical = k[10];
+  const first = from => { for (let j = from; j < R.days.length; j++) if (R.products[product].kits[j][2] >= qty) return R.days[j]; return null; };
+  const parts = R.products[product].recipe.map(([pt, per]) => {
+    const have = R.parts[pt].p10[i], need = qty * per, short = Math.max(0, need - have);
+    const f = R.parts[pt], best = f.fastestSupplier ? { s: f.fastestSupplier, lead: f.leadDaysP90, by: addDays(day, -f.leadDaysP90) } : null;
+    return { pt, per, need, have, short, best };
+  }).sort((a, b) => b.short - a.short);
+  const verdict = chance >= 0.9 ? ["good", "Yes, you can count on it"] : chance >= 0.5 ? ["warn", "Risky"] : ["crit", "Not with what is coming"];
+  return { chance, sure, typical, earliest: first(0), later: first(i), parts, verdict, short: parts.filter(p => p.short > 0) };
+}
+function todoText(r) {
+  if (r.chance >= 0.9) return "Nothing: the goal is on track.";
+  const p = r.short[0]; if (!p) return "No single part is short; the parts arrive too late. Pick a later day.";
+  return p.best && days(AS, p.best.by) >= 0 ? `Order about ${n0(p.short)} more ${part(p.pt)} from ${sup(p.best.s)} by ${fd(p.best.by)}.` : p.best ? `${part(p.pt)} is short and no order can arrive in time: promise fewer or pick a later day.` : `Find more ${part(p.pt)}: no supplier on record.`;
+}
+
+/* ---------- state: what the API says was decided ---------- */
+const KIND = { buy: "Purchase", reduce: "Cut", expedite: "Rush", discard: "Write-off", humidity: "Humidity", goal: "Goal" };
+const KEYOF = { buy: "buy:", humidity: "hum:", expedite: "exp:", discard: "dis:", reduce: "red:" };
+const LIVE = ["approved", "ordered", "arrived", "done", "rejected"];
+const TODAY = (() => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); })();
+const decisions = {};
+D.decided.forEach(a => {
+  const k = (KEYOF[a.kind] || a.kind + ":") + a.ref;
+  if (decisions[k] || !LIVE.includes(a.status)) return;
+  decisions[k] = { status: a.status, note: a.note, uid: a.uid, at: a.decidedAt.slice(11, 16), day: a.decidedAt.slice(0, 10), by: a.decidedBy, a };
+});
+const groupDecided = refs => refs.length && refs.every(r => decisions[r]) ? decisions[refs[0]] : null;
+const tracked = D.decided.filter(a => a.kind === "buy" && ["approved", "ordered", "arrived", "done"].includes(a.status));
+const whatOf = a => a.kind === "discard" ? `Write off ${n0(a.units)} ${part(a.item)}` : a.kind === "buy" ? `Order ${n0(a.units)} ${part(a.item)} from ${sup(a.supplier)}` : a.kind === "reduce" ? `Cut ${part(a.item)} with ${sup(a.supplier)} to ${n0(a.keep)} units` : a.kind === "expedite" ? `Rush ${n0(a.units)} ${part(a.item)} with ${sup(a.supplier)}` : `${KIND[a.kind] || a.kind}: ${fixText(a.effect)}`;
+const history = D.decided.map(a => ({ uid: a.uid, kind: a.kind, status: a.status, what: whatOf(a), note: a.note, by: a.decidedBy, at: a.decidedAt.slice(0, 16), issue: a.scoIssue, a }))
+  .concat(D.goals.map(g => ({ uid: g.uid, kind: "goal", status: g.status === "cancelled" ? "cancelled" : "saved", what: `Goal ${n0(g.baskets)} ${prod(g.product)} by ${fd(g.by)}`, note: g.note, by: g.createdBy, at: String(g.createdAt).slice(0, 16), issue: g.scoIssue })))
+  .sort((x, y) => (x.at < y.at ? 1 : -1));
+const goals = D.goals.filter(g => R.products[g.product]);
+const sim = KEEP.sim || (KEEP.sim = { product: "PROD003", qty: 1500, by: addDays(D.asOf, 12) });
+if (!R.products[sim.product]) sim.product = BASKETS[0];
+if (sim.by < R.asOf || sim.by > R.horizon) sim.by = addDays(R.asOf, 12);
+const CAN = !!ME.canApprove;
+const DIS = CAN ? "" : ' disabled title="Signed in as a viewer: reading only"';
+const RUNAT = String(D.run.startedAt || "").slice(11, 16) || "06:00";
+const ISSUE = Object.fromEntries(M.issues.map(i => [i.uid, i]));
+/* Writes: the API decides, then every screen reads the new state. */
+async function post(path, body, done) {
+  try {
+    const r = await call(path, body);
+    closeDrawer();
+    await refresh(app => { if (done) done(app, r); });
+    return r;
+  } catch (e) {
+    if (e.status === 401) { signOut("Signed out: the API no longer accepts this user."); return null; }
+    toast(e.message);
+    return null;
+  }
+}
+
+/* ---------- the decisions of the day ---------- */
+const buyKey = b => "buy:" + b.item + "|" + b.purchase;
+function items() {
+  const out = [];
+  D.spells.filter(s => days(AS, s.startHour) <= 1).forEach(s => out.push({
+    key: "hum:" + s.uid, posts: [{ kind: "humidity", ref: s.uid }], done: decisions["hum:" + s.uid], kind: "humidity", icon: "humidity", tone: s.riskLevel === "Critical" ? "crit" : "warn",
+    title: `Move ${s.lots} lots out of the ${ZSHORT[s.zoneCode].toLowerCase()} zone`,
+    sub: `${s.categories}, humidity up to ${s.peakHumidity}% ${days(AS, s.startHour) <= 0 ? "now" : "from " + fh(s.startHour)}`,
+    skip: `${n0(s.units)} units sit at ${s.peakHumidity}% humidity; ${s.limitCategory.toLowerCase()} suffer above ${s.warnAbove}%.`,
+    impact: n0(s.units), impactL: "units exposed", due: days(AS, s.startHour) <= 0 ? "Now" : "Tomorrow", noteNeeded: true, okLabel: "Mark checked", safe: false,
+    stats: [["Peak humidity", s.peakHumidity + "%", `${s.limitCategory}: watch above ${s.warnAbove}%`], ["Window", s.hours + " h", fh(s.startHour) + " to " + String(s.endHour).slice(11, 13) + ":00"], ["Lots", s.lots, n0(s.units) + " units"], ["SCO issue", s.uid.replace("HUM-", ""), "closes with your note"]],
+    why: [s.action, s.verification, "Hourly forecast for the warehouse, estimated per zone: the dock opens for every truck, the core is far from the doors."],
+  }));
+  D.buy.buy.filter(b => days(AS, b.orderBy) <= 2).forEach(b => out.push(buyItem(b)));
+  goals.filter(g => g.status === "atRisk").forEach(g => out.push({
+    key: "goal:" + g.uid, kind: "goal", icon: "goals", tone: "serious", goal: g,
+    title: `Goal at risk: ${n0(g.baskets)} ${prod(g.product)}`, sub: `Due ${fd(g.by)}. Safest promise today: ${n0(g.mostWith90)}.`,
+    skip: `The goal misses: in 9 of 10 futures you get ${n0(g.mostWith90)} or more, not ${n0(g.baskets)}.`,
+    impact: pct(g.chance), impactL: "chance", due: fd(g.by), okLabel: null, safe: false,
+  }));
+  D.suggestions.expedite.filter(x => x.gainBaskets >= 10).forEach(x => out.push({
+    key: "exp:" + x.ref, posts: [{ kind: "expedite", ref: x.ref }], done: decisions["exp:" + x.ref], kind: "expedite", icon: "rush", tone: "warn", safe: true,
+    title: `Ask ${sup(x.supplier)} to rush ${n0(x.units)} ${part(x.item)}`, sub: "Already bought; ask for the promised date or earlier",
+    skip: `${n1(x.gainBaskets)} baskets ship late.`,
+    impact: "+" + n0(x.gainBaskets), impactL: "baskets on time", due: "This week", okLabel: "Approve",
+    stats: [["Gain", "+" + n1(x.gainBaskets), "baskets on time"], ["Units", n0(x.units), "already on order"]],
+    why: ["The same futures run twice: as they are, and with this line arriving on its promised date. The gain is the difference.", "It costs nothing extra: the line is already bought.", "Lines with a gain under 10 baskets stay in Purchases."],
+  }));
+  const disAll = D.shelf.discardNow, disOpen = disAll.filter(x => !decisions["dis:" + x.lot]), dis = disOpen.length ? disOpen : disAll;
+  if (dis.length) out.push({
+    key: "discard:all", posts: disOpen.map(x => ({ kind: "discard", ref: x.lot })), done: disOpen.length ? null : decisions["dis:" + disAll[0].lot], kind: "discard", icon: "trash", tone: "serious", safe: true,
+    title: `Write off ${dis.length} expired lots`, sub: "SCO still counts them as stock you can ship",
+    skip: `SCO keeps counting ${n0(sum(dis, x => x.units))} units that can never ship, and plans on them.`,
+    impact: usdk(sum(dis, x => x.value)), impactL: n0(sum(dis, x => x.units)) + " units", due: "Today", okLabel: "Approve",
+    table: { head: ["Item", "Units", "Expired"], rows: dis.map(x => [part(x.item), n0(x.units), fd(x.expires)]) },
+    why: ["Expired lots cannot ship. Basket Odds already leaves them out; the write-off fixes SCO too.", "Value at the average unit cost paid on purchase orders."],
+  });
+  const redAll = D.buy.reduce.filter(r => days(AS, r.requestedShip) <= 7), redOpen = redAll.filter(r => !decisions["red:" + r.purchaseOrderLine]), red = redOpen.length ? redOpen : redAll;
+  if (red.length) out.push({
+    key: "reduce:week", posts: redOpen.map(r => ({ kind: "reduce", ref: r.purchaseOrderLine })), done: redOpen.length ? null : decisions["red:" + redAll[0].purchaseOrderLine], kind: "reduce", icon: "cut", tone: "warn", safe: false,
+    title: `Cut ${red.length} purchase lines before they ship`, sub: `${n0(sum(red, r => r.reduceBy))} units would expire before any basket uses them`,
+    skip: `${usdk(sum(red, r => r.value))} is spent on stock that expires unused.`,
+    impact: usdk(sum(red, r => r.value)), impactL: "not spent", due: "This week", okLabel: "Approve all",
+    table: { head: ["Item", "Supplier", "Cut", "Keep"], rows: red.map(r => [part(r.item), sup(r.supplier), n0(r.reduceBy), n0(r.keep)]) },
+    why: ["Each line keeps what baskets still need with 90% chance; only the rest is cut.", `All ${D.buy.reduce.length} cuts together: loss ${usdk(C.now.expiredValue)} to ${usdk(C.withCuts.expiredValue)}, baskets on time unchanged.`],
+  });
+  return out;
+}
+function buyItem(b) {
+  const due = days(AS, b.orderBy);
+  return { key: buyKey(b), posts: [{ kind: "buy", ref: b.item + "|" + b.purchase }], done: decisions[buyKey(b)], kind: "buy", icon: "buy", tone: due <= 0 ? "crit" : due <= 2 ? "serious" : "info", buy: b, safe: false,
+    title: `Order ${n0(b.units)} ${part(b.item)}`, sub: `From ${sup(b.supplier)}, arrives by ${fd(b.arriveBy)}`,
+    skip: `Baskets that need ${part(b.item)} from ${fd(b.neededFrom)} wait: nothing else arrives in time.`,
+    impact: usd(b.value), impactL: "order value", due: due <= 0 ? "Today" : fd(b.orderBy), okLabel: "Approve",
+    stats: [["Units", n0(b.units), `${n0(b.unitsTypical)} in a typical future`], ["Arrives by", fd(b.arriveBy), `${b.leadDaysP90} days, 9 in 10 deliveries`], ["Covers baskets due", fd(b.neededFrom) + " to " + fd(b.coversDueDatesTo), "then shelf life runs short"], ["Value", usd(b.value), "$" + b.unitCost.toFixed(2) + " a unit"]],
+    why: [`${sup(b.supplier)} delivered this part in ${b.leadDaysP90} days or less 9 times in 10, so the order goes out ${due <= 0 ? "today" : "on " + fd(b.orderBy)}.`,
+      b.unitsLate ? `${n0(b.unitsLate)} units were due before any order can arrive; those baskets ship late either way.` : "",
+      b.alsoInTime ? `Also in time: ${fixText(b.alsoInTime)}.` : "", "Checked in the full simulation: none of these units expire before use.", "Once approved it counts as on the way, so it is never suggested twice."],
+    chart: true };
+}
+const openItems = () => items().filter(i => !i.done);
+
+/* ---------- drawer ---------- */
+const wrap = document.getElementById("drawerWrap"), drawer = document.getElementById("drawer");
+const closeDrawer = () => { wrap.classList.remove("open"); hideTip(); };
+function openDrawer(html, after) { drawer.innerHTML = html; wrap.classList.add("open"); drawer.querySelector(".x").onclick = closeDrawer; drawer.querySelector(".db").scrollTop = 0; if (after) after(drawer); bindTips(drawer); }
+const dhead = (chipHtml, title, sub) => `<div class="dh"><div class="top">${chipHtml}<button class="x" aria-label="Close">&times;</button></div><h2>${esc(title)}</h2>${sub ? `<p>${esc(sub)}</p>` : ""}</div>`;
+const statsHtml = st => `<div class="stats">${st.map(s => `<div class="stat"><span>${esc(s[0])}</span><b>${esc(s[1])}</b><em>${esc(s[2])}</em></div>`).join("")}</div>`;
+const tableHtml = t => `<div class="tw"><table><thead><tr>${t.head.map((h, i) => `<th${i ? ' class="r"' : ""}>${esc(h)}</th>`).join("")}</tr></thead><tbody>${t.rows.map(r => `<tr>${r.map((c, i) => `<td${i ? ' class="r tn"' : ""}>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+function nextOpen(skipKey) { return openItems().filter(i => i.key !== skipKey && i.kind !== "goal")[0]; }
+function openItem(it) {
+  if (it.kind === "goal") { Object.assign(sim, { product: it.goal.product, qty: it.goal.baskets, by: it.goal.by }); tab.simulator = "sim"; go("simulator"); return; }
+  const d = it.done, left = openItems().filter(i => i.key !== it.key && i.kind !== "goal").length;
+  const doneTxt = d ? `${d.status === "rejected" ? "Rejected" : d.status === "done" ? "Checked" : "Approved"} by ${esc(d.by)} on ${fd(d.day)} at ${d.at}${d.note ? ": " + esc(d.note) : ""}. ${d.status === "rejected" ? "Kept in History." : it.kind === "buy" ? "Counts as on the way. SCO issue " + d.uid + " stays open until the purchase order shows up in SCO." : "SCO issue " + d.uid + "."}` : "";
+  const foot = d ? `<div class="result ${d.status === "rejected" ? "no" : ""}">${doneTxt}</div><div class="acts">${left ? `<button class="btn pri" id="next">Next decision (${left} left)</button>` : `<button class="btn pri" id="fin">Close</button>`}</div>`
+    : `<textarea id="note" placeholder="${it.noteNeeded ? "What did you check? It goes on the SCO issue." : "Note (needed to reject). It goes to History."}"></textarea><div class="acts"><button class="btn" id="rej"${DIS}>Reject</button><button class="btn pri" id="ok"${DIS}>${it.okLabel}${left ? " and next" : ""}</button></div>`;
+  openDrawer(`${dhead(chip(it.tone, it.due === "Now" ? "Happening now" : "Due " + it.due), it.title, it.sub)}
+    <div class="db">${!d && it.skip ? `<div class="skip"><b>If you skip it:</b> ${esc(it.skip)}</div>` : ""}${it.stats ? statsHtml(it.stats) : ""}
+      ${it.chart ? `<div><h4>${esc(part(it.buy.item))}: units due vs still to arrive</h4><div class="legend" style="margin-bottom:6px"><span><i class="ln" style="background:var(--s1)"></i>Due so far</span><span><i class="ln" style="background:var(--s2)"></i>Still to arrive, 9 in 10</span></div><div class="fig" id="dcurve" style="height:200px"></div></div>` : ""}
+      ${it.table ? `<div><h4>Lines</h4>${tableHtml(it.table)}</div>` : ""}
+      <div><h4>Why we recommend it</h4><ul class="why">${it.why.filter(Boolean).map(w => `<li>${esc(w)}</li>`).join("")}</ul></div></div>
+    <div class="df">${foot}</div>`, dr => {
+    if (it.chart) curveFor(it.buy.item, dr.querySelector("#dcurve"));
+    const ok = dr.querySelector("#ok"), rej = dr.querySelector("#rej"), note = dr.querySelector("#note"), nx = dr.querySelector("#next"), fin = dr.querySelector("#fin");
+    const need = () => { note.style.borderColor = "var(--crit)"; note.placeholder = it.noteNeeded ? "Write what you checked first." : "Write why you reject it first."; note.focus(); };
+    const after = () => { const n = nextOpen(it.key); if (n) openItem(n); else { closeDrawer(); toast("All decisions of today are done."); } };
+    if (ok) ok.onclick = () => { if (it.noteNeeded && !note.value.trim()) return need(); decide([it], "approve", note.value.trim(), true); };
+    if (rej) rej.onclick = () => { if (!note.value.trim()) return need(); decide([it], "reject", note.value.trim(), true); };
+    if (nx) nx.onclick = after;
+    if (fin) fin.onclick = closeDrawer;
+  });
+}
+/* Each suggestion is one POST /actions; a group (all expired lots) is one POST per line. */
+async function decide(list, decision, note, thenNext) {
+  if (!CAN) return toast("Signed in as a viewer: reading only.");
+  const posts = list.flatMap(it => it.posts || []);
+  if (!posts.length) return toast("Nothing left to decide here.");
+  drawer.querySelectorAll(".df .btn").forEach(b => { b.disabled = true; });
+  toast(posts.length > 1 ? `Saving ${posts.length} decisions` : "Saving");
+  let saved = 0, last = null;
+  for (const p of posts) {
+    try { last = await call("/actions", { kind: p.kind, ref: p.ref, decision, note }); saved++; } catch (e) {
+      if (e.status === 401) return signOut("Signed out: the API no longer accepts this user.");
+      toast(e.message); break;
+    }
+  }
+  const skip = list[0].key;
+  closeDrawer();
+  refresh(app => {
+    toast(saved ? `${saved > 1 ? saved + " decisions" : list[0].title}: ${decision === "reject" ? "rejected" : list[0].noteNeeded ? "checked" : "approved"}${saved === 1 && last ? ". SCO issue " + last.uid : ""}` : "Nothing was saved");
+    if (thenNext && saved) app.openNext(skip);
+  });
+}
+
+/* ---------- table with filters, sort and CSV ---------- */
+function dataTable(host, cfg) {
+  const st = host._st || (host._st = { f: {}, sort: cfg.sort || null, dir: cfg.dir || 1, show: cfg.page || 15 });
+  const filtered = () => cfg.rows.filter(r => (cfg.filters || []).every(f => { const v = st.f[f.key]; return v == null || v === "" || v === "all" || f.test(r, v); }));
+  const draw = () => {
+    let rows = filtered();
+    const n = rows.length;
+    if (st.sort) { const c = cfg.cols.find(c => c.key === st.sort); rows = rows.slice().sort((a, b) => { const x = c.sortv ? c.sortv(a) : a[c.key], y = c.sortv ? c.sortv(b) : b[c.key]; return (x > y ? 1 : x < y ? -1 : 0) * st.dir; }); }
+    const fil = (cfg.filters || []).map(f => {
+      if (f.type === "search") return `<input class="search" data-f="${f.key}" placeholder="${esc(f.label)}" aria-label="${esc(f.label)}" value="${esc(st.f[f.key] || "")}">`;
+      if (f.type === "select") return `<select class="fsel" data-f="${f.key}" aria-label="${esc(f.label)}"><option value="all">${esc(f.label)}: all</option>${f.options.map(o => `<option value="${esc(o[0])}"${st.f[f.key] === o[0] ? " selected" : ""}>${esc(o[1])}</option>`).join("")}</select>`;
+      const cur = st.f[f.key] || "all";
+      return `<div class="fchips" role="group" aria-label="${esc(f.label)}"><button data-c="${f.key}" data-v="all" aria-pressed="${cur === "all"}">All<span>${cfg.rows.length}</span></button>${f.options.map(o => `<button data-c="${f.key}" data-v="${esc(o[0])}" aria-pressed="${cur === o[0]}">${esc(o[1])}<span>${cfg.rows.filter(r => f.test(r, o[0])).length}</span></button>`).join("")}</div>`;
+    }).join("");
+    const active = Object.values(st.f).some(v => v && v !== "all");
+    host.innerHTML = `<div class="filters">${fil}<span class="count">${n} of ${cfg.rows.length} ${esc(cfg.noun || "rows")}${active ? ` <button class="inl" data-clear>Clear filters</button>` : ""}<button class="inl" data-csv title="Download what you see as a CSV file">CSV</button></span></div>
+      <div class="tw"><table><thead><tr>${cfg.cols.map(c => `<th class="${c.r ? "r " : ""}${c.hide ? "hide-m" : ""}"${st.sort === c.key ? ` aria-sort="${st.dir > 0 ? "ascending" : "descending"}"` : ""}>${c.nosort ? esc(c.label) : `<button data-s="${c.key}">${esc(c.label)}${st.sort === c.key ? (st.dir > 0 ? " &#9650;" : " &#9660;") : ""}</button>`}</th>`).join("")}</tr></thead>
+      <tbody>${rows.slice(0, st.show).map((r, i) => `<tr${cfg.onRow ? ` class="click" data-i="${i}"` : ""}>${cfg.cols.map(c => `<td class="${c.r ? "r tn " : ""}${c.hide ? "hide-m" : ""}">${c.render ? c.render(r) : esc(r[c.key])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+      ${n ? (n > st.show ? `<div class="more"><button class="btn ghost" data-more>Show ${Math.min(30, n - st.show)} more (${n - st.show} left)</button></div>` : "") : `<div class="empty">${esc(cfg.empty || "Nothing matches these filters.")}</div>`}`;
+    host.querySelectorAll("[data-f]").forEach(e => { e.oninput = () => { st.f[e.dataset.f] = e.value; st.show = cfg.page || 15; const pos = e.selectionStart; draw(); const n2 = host.querySelector(`[data-f="${e.dataset.f}"]`); if (n2 && n2.tagName === "INPUT") { n2.focus(); n2.setSelectionRange(pos, pos); } }; });
+    host.querySelectorAll("[data-c]").forEach(b => b.onclick = () => { st.f[b.dataset.c] = b.dataset.v; st.show = cfg.page || 15; draw(); });
+    host.querySelectorAll("[data-s]").forEach(b => b.onclick = () => { st.dir = st.sort === b.dataset.s ? -st.dir : 1; st.sort = b.dataset.s; draw(); });
+    const cl = host.querySelector("[data-clear]"); if (cl) cl.onclick = () => { st.f = {}; draw(); };
+    const mo = host.querySelector("[data-more]"); if (mo) mo.onclick = () => { st.show += 30; draw(); };
+    host.querySelector("[data-csv]").onclick = () => csv(cfg, rows);
+    if (cfg.onRow) host.querySelectorAll("tbody tr").forEach(tr => tr.onclick = () => cfg.onRow(rows[+tr.dataset.i]));
+    bindTips(host);
+  };
+  draw();
+}
+function csv(cfg, rows) {
+  const cols = cfg.cols.filter(c => c.label);
+  const cell = v => { const s = String(v ?? ""); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const val = (c, r) => c.csv ? c.csv(r) : c.render ? c.render(r).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() : r[c.key];
+  const text = [cols.map(c => cell(c.label)).join(","), ...rows.map(r => cols.map(c => cell(val(c, r))).join(","))].join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+  a.download = (cfg.noun || "rows").replace(/\s+/g, "-") + "-" + AS + ".csv";
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  toast(`${rows.length} ${cfg.noun || "rows"} saved as CSV`);
+}
+
+/* ---------- pages ---------- */
+const NAV = [
+  [null, [["today", "Today", "today"]]],
+  ["Plan", [["simulator", "Goals and simulator", "sim"], ["orders", "Store orders", "orders"]]],
+  ["Buy", [["purchases", "Purchases", "buy"], ["suppliers", "Suppliers", "truck"]]],
+  ["Warehouse", [["humidity", "Humidity", "humidity"], ["expiry", "Expiry and lots", "shelf"]]],
+  ["Proof", [["accuracy", "How accurate", "trust"], ["history", "History", "history"]]],
+];
+const SHORT = { today: "Today", simulator: "Goals", orders: "Orders", purchases: "Buy" };
+const MOBILE = Object.keys(SHORT);
+let page = KEEP.page || "today";
+const tab = KEEP.tab;
+const main = document.getElementById("main");
+function badgeFor(id) {
+  if (id === "today") { const n = openItems().length; return n ? `<span class="badge">${n}</span>` : ""; }
+  if (id === "purchases") { const n = D.buy.buy.filter(b => !decisions[buyKey(b)]).length; return n ? `<span class="badge soft">${n}</span>` : ""; }
+  if (id === "humidity") { const n = D.spells.filter(s => s.riskLevel === "Critical").length; return n ? `<span class="badge soft">${n}</span>` : ""; }
+  return "";
+}
+function renderNav() {
+  const btn = ([id, label, ic], short) => `<button class="nav" data-p="${id}"${id === page ? ' aria-current="page"' : ""}><svg viewBox="0 0 24 24">${IC[ic]}</svg>${short ? SHORT[id] : label}${badgeFor(id)}</button>`;
+  document.getElementById("nav").innerHTML = NAV.map(([g, list]) => (g ? `<div class="ngroup">${g}</div>` : "") + list.map(p => btn(p)).join("")).join("");
+  const all = NAV.flatMap(g => g[1]);
+  document.getElementById("bottom").innerHTML = all.filter(p => MOBILE.includes(p[0])).map(p => btn(p, true)).join("") + `<button class="nav" id="moreBtn"${MOBILE.includes(page) ? "" : ' aria-current="page"'}><svg viewBox="0 0 24 24">${IC.more}</svg>More</button>`;
+  document.getElementById("sheet").innerHTML = all.filter(p => !MOBILE.includes(p[0])).map(p => btn(p)).join("");
+  document.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { document.getElementById("sheet").classList.remove("on"); go(b.dataset.p); });
+  document.getElementById("moreBtn").onclick = () => document.getElementById("sheet").classList.toggle("on");
+}
+function go(p, t) { page = KEEP.page = p; if (t) tab[p] = t; try { window.history.replaceState(null, "", "#" + p); } catch (e) { /* file preview */ } closeDrawer(); render(); scrollTo(0, 0); }
+const asof = `<span class="pill"><i></i>Data as of ${fdw(AS)}, ${RUNAT} run</span>`;
+const head = (t, s, right) => `<div class="head"><div><h1>${t}</h1>${s ? `<p>${s}</p>` : ""}</div><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${right || ""}${asof}</div></div>`;
+function tabsHtml(id, list) {
+  const cur = tab[id] || list[0][0];
+  return `<div class="tabs" role="tablist">${list.map(([k, label, n]) => `<button role="tab" data-t="${k}" aria-selected="${k === cur}">${label}${n != null ? `<span>${n}</span>` : ""}</button>`).join("")}</div>`;
+}
+function bindTabs(id) { main.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { tab[id] = b.dataset.t; render(); }); }
+const kpiBtn = (go_, l, v, small, c) => `<button class="kpi" data-go="${go_}"><div class="l">${l}</div><div class="v">${v}${small ? `<small>${small}</small>` : ""}</div><div class="c">${c}</div></button>`;
+function bindGo(root) { root.querySelectorAll("[data-go]").forEach(b => b.onclick = () => { const [p, t] = b.dataset.go.split(":"); go(p, t); }); }
+const revenueAtRisk = () => sum(M.revenue, r => r.atRisk);
+
+/* ===== Today ===== */
+function renderToday() {
+  const all = items(), open = all.filter(i => !i.done), done = all.filter(i => i.done);
+  const share = S.ordersOnTime / S.openOrders, crit = D.spells.filter(s => s.riskLevel === "Critical");
+  const worst = D.spells.slice().sort((a, b) => b.peakHumidity - a.peakHumidity)[0];
+  const firstBuy = D.buy.buy.filter(b => !decisions[buyKey(b)]).sort((a, b) => a.orderBy < b.orderBy ? -1 : 1)[0], atRiskGoal = goals.find(g => g.status === "atRisk");
+  const row = it => { const d = it.done; return `<div class="row" data-k="${esc(it.key)}">${icon(it.icon, d ? "good" : it.tone)}
+    <div><div class="t">${esc(it.title)}</div><div class="s">${esc(it.sub)}</div>${!d && it.skip ? `<div class="k">If skipped: ${esc(it.skip)}</div>` : ""}</div>
+    <div class="impact"><b>${esc(it.impact)}</b><span>${esc(it.impactL)}</span></div>
+    <div class="rowacts">${d ? chip(d.status === "rejected" ? "info" : "good", d.status === "rejected" ? "Rejected" : d.status === "done" ? "Checked" : "Approved") : it.kind === "goal" ? `<button class="btn sm" data-ok>Open</button>` : it.noteNeeded ? chip(it.tone, it.due) : `<button class="btn pri sm" data-ok${DIS}>${it.okLabel}</button>`}</div></div>`; };
+  const safeOnes = open.filter(i => i.safe);
+  const hello = new Date().getHours() < 12 ? "Good morning" : new Date().getHours() < 18 ? "Good afternoon" : "Good evening";
+  main.innerHTML = head(`${hello}, ${esc(ME.user[0].toUpperCase() + ME.user.slice(1))}`) + (CAN ? "" : `<div class="ro">Signed in as a viewer: every screen reads, nothing can be approved or saved.</div>`) + `
+    <section class="panel mb"><div class="brief">
+      <div class="line"><span class="n">1</span><div><b>${pct(share)} of store orders ship on time</b> (${n1(S.ordersOnTime)} of ${S.openOrders}); ${S.alreadyLate} are already late and ${usdk(revenueAtRisk())} of open revenue is at risk. <button class="inl" data-go="orders">See the orders</button></div></div>
+      <div class="line"><span class="n">2</span><div>${firstBuy ? `<b>Order ${n0(firstBuy.units)} ${esc(part(firstBuy.item))} from ${esc(sup(firstBuy.supplier))} ${days(AS, firstBuy.orderBy) <= 0 ? "today" : "by " + fd(firstBuy.orderBy)}.</b> With all ${D.buy.buy.length} suggested purchases, ${n0(C.withBoth.basketsOnTime - C.now.basketsOnTime)} more baskets ship on time by ${fd(D.horizon)}. <button class="inl" data-open="${esc(buyKey(firstBuy))}">Decide now</button>` : `<b>No new purchase is needed.</b> What is in stock and on order covers the baskets that can still ship on time.`}</div></div>
+      <div class="line"><span class="n">3</span><div>${worst ? `<b>Humidity reaches ${worst.peakHumidity}% in the ${esc(ZSHORT[worst.zoneCode].toLowerCase())} zone on ${fh(worst.peakHour)}.</b> ${crit.length} spells need action this week; each one is already an SCO issue.` : `<b>No humid spell in the next 7 days.</b>`}${atRiskGoal ? ` Goal ${n0(atRiskGoal.baskets)} ${esc(prod(atRiskGoal.product))} is at risk: the safest promise is ${n0(atRiskGoal.mostWith90)}.` : ""} <button class="inl" data-go="humidity">See humidity</button></div></div>
+    </div>
+    <div class="overnight"><span>${RUNAT}: ${n0(D.run.runs)} futures simulated for ${S.openOrders} open orders in ${n0(D.run.seconds)} s</span><span>${M.issues.length} SCO issues open from Basket Odds</span><span>${goals.filter(g => g.status !== "cancelled").length} goals checked</span><span>${D.shelf.discardNow.length} expired lots found</span></div></section>
+    <div class="kpis">
+      ${kpiBtn("orders", "Store orders on time", pct(share), `${n1(S.ordersOnTime)} of ${S.openOrders}`, `<div class="meter"><b style="width:${share * 100}%"></b></div>${S.alreadyLate} already late`)}
+      ${kpiBtn("orders:revenue", "Open revenue at risk", usdk(revenueAtRisk()), `of ${usdk(sum(M.revenue, r => r.open))}`, "Order value times the chance to miss the date")}
+      ${kpiBtn("purchases", "Baskets on time by " + fd(D.horizon), n0(C.withBoth.basketsOnTime), "with the plan", `<span class="up">+${n0(C.withBoth.basketsOnTime - C.now.basketsOnTime)}</span> vs ${n0(C.now.basketsOnTime)} without it`)}
+      ${kpiBtn("expiry", "Stock lost to expiry by " + fd(D.horizon), usdk(C.withBoth.expiredValue), "with the plan", `<span class="up">-${usdk(C.now.expiredValue - C.withBoth.expiredValue)}</span> vs ${usdk(C.now.expiredValue)} without it`)}
+    </div>
+    <div class="grid g-main">
+      <section class="panel inbox"><div class="ph"><div><h2>Today's decisions</h2><div class="sub">Most urgent first. Each one says what happens if you skip it.</div></div>
+        <div class="progress"><span class="note tn">${done.length} of ${all.length} done</span><div class="meter"><b style="width:${all.length ? done.length / all.length * 100 : 0}%;background:var(--good)"></b></div>${open.length ? `<button class="btn pri sm" id="start">${done.length ? "Continue" : "Start"}</button>` : ""}</div></div>
+        ${safeOnes.length > 1 && CAN ? `<div class="filters" style="background:var(--brand-soft)"><span style="font-size:13px">${safeOnes.length} of these cost nothing and only help.</span><button class="btn sm" id="bulk" style="margin-left:auto">Approve these ${safeOnes.length}</button></div>` : ""}
+        ${open.map(row).join("") || `<div class="empty">Nothing waits for you. The next run is tomorrow morning.</div>`}
+        ${done.length ? `<div class="done-h">Already decided (${done.length}). Everything is in History.</div>${done.map(row).join("")}` : ""}</section>
+      <div class="stackcol">
+        <section class="panel"><div class="ph"><h2>Can we make it?</h2><button class="btn ghost sm" data-go="simulator">Open simulator</button></div><div class="pb quick" id="quick"></div></section>
+        <section class="panel"><div class="ph"><h2>Humidity, next 7 days</h2><button class="btn ghost sm" data-go="humidity">Details</button></div><div class="pb">${heatGrid()}</div></section>
+        <section class="panel"><div class="ph"><h2>Next 14 days</h2></div><div>${agenda()}</div></section>
+      </div>
+    </div>`;
+  main.querySelectorAll(".inbox .row").forEach(r => r.onclick = e => {
+    const it = all.find(i => i.key === r.dataset.k);
+    if (e.target.closest("[data-ok]") && it.kind !== "goal") { decide([it], "approve", "", false); return; }
+    openItem(it);
+  });
+  const st = main.querySelector("#start"); if (st) st.onclick = () => openItem(open.find(i => i.kind !== "goal") || open[0]);
+  const bk = main.querySelector("#bulk"); if (bk) bk.onclick = () => bulkDrawer(safeOnes);
+  main.querySelectorAll("[data-open]").forEach(b => b.onclick = () => openItem(buyItem(D.buy.buy.find(x => buyKey(x) === b.dataset.open))));
+  quick(main.querySelector("#quick"));
+}
+function bulkDrawer(list) {
+  openDrawer(`${dhead(chip("good", "No cost"), `Approve ${list.length} decisions at once`, "Each one gains baskets or fixes SCO without spending money.")}
+    <div class="db">${tableHtml({ head: ["Decision", "Effect"], rows: list.map(i => [i.title, i.impact + " " + i.impactL]) })}
+    <div class="note">Each one is saved on its own in History, with its own SCO issue.</div></div>
+    <div class="df"><div class="acts"><button class="btn" id="cancel">Cancel</button><button class="btn pri" id="all"${DIS}>Approve ${list.length}</button></div></div>`, dr => {
+    dr.querySelector("#cancel").onclick = closeDrawer;
+    dr.querySelector("#all").onclick = () => decide(list, "approve", `Approved together with ${list.length - 1} more`, false);
+  });
+}
+function quick(host) {
+  host.innerHTML = `<div class="q3"><label class="field">Basket<select id="qp">${BASKETS.map(p => `<option value="${p}"${p === sim.product ? " selected" : ""}>${esc(prod(p))}</option>`).join("")}</select></label>
+    <label class="field">Baskets<input id="qn" type="number" min="1" step="10" value="${sim.qty}"></label>
+    <label class="field">By<input id="qd" type="date" min="${R.asOf}" max="${R.horizon}" value="${sim.by}"></label></div><div class="res" id="qr"></div>`;
+  const upd = () => {
+    const qd = host.querySelector("#qd").value;
+    sim.product = host.querySelector("#qp").value; sim.qty = Math.max(1, Math.round(+host.querySelector("#qn").value) || 1); if (qd >= R.asOf && qd <= R.horizon) sim.by = qd;
+    const r = simulate(sim.product, sim.qty, sim.by), arr = R.products[sim.product].buyArrives;
+    const more = r.chance >= 0.9 ? "" : arr && sim.by >= arr ? ` Buying helps from ${fd(arr)}: <button class="inl" data-sim>see what to order</button>` : ` Too soon to buy for it: an order placed today arrives ${arr ? "by " + fd(arr) : "too late"}.`;
+    host.querySelector("#qr").innerHTML = `${ring(r.chance, r.verdict[0], 64)}<div>${chip(r.verdict[0], r.verdict[1])}<div style="margin-top:6px;font-size:13px;color:var(--ink2)">Safest promise by ${fd(sim.by)} without buying: <b style="color:var(--ink)">${n0(r.sure)}</b>.${more}</div></div>`;
+    const b = host.querySelector("[data-sim]"); if (b) b.onclick = () => { tab.simulator = "sim"; go("simulator"); };
+  };
+  host.querySelectorAll("input,select").forEach(e => e.oninput = upd); upd();
+}
+function dayMax() {
+  const out = {};
+  M.humidityHours.forEach(h => { const d = h.hour.slice(0, 10); ["DOCK", "PERIM", "CORE"].forEach(z => { if (h[z] == null) return; const k = z + d; if (!out[k] || h[z] > out[k].v) out[k] = { v: h[z], h: h.hour }; }); });
+  return out;
+}
+const cookies = M.limits.find(l => l.category === "Cookies") || M.limits[0];
+function heatGrid() {
+  const ds = [...new Set(M.humidityHours.map(h => h.hour.slice(0, 10)))].slice(0, 7), mx = dayMax();
+  return `<div class="heat"><span></span>${ds.map(d => `<span class="hd">${DOW[dt(d).getDay()]}<br>${dt(d).getDate()}</span>`).join("")}
+    ${["DOCK", "PERIM", "CORE"].map(z => `<span class="zn">${ZSHORT[z]}</span>${ds.map(d => { const m = mx[z + d]; const c = !m ? "ok" : m.v > cookies.criticalAbove ? "crit" : m.v > cookies.warnAbove ? "warn" : "ok"; return `<span class="c ${c}" data-tip="${esc(`<b>${esc(zname(z))}, ${fdw(d)}</b>Peak ${m ? Math.round(m.v) : "-"}%${m ? " at " + m.h.slice(11, 13) + ":00" : ""}<br>Cookies and snacks: watch above ${cookies.warnAbove}%, act above ${cookies.criticalAbove}%`)}">${m ? Math.round(m.v) : ""}</span>`; }).join("")}`).join("")}</div>
+    <div class="legend" style="margin-top:10px"><span><i style="background:var(--track)"></i>Fine</span><span><i style="background:var(--warn)"></i>Watch, above ${cookies.warnAbove}%</span><span><i style="background:var(--crit)"></i>Act, above ${cookies.criticalAbove}%</span></div>
+    <div class="note" style="margin-top:6px">Peak of each day. Limits for cookies and snacks, the most sensitive stock in these zones.</div>`;
+}
+function agenda() {
+  const ev = [];
+  D.spells.filter(s => days(AS, s.startHour) > 1 && days(AS, s.startHour) <= 14).forEach(s => ev.push([s.startHour.slice(0, 10), s.riskLevel === "Critical" ? "var(--crit)" : "var(--warn)", `Humidity ${s.peakHumidity}% in the ${ZSHORT[s.zoneCode].toLowerCase()} zone`]));
+  D.buy.buy.filter(b => days(AS, b.orderBy) > 2 && days(AS, b.orderBy) <= 14).forEach(b => ev.push([b.orderBy, "var(--s1)", `Order ${n0(b.units)} ${part(b.item)}`]));
+  D.buy.buy.filter(b => days(AS, b.arriveBy) > 0 && days(AS, b.arriveBy) <= 14).forEach(b => ev.push([b.arriveBy, "var(--s3)", `${n0(b.units)} ${part(b.item)} arrive`]));
+  goals.filter(g => g.status !== "cancelled" && days(AS, g.by) > 0 && days(AS, g.by) <= 14).forEach(g => ev.push([g.by, g.status === "atRisk" ? "var(--serious)" : "var(--good)", `Goal due: ${n0(g.baskets)} ${prod(g.product)}`]));
+  const by = {}; ev.forEach(e => (by[e[0]] = by[e[0]] || []).push(e));
+  return Object.keys(by).sort().map(d => `<div class="day"><div class="date"><b>${dt(d).getDate()}</b><span>${DOW[dt(d).getDay()]}</span></div><div>${by[d].map(e => `<div class="ev"><i style="background:${e[1]}"></i><span>${esc(e[2])}</span></div>`).join("")}</div></div>`).join("") || `<div class="empty">Nothing planned.</div>`;
+}
+
+/* ===== Goals and simulator ===== */
+function ring(v, tone, size) {
+  const s = size || 96, r = s / 2 - 7, c = 2 * Math.PI * r, col = { good: "var(--good)", warn: "var(--warn)", crit: "var(--crit)", serious: "var(--serious)", info: "var(--ink3)" }[tone];
+  return `<svg class="ring" style="width:${s}px;height:${s}px" viewBox="0 0 ${s} ${s}" role="img" aria-label="${pct(v || 0)} chance"><circle cx="${s / 2}" cy="${s / 2}" r="${r}" fill="none" stroke="var(--track)" stroke-width="9"/><circle cx="${s / 2}" cy="${s / 2}" r="${r}" fill="none" stroke="${col}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${c * (v || 0)} ${c}" opacity="${v ? 1 : 0}" transform="rotate(-90 ${s / 2} ${s / 2})"/><text x="${s / 2}" y="${s / 2 + s / 14}" text-anchor="middle" font-size="${s / 4.6}" font-weight="700" fill="var(--ink)">${v == null ? "..." : pct(v)}</text></svg>`;
+}
+function renderSimulator() {
+  const maxQ = Math.max(...BASKETS.map(p => R.products[p].kits[R.days.length - 1][20]));
+  const cur = tab.simulator || "sim";
+  main.innerHTML = head("Goals and simulator", "Ask how many baskets you can promise by a day, what you have to buy for it and by when, and save it as a goal that is checked every morning.") +
+    tabsHtml("simulator", [["sim", "Simulator"], ["goals", "Saved goals", goals.length]]) + (cur === "sim" ? `
+    <div class="grid g-sim">
+      <section class="panel"><div class="ph"><h2>Your goal</h2></div><div class="pb ctl">
+        <label class="field">Basket<select id="sp">${BASKETS.map(p => `<option value="${p}">${esc(prod(p))}</option>`).join("")}</select></label>
+        <label class="field">How many baskets<div class="row2"><input id="sqr" type="range" min="10" max="${Math.max(100, Math.ceil(maxQ * 1.5 / 100) * 100)}" step="10" aria-label="Baskets"><input id="sq" type="number" min="1" step="10"></div></label>
+        <label class="field">By<div class="row2"><input id="sdr" type="range" min="0" max="${R.days.length - 1}" step="1" aria-label="Day"><input id="sd" type="date" min="${R.asOf}" max="${R.horizon}"></div>
+          <div class="presets">${[7, 12, 21, 35].map(n => addDays(R.asOf, n)).filter(d => d <= R.horizon).map(d => `<button data-d="${d}">${fd(d)}</button>`).join("")}</div></label>
+        <label class="field">Note<input id="snote" type="text" maxlength="200" placeholder="Who asked, what for"></label>
+        <button class="btn pri wide" id="ssave"${DIS}>Save as goal, check every morning</button>
+        <div class="note">A saved goal under 90% shows up in Today and opens an SCO issue with what to order.</div>
+      </div></section>
+      <div class="stackcol">
+        <section class="panel" id="sans"></section>
+        <section class="panel"><div class="ph"><h2>Baskets you can build, day by day</h2><div class="legend"><span><i style="background:color-mix(in srgb, var(--s1) 22%, transparent)"></i>8 futures in 10</span><span><i class="ln" style="background:var(--s1)"></i>With what you have and what is coming (9 in 10)</span><span><i style="background:color-mix(in srgb, var(--good) 22%, transparent)"></i>Reachable by ordering today</span><span><i class="dash" style="border-color:var(--ink)"></i>Your goal</span></div></div><div class="pb"><div class="fig" id="sreach" style="height:300px"></div><div class="note">The line counts only the stock and the orders already placed: it rises as they arrive and falls as store orders and expiry take them. A purchase placed today lands at the dotted line: from there on any goal is reachable if you buy for it. Click a day to move the goal there.</div></div></section>
+        <section class="panel"><div class="ph"><h2>What it takes</h2><span class="sub">Each part of the recipe on the goal day, after accepted store orders take theirs</span></div><div class="tw" id="sparts"></div></section>
+      </div>
+    </div>` : `<section class="panel" id="glist"></section>`);
+  bindTabs("simulator");
+  if (cur !== "sim") return goalList(main.querySelector("#glist"));
+  const $ = s => main.querySelector(s);
+  const sync = () => { $("#sp").value = sim.product; $("#sq").value = sim.qty; $("#sqr").value = sim.qty; $("#sd").value = sim.by; $("#sdr").value = dayIx(sim.by); };
+  const upd = () => { sync(); answer(); reach($("#sreach")); partsTable(); checkGoal(); };
+  $("#sp").onchange = () => { sim.product = $("#sp").value; upd(); };
+  $("#sq").oninput = () => { sim.qty = Math.max(1, Math.round(+$("#sq").value) || 1); upd(); };
+  $("#sqr").oninput = () => { sim.qty = +$("#sqr").value; upd(); };
+  $("#sd").oninput = () => { if ($("#sd").value >= R.asOf && $("#sd").value <= R.horizon) { sim.by = $("#sd").value; upd(); } };
+  $("#sdr").oninput = () => { sim.by = R.days[+$("#sdr").value]; upd(); };
+  main.querySelectorAll("[data-d]").forEach(b => b.onclick = () => { sim.by = b.dataset.d; upd(); });
+  $("#ssave").onclick = () => {
+    if (!CAN) return;
+    $("#ssave").disabled = true;
+    toast("Saving the goal: it is checked in the simulation first");
+    KEEP.tab.simulator = "goals";
+    post("/goals", { product: sim.product, baskets: sim.qty, by: sim.by, note: $("#snote").value.trim() }, (app, g) => toast(`Goal saved. ${g && g.status === "atRisk" ? "At risk: it now shows up in Today." : "On track."}`))
+      .then(r => { if (!r) { KEEP.tab.simulator = "sim"; const b = main.querySelector("#ssave"); if (b) b.disabled = false; } });
+  };
+  upd();
+}
+/* The answer with a purchase comes from the API (GET /goal, quick): the same simulation, with the
+   purchase added as a delivery. It runs once the controls rest, one request at a time. */
+const goalKey = () => sim.product + "|" + sim.qty + "|" + sim.by;
+let goalTimer = null;
+function checkGoal() {
+  const c = KEEP.cache.goal, k = goalKey();
+  clearTimeout(goalTimer);
+  if (c[k] || simulate(sim.product, sim.qty, sim.by).chance >= 0.9) return;
+  goalTimer = setTimeout(async () => {
+    if (KEEP.goalBusy) { KEEP.goalAgain = true; return; }
+    const k2 = goalKey(), p = sim.product, q = sim.qty, b = sim.by;
+    if (c[k2]) return;
+    KEEP.goalBusy = true;
+    try { c[k2] = await call(`/goal?product=${encodeURIComponent(p)}&baskets=${q}&by=${b}&quick=1`); } catch (e) { c[k2] = { error: e.message }; }
+    KEEP.goalBusy = false;
+    if (APP !== SELF || page !== "simulator" || !main.querySelector("#sans")) return;
+    if (goalKey() === k2) { answer(); reach(main.querySelector("#sreach")); partsTable(); }
+    if (KEEP.goalAgain) { KEEP.goalAgain = false; checkGoal(); }
+  }, 600);
+}
+/* What to buy: the API plan once it is back, before that the same rule read from the table. */
+function buyPlan(r) {
+  const g = KEEP.cache.goal[goalKey()];
+  if (g && g.withPurchase) return { from: "api", chance: g.withPurchase.chance, orders: g.withPurchase.orders, late: g.withPurchase.noOrderInTime || [] };
+  if (g && !g.error && !g.withPurchase && g.chance !== undefined) return { from: "api", chance: g.chance, orders: [], late: [] };
+  const orders = [], late = [];
+  r.short.forEach(p => {
+    if (!p.best || days(AS, p.best.by) < 0) return late.push(p.pt);
+    const on = addDays(sim.by, -Math.max(p.best.lead, 1)) < AS ? AS : p.best.by;
+    orders.push({ part: p.pt, supplier: p.best.s, units: Math.ceil(p.short), orderOn: on, orderBy: p.best.by, notBefore: null, arriveBy90: addDays(on, p.best.lead), value: null });
+  });
+  return { from: g && g.error ? "error" : "estimate", error: g && g.error, chance: null, orders, late };
+}
+function answer() {
+  const r = simulate(sim.product, sim.qty, sim.by), host = main.querySelector("#sans"), safe = r.sure;
+  const P = R.products[sim.product], arrives = P.buyArrives, tooSoon = !arrives || sim.by < arrives;
+  const need = r.chance < 0.9, plan = need && !tooSoon ? buyPlan(r) : null, wp = plan && plan.chance;
+  const orders = plan ? plan.orders : [], value = sum(orders, o => o.value || 0);
+  const lastDay = orders.length ? orders.map(o => o.orderBy).sort()[0] : null, firstOn = orders.length ? orders.map(o => o.orderOn).sort()[0] : null;
+  const notBefore = orders.map(o => o.notBefore).filter(Boolean).sort().pop();
+  const tone = !need ? "good" : tooSoon ? "crit" : wp == null ? "info" : wp >= 0.9 ? "good" : wp >= 0.5 ? "warn" : "crit";
+  const verdict = !need ? "Yes, with what you have" : tooSoon ? "Too soon to buy for it" : wp == null ? "Reachable if you buy" : wp >= 0.9 ? "Yes, if you buy" : "Risky even if you buy";
+  const line = !need ? `${n0(sim.qty)} ${prod(sim.product)} by ${fd(sim.by)} is safe with the stock and the orders already placed.`
+    : tooSoon ? `An order placed today arrives by ${arrives ? fd(arrives) : "no known day"}, after ${fd(sim.by)}.`
+    : `Buy for ${n0(sim.qty - Math.min(safe, sim.qty))} more baskets and ${fd(sim.by)} works.`;
+  const act = !need ? "Nothing to order for this goal." : tooSoon ? `The most you can promise for ${fd(sim.by)} is ${n0(safe)}.${r.later ? ` Or move the date: ${fd(r.later)} is safe without buying.` : arrives ? ` Or move the date to ${fd(arrives)} or later and buy for it.` : ""}`
+    : `${orders.length ? `Order by ${fd(lastDay)}` : "No order can arrive in time"}${plan.late.length ? `; ${plan.late.map(part).join(", ")} cannot arrive in time from any supplier` : ""}.${r.later ? ` Without buying, ${fd(r.later)} is the first safe day.` : ""}`;
+  const fromStock = Math.min(safe, sim.qty), fromBuy = Math.max(0, sim.qty - safe);
+  const pending = plan && plan.from === "estimate";
+  host.innerHTML = `<div class="answer">${ring(need && !tooSoon ? (wp == null ? null : wp) : r.chance, tone)}<div>${chip(tone, verdict, true)}<h2>${esc(line)}</h2><p>${esc(act)}</p></div></div>
+    <div class="pb" style="padding-top:0"><div class="split" role="img" aria-label="${n0(fromStock)} from stock, ${n0(fromBuy)} from a purchase"><b style="width:${fromStock / sim.qty * 100}%;background:var(--s1)"></b><b style="width:${fromBuy / sim.qty * 100}%;background:var(--good)"></b></div>
+      <div class="legend"><span><i style="background:var(--s1)"></i>${n0(fromStock)} from the stock and what is coming</span>${fromBuy ? `<span><i style="background:var(--good)"></i>${n0(fromBuy)} from what you buy</span>` : ""}</div></div>
+    <div class="plan3">
+      <div><span>Without buying anything</span><b>${pct(r.chance)}</b><em>Safe: ${n0(safe)} baskets by ${fd(sim.by)}</em></div>
+      <div><span>${need ? `Buying for ${n0(fromBuy)} baskets` : "Buying"}</span><b>${!need ? "-" : tooSoon ? "Too late" : wp == null ? `<span class="wait">${plan.from === "error" ? "Not checked" : "Checking"}</span>` : pct(wp)}</b><em>${!need ? "Not needed" : tooSoon ? `An order today arrives by ${arrives ? fd(arrives) : "-"}` : plan.from === "error" ? esc(plan.error) : wp == null ? "Simulating the purchase as a delivery" : `${n0(sum(orders, o => o.units))} units, ${usd(value)}`}</em></div>
+      <div><span>Order by</span><b>${need && !tooSoon && lastDay ? fd(lastDay) : "-"}</b><em>${need && !tooSoon && firstOn ? (firstOn <= AS ? "Best day: today" : "Best day: " + fd(firstOn)) + (notBefore ? `, not before ${fd(notBefore)}` : "") : need && !tooSoon ? "No supplier in time" : "Nothing to order"}</em></div>
+    </div>
+    ${orders.length ? `<div class="planline"><h4 style="margin:0">The plan${pending ? ' <span class="wait">(estimate, the simulation is running)</span>' : ""}</h4>${orders.map((o, i) => `<div class="po"><div><b>Order ${n0(o.units)} ${esc(part(o.part))} from ${esc(sup(o.supplier))} ${o.orderOn <= AS ? "today" : "on " + fdw(o.orderOn)}</b>
+      <div class="note">Last safe day ${fd(o.orderBy)}.${o.notBefore ? ` Not before ${fd(o.notBefore)}: bought earlier, it would be too close to expiry on the goal day.` : ""} Arrives by ${fd(o.arriveBy90)} in 9 of 10 deliveries${o.value != null ? `, ${usd(o.value)}` : ""}.</div></div>
+      ${pending ? "" : `<button class="btn sm" data-po="${i}"${DIS}>Approve this purchase</button>`}</div>`).join("")}</div>` : ""}
+    <div class="safe"><div><span>Most you can safely promise by ${fd(sim.by)} without buying</span><b>${n0(safe)} ${esc(prod(sim.product))}</b><em>Reached in 9 of 10 futures, drawn from each supplier's delivery history and the stock you have.</em></div>${safe !== sim.qty ? `<button class="btn" id="useSafe">Set goal to ${n0(safe)}</button>` : chip("good", "Your goal")}</div>`;
+  const use = host.querySelector("#useSafe"); if (use) use.onclick = () => { sim.qty = Math.max(1, safe); renderSimulator(); };
+  host.querySelectorAll("[data-po]").forEach(b => b.onclick = () => {
+    const o = orders[+b.dataset.po];
+    b.disabled = true;
+    toast("Measuring the purchase in the simulation before it is saved");
+    post("/actions", { kind: "buy", ref: "new", decision: "approve", item: o.part, units: o.units, supplier: o.supplier, orderBy: o.orderOn, note: `For the goal ${sim.qty} ${prod(sim.product)} by ${sim.by}` },
+      (app, a) => toast(`Purchase approved as ${a.uid}: it counts as on the way from the next run.`)).then(x => { if (!x) b.disabled = false; });
+  });
+}
+function partsTable() {
+  const r = simulate(sim.product, sim.qty, sim.by), g = KEEP.cache.goal[goalKey()];
+  const byPart = Object.fromEntries(((g && g.withPurchase && g.withPurchase.orders) || []).map(o => [o.part, o]));
+  main.querySelector("#sparts").innerHTML = `<table><thead><tr><th>Part</th><th class="r">Per basket</th><th class="r">Needed</th><th class="r hide-m">Sure to have</th><th class="r">Short</th><th>Order more from</th></tr></thead><tbody>
+    ${r.parts.map(p => { const o = byPart[p.pt]; return `<tr><td>${esc(part(p.pt))}</td><td class="r tn">${p.per}</td><td class="r tn">${n0(p.need)}</td><td class="r tn hide-m">${n0(p.have)}</td><td class="r tn">${p.short ? `<b style="color:var(--crit-ink)">${n0(p.short)}</b>` : chip("good", "0")}</td>
+    <td>${!p.short ? '<span class="note">Covered</span>' : o ? `${esc(sup(o.supplier))}, by ${chip(days(AS, o.orderBy) <= 2 ? "serious" : "info", fd(o.orderBy))}` : !p.best ? chip("crit", "No supplier") : days(AS, p.best.by) >= 0 ? `${esc(sup(p.best.s))}, by ${chip(days(AS, p.best.by) <= 2 ? "serious" : "info", fd(p.best.by))}` : chip("crit", "Too late to order")}</td></tr>`; }).join("")}</tbody></table>`;
+}
+const gTone = g => g.status === "onTrack" ? "good" : g.status === "atRisk" ? "serious" : "info";
+const gLabel = g => g.status === "onTrack" ? "On track" : g.status === "atRisk" ? "At risk" : "Cancelled";
+function goalList(host) {
+  dataTable(host, { rows: goals, noun: "goals", sort: "by", page: 30,
+    filters: [{ key: "q", type: "search", label: "Search note", test: (g, v) => (g.note || "").toLowerCase().includes(v.toLowerCase()) },
+      { key: "st", type: "chips", label: "Status", options: [["atRisk", "At risk"], ["onTrack", "On track"], ["cancelled", "Cancelled"]], test: (g, v) => g.status === v },
+      { key: "p", type: "select", label: "Basket", options: BASKETS.map(p => [p, prod(p)]), test: (g, v) => g.product === v }],
+    cols: [{ key: "status", label: "Status", render: g => chip(gTone(g), gLabel(g)), csv: gLabel }, { key: "basket", label: "Goal", sortv: g => prod(g.product), render: g => `<b>${n0(g.baskets)} ${esc(prod(g.product))}</b>${g.note ? `<div class="note">${esc(g.note)}</div>` : ""}` },
+      { key: "by", label: "By", render: g => `<span class="nw">${fdw(g.by)}</span>`, csv: g => g.by }, { key: "chance", label: "Chance", r: true, render: g => g.status === "cancelled" ? "-" : pct(g.chance) },
+      { key: "mostWith90", label: "Safest promise", r: true, hide: true, render: g => g.status === "cancelled" ? "-" : n0(g.mostWith90) },
+      { key: "todo", label: "What to do", nosort: true, hide: true, render: g => g.status === "cancelled" ? '<span class="note">No more daily checks</span>' : esc(fixText(g.todo)) }],
+    onRow: goalDrawer, empty: "No goals match. Save one from the simulator." });
+}
+function goalDrawer(g) {
+  if (!g) return;
+  openDrawer(`${dhead(chip(gTone(g), gLabel(g)), `${n0(g.baskets)} ${prod(g.product)} by ${fdw(g.by)}`, g.note)}
+    <div class="db">${statsHtml([["Chance", g.status === "cancelled" ? "-" : pct(g.chance), "checked for " + fd(g.checkedAsOf || AS)], ["Safest promise", n0(g.mostWith90), "9 in 10 futures"]])}
+    <div><h4>What to do</h4><p style="margin:0">${esc(fixText(g.todo))}</p></div></div>
+    <div class="df"><div class="acts">${g.status !== "cancelled" ? `<button class="btn" id="gc"${DIS}>Cancel goal</button>` : ""}<button class="btn pri" id="gs">Open in simulator</button></div></div>`, dr => {
+    const c = dr.querySelector("#gc"); if (c) c.onclick = () => { c.disabled = true; post("/goals/" + encodeURIComponent(g.uid) + "/cancel", {}, () => toast("Goal cancelled; its SCO issue is closed.")); };
+    dr.querySelector("#gs").onclick = () => { Object.assign(sim, { product: g.product, qty: g.baskets, by: g.by }); tab.simulator = "sim"; closeDrawer(); render(); };
+  });
+}
+function reach(host) {
+  sized(host, (W, H) => {
+    const P = R.products[sim.product], k = P.kits, m = { l: 48, r: 14, t: 12, b: 40 };
+    const max = Math.max(sim.qty * 1.15, ...k.map(v => v[18])), st = niceStep(max), top = Math.ceil(max / st) * st;
+    const x = i => m.l + (W - m.l - m.r) * i / (R.days.length - 1), y = v => m.t + (H - m.t - m.b) * (1 - Math.min(v, top) / top);
+    const base = H - m.b;
+    let g = "";
+    for (let v = 0; v <= top; v += st) g += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(${v ? "--line2" : "--line"})"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${n0(v)}</text>`;
+    R.days.forEach((d, i) => { if (i % (W < 520 ? 14 : 7) === 0) g += `<text x="${x(i)}" y="${H - 4}" text-anchor="middle">${fd(d)}</text>`; });
+    /* From the day an order placed today arrives, any goal is reachable by buying for it. */
+    if (P.buyArrives && P.buyArrives <= R.horizon) {
+      const xa = x(dayIx(P.buyArrives));
+      g += `<rect x="${xa}" y="${m.t}" width="${W - m.r - xa}" height="${base - m.t}" fill="var(--good)" opacity=".08"/>`;
+      g += `<line x1="${xa}" x2="${xa}" y1="${m.t}" y2="${base}" stroke="var(--good-ink)" stroke-width="1.5" stroke-dasharray="2 3"/>`;
+      const right = xa + 6 + 190 < W - m.r;
+      g += `<text x="${right ? xa + 6 : xa - 6}" y="${m.t + 12}" text-anchor="${right ? "start" : "end"}" class="lab" style="fill:var(--good-ink);paint-order:stroke;stroke:var(--panel);stroke-width:4px">An order placed today arrives here</text>`;
+      g += `<text x="${right ? xa + 6 : xa - 6}" y="${m.t + 27}" text-anchor="${right ? "start" : "end"}" style="fill:var(--good-ink);paint-order:stroke;stroke:var(--panel);stroke-width:4px">${fd(P.buyArrives)}, 9 in 10 deliveries</text>`;
+    }
+    const band = k.map((v, i) => `${x(i)},${y(v[18])}`).join(" ") + " " + k.map((v, i) => `${x(i)},${y(v[2])}`).reverse().join(" ");
+    g += `<polygon points="${band}" fill="var(--s1)" opacity=".18"/>`;
+    g += `<path d="${k.map((v, i) => (i ? "L" : "M") + x(i).toFixed(1) + "," + y(v[2]).toFixed(1)).join("")}" fill="none" stroke="var(--s1)" stroke-width="2.5"/>`;
+    const di = dayIx(sim.by), r = simulate(sim.product, sim.qty, sim.by), safe = Math.min(r.sure, sim.qty);
+    const tooSoon = !P.buyArrives || sim.by < P.buyArrives, plan = r.chance < 0.9 && !tooSoon ? buyPlan(r) : null;
+    g += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(sim.qty)}" y2="${y(sim.qty)}" stroke="var(--ink)" stroke-width="1.2" stroke-dasharray="5 4" opacity=".6"/>`;
+    /* The goal as a bar: the part the stock covers, and the part a purchase has to bring. */
+    const gx = x(di), bw2 = 10;
+    g += `<rect x="${gx - bw2 / 2}" y="${y(safe)}" width="${bw2}" height="${Math.max(0, base - y(safe))}" rx="3" fill="var(--s1)"/>`;
+    if (sim.qty > safe) g += `<rect x="${gx - bw2 / 2}" y="${y(sim.qty)}" width="${bw2}" height="${Math.max(0, y(safe) - y(sim.qty) - 2)}" rx="3" fill="${tooSoon ? "var(--crit)" : "var(--good)"}" opacity="${tooSoon ? ".55" : "1"}"/>`;
+    const tone = r.chance >= 0.9 ? "var(--good)" : tooSoon ? "var(--crit)" : plan && plan.chance != null ? (plan.chance >= 0.9 ? "var(--good)" : plan.chance >= 0.5 ? "var(--warn)" : "var(--crit)") : "var(--ink3)";
+    g += `<circle cx="${gx}" cy="${y(sim.qty)}" r="7" fill="${tone}" stroke="var(--panel)" stroke-width="3"/>`;
+    const txt = r.chance >= 0.9 ? `${n0(sim.qty)} by ${fd(sim.by)}: ${pct(r.chance)} without buying` : tooSoon ? `${n0(sim.qty)} by ${fd(sim.by)}: too soon to buy` : `${n0(sim.qty)} by ${fd(sim.by)}: ${plan && plan.chance != null ? pct(plan.chance) : "checking"} if you buy`;
+    const lx = gx + 12 + 230 < W - m.r ? gx + 12 : gx - 12;
+    g += `<text x="${lx}" y="${Math.max(m.t + 44, y(sim.qty) - 10)}" text-anchor="${lx > gx ? "start" : "end"}" class="lab" style="paint-order:stroke;stroke:var(--panel);stroke-width:4px">${txt}</text>`;
+    /* The order window under the axis: too early (it would expire first), then the days to order. */
+    if (plan && plan.orders.length) {
+      const last = plan.orders.map(o => o.orderBy).sort()[0], nb = plan.orders.map(o => o.notBefore).filter(Boolean).sort().pop();
+      const yy = base + 6, a0 = x(0), a1 = nb ? x(dayIx(nb)) : a0, a2 = x(dayIx(last));
+      if (nb && a1 > a0) g += `<rect x="${a0}" y="${yy}" width="${a1 - a0}" height="6" rx="3" fill="var(--ink3)" opacity=".35" data-tip="${esc(`<b>Too early to order</b>Bought before ${fd(nb)}, it would be too close to expiry on ${fd(sim.by)}`)}"/>`;
+      if (a2 >= a1) g += `<rect x="${a1}" y="${yy}" width="${Math.max(4, a2 - a1)}" height="6" rx="3" fill="var(--good)" data-tip="${esc(`<b>Order window</b>${nb ? "From " + fd(nb) : "From today"} to ${fd(last)}`)}"/>`;
+    }
+    const bw = (W - m.l - m.r) / R.days.length;
+    k.forEach((v, i) => g += `<rect x="${x(i) - bw / 2}" y="${m.t}" width="${bw}" height="${base - m.t}" fill="transparent" style="cursor:pointer" data-tip="${esc(`<b>${fdw(R.days[i])}</b>With what you have and what is coming: ${n0(v[2])}<br>Typical ${n0(v[10])}<br>Best 1 in 10: ${n0(v[18])}${P.buyArrives && R.days[i] >= P.buyArrives ? "<br>More if you order today" : ""}`)}" data-i="${i}"/>`);
+    host.innerHTML = `<svg role="img" aria-label="Baskets that can be built per day, and from which day a purchase helps">${g}</svg>`; bindTips(host);
+    host.querySelectorAll("[data-i]").forEach(n => n.onclick = () => { sim.by = R.days[+n.dataset.i]; hideTip(); renderSimulator(); });
+  });
+}
+
+/* ===== Store orders ===== */
+const band = o => o.late ? "late" : o.p >= 0.9 ? "safe" : o.p >= 0.5 ? "risk" : "unlikely";
+function chanceCell(o) {
+  if (o.late) return chip("crit", "Late");
+  const col = o.p >= 0.9 ? "var(--good)" : o.p >= 0.5 ? "var(--warn)" : "var(--crit)";
+  return `<div class="chance"><div class="bar"><b style="width:${o.p * 100}%;background:${col}"></b></div><span class="tn">${pct(o.p)}</span></div>`;
+}
+function renderOrders() {
+  const cur = tab.orders || "list", late = D.orders.filter(o => o.late);
+  main.innerHTML = head("Store orders", `${n1(S.ordersOnTime)} of ${S.openOrders} open orders ship on their committed day on average. ${S.alreadyLate} are already late.`) + `
+    <div class="kpis">
+      <div class="kpi"><div class="l">On time, average</div><div class="v">${n1(S.ordersOnTime)}<small>of ${S.openOrders}</small></div><div class="c">${S.p10} to ${S.p90} in 8 futures of 10</div></div>
+      <div class="kpi"><div class="l">Already late</div><div class="v">${S.alreadyLate}</div><div class="c">${n0(sum(late, o => o.baskets))} baskets past their date</div></div>
+      <div class="kpi"><div class="l">Open revenue at risk</div><div class="v">${usdk(revenueAtRisk())}</div><div class="c">of ${usdk(sum(M.revenue, r => r.open))} still to ship</div></div>
+      <div class="kpi"><div class="l">Plan baskets with no parts</div><div class="v">${n0(S.planNever)}</div><div class="c">of ${n0(S.planBaskets)} planned to ${fd(D.horizon)}</div></div>
+    </div>` + tabsHtml("orders", [["list", "Orders", D.orders.length], ["revenue", "Revenue by basket", M.revenue.length], ["plan", "Demand plan by week"]]) + `<section class="panel" id="obody"></section>`;
+  bindTabs("orders");
+  const host = main.querySelector("#obody");
+  if (cur === "revenue") return revenue(host);
+  if (cur === "plan") { host.innerHTML = `<div class="ph"><h2>Demand plan baskets per week</h2><div class="legend"><span><i style="background:var(--s1)"></i>On time</span><span><i style="background:var(--s2)"></i>Late</span><span><i style="background:var(--s3)"></i>No parts</span></div></div><div class="pb"><div class="fig" id="weeks"></div></div>`; return weeks(host.querySelector("#weeks")); }
+  const held = [...new Set(D.orders.map(o => o.part).filter(Boolean))].sort((a, b) => part(a) < part(b) ? -1 : 1);
+  dataTable(host, { rows: D.orders, noun: "orders", sort: "due",
+    filters: [{ key: "q", type: "search", label: "Search store", test: (o, v) => (o.customer || "").toLowerCase().includes(v.toLowerCase()) },
+      { key: "b", type: "chips", label: "Chance", options: [["late", "Late"], ["unlikely", "Under 50%"], ["risk", "50 to 89%"], ["safe", "Safe"]], test: (o, v) => band(o) === v },
+      { key: "h", type: "select", label: "Held by", options: held.map(p => [p, part(p)]), test: (o, v) => o.part === v },
+      { key: "d", type: "select", label: "Due", options: [["past", "Already past"], ["week", "Next 7 days"], ["two", "8 to 21 days"], ["later", "Later"]], test: (o, v) => { const n = days(AS, o.due); return v === "past" ? n < 0 : v === "week" ? n >= 0 && n <= 7 : v === "two" ? n > 7 && n <= 21 : n > 21; } }],
+    cols: [{ key: "customer", label: "Store" }, { key: "due", label: "Due", render: o => `<span class="nw tn">${fd(o.due)}</span>`, csv: o => o.due }, { key: "baskets", label: "Baskets", r: true },
+      { key: "p", label: "Chance on time", sortv: o => o.late ? -1 : o.p, render: chanceCell, csv: o => o.late ? "late" : o.p.toFixed(3) }, { key: "p50", label: "Likely ships", hide: true, render: o => `<span class="nw tn">${fd(o.p50)}</span>`, csv: o => o.p50 },
+      { key: "part", label: "Held by", hide: true, sortv: o => part(o.part || "zz"), render: o => o.part ? esc(part(o.part)) : '<span class="note">No single part</span>' }],
+    onRow: openOrder });
+}
+function revenue(host) {
+  const rows = M.revenue.map(r => ({ ...r, name: prod(r.product), safe: r.open - r.atRisk })).sort((a, b) => b.closed + b.open - a.closed - a.open);
+  const max = Math.max(...rows.map(r => r.closed + r.open));
+  host.innerHTML = `<div class="ph"><h2>Revenue by basket</h2><div class="legend"><span><i style="background:var(--s1)"></i>Shipped</span><span><i style="background:var(--s3)"></i>Open, likely on time</span><span><i style="background:var(--s2)"></i>Open, at risk</span></div></div>
+    <div class="pb"><div class="hbars">${rows.map(r => `<div class="hb" data-tip="${esc(`<b>${esc(r.name)}</b>Shipped ${usd(r.closed)}<br>Open ${usd(r.open)} (${n0(r.openUnits)} baskets)<br>At risk ${usd(r.atRisk)}`)}"><span class="n">${esc(r.name)}</span><div class="tr"><b style="width:${r.closed / max * 100}%;background:var(--s1)"></b><b style="width:${r.safe / max * 100}%;background:var(--s3)"></b><b style="width:${r.atRisk / max * 100}%;background:var(--s2)"></b></div><span class="v">${usdk(r.closed + r.open)}</span></div>`).join("")}</div></div>
+    <div id="rt" style="border-top:1px solid var(--line2)"></div>`;
+  dataTable(host.querySelector("#rt"), { rows, noun: "baskets", sort: "atRisk", dir: -1,
+    cols: [{ key: "name", label: "Basket" }, { key: "closed", label: "Shipped", r: true, render: r => usd(r.closed), csv: r => r.closed }, { key: "open", label: "Open", r: true, render: r => usd(r.open), csv: r => r.open },
+      { key: "atRisk", label: "At risk", r: true, render: r => `<b>${usd(r.atRisk)}</b>`, csv: r => r.atRisk.toFixed(2) }, { key: "openUnits", label: "Open baskets", r: true, hide: true, render: r => n0(r.openUnits) }] });
+  bindTips(host);
+}
+function openOrder(o) {
+  const why = [];
+  if (o.late) why.push(`Committed for ${fdw(o.due)}, already past: counted as due today.`);
+  why.push(`All parts in hand in ${pct(o.pParts)} of the simulated futures.`);
+  why.push(o.part ? `What holds it most: ${part(o.part)}, short in ${pct(o.pBlocked)} of the futures.` : "No single part holds it: the parts exist but not all in time for the committed day.");
+  const fix = o.part ? D.buy.buy.find(b => b.item === o.part) : null;
+  openDrawer(`${dhead(o.late ? chip("crit", "Late") : chip(o.p >= 0.9 ? "good" : o.p >= 0.5 ? "warn" : "crit", pct(o.p) + " on time"), o.customer, `Order ${o.id.slice(0, 8)}, ${o.baskets} basket${o.baskets > 1 ? "s" : ""}`)}
+    <div class="db">${statsHtml([["Committed", fd(o.due), o.late ? "already past" : days(AS, o.due) + " days from today"], ["Chance on time", pct(o.p), "over the simulated futures"], ["Likely ships", fd(o.p50), "typical future"], ["Ships by", fd(o.p90), "9 futures in 10"]])}
+    <div><h4>Why</h4><ul class="why">${why.map(w => `<li>${esc(w)}</li>`).join("")}</ul></div>
+    ${fix ? `<div class="explain">${INFO}<div>The suggested purchase of <b>${n0(fix.units)} ${esc(part(fix.item))}</b> helps this order. <button class="inl" id="fix">Open it</button></div></div>` : ""}</div>`, dr => {
+    const f = dr.querySelector("#fix"); if (f) f.onclick = () => openItem(buyItem(fix));
+  });
+}
+
+/* ===== Purchases ===== */
+const shipState = p => p.shippedUnits > 0 || p.shipmentStatus ? "transit" : "notshipped";
+function renderPurchases() {
+  const cur = tab.purchases || "decide", sugg = D.buy.buy.filter(b => !decisions[buyKey(b)]);
+  const op = M.openPurchases, inTransit = op.filter(p => shipState(p) === "transit");
+  const received = sum(M.suppliers, s => s.delivered);
+  main.innerHTML = head("Purchases", "What to buy, what you already approved, and what is already on order in SCO.") + `
+    <div class="steps">
+      <div class="step"><span class="dot">${chip("info", "Not bought")}</span><b>${sugg.length}</b><span>1. Suggested</span><em>Waiting for your yes, ${usdk(sum(sugg, b => b.value))}</em></div>
+      <div class="step"><span class="dot">${chip("brand", "Counts as coming")}</span><b>${tracked.filter(a => a.status === "approved").length}</b><span>2. Approved</span><em>You said yes. Needs a purchase order in SCO.</em></div>
+      <div class="step"><span class="dot">${chip("brand", "Bought")}</span><b>${op.length}</b><span>3. On order in SCO</span><em>${op.length - inTransit.length} not shipped, ${inTransit.length} on a truck</em></div>
+      <div class="step"><span class="dot">${chip("good", "Received")}</span><b>${n0(received)}</b><span>4. Arrived</span><em>Deliveries received so far</em></div>
+    </div>` + tabsHtml("purchases", [["decide", "To decide", sugg.length + D.buy.reduce.length], ["approved", "Approved and after", tracked.length], ["onorder", "On order in SCO", op.length], ["plan", "Buy plan timeline"]]) + `<div id="pbody"></div>`;
+  bindTabs("purchases");
+  const host = main.querySelector("#pbody");
+  if (cur === "decide") {
+    host.innerHTML = explain(`Suggested purchases are <b>not bought yet</b>. Approving one makes it count as on the way, so it is never suggested twice; it becomes <b>bought</b> when the purchase order shows up in SCO. With all ${D.buy.buy.length} purchases and ${D.buy.reduce.length} cuts: <b>+${n0(C.withBoth.basketsOnTime - C.now.basketsOnTime)}</b> baskets on time and <b>${usdk(C.now.expiredValue - C.withBoth.expiredValue)}</b> less lost to expiry.`) +
+      `<section class="panel mb"><div class="ph"><h2>New purchases</h2><span class="sub">${sugg.length} waiting, ${usdk(sum(sugg, b => b.value))}</span></div><div id="t1"></div></section>
+       <section class="panel"><div class="ph"><h2>Cut open lines</h2><span class="sub">Units that would expire before any basket uses them</span></div><div id="t2"></div></section>`;
+    dataTable(host.querySelector("#t1"), { rows: sugg, noun: "purchases", sort: "orderBy", empty: "All suggestions are decided.",
+      filters: [{ key: "s", type: "select", label: "Supplier", options: [...new Set(D.buy.buy.map(b => b.supplier))].map(s => [s, sup(s)]), test: (b, v) => b.supplier === v },
+        { key: "w", type: "chips", label: "When", options: [["now", "Order in 2 days"], ["later", "Later"]], test: (b, v) => (days(AS, b.orderBy) <= 2) === (v === "now") }],
+      cols: [{ key: "orderBy", label: "Order by", render: b => days(AS, b.orderBy) <= 0 ? chip("crit", "Today") : `<span class="tn nw">${fd(b.orderBy)}</span>`, csv: b => b.orderBy }, { key: "item", label: "Part", sortv: b => part(b.item), render: b => `<b>${n0(b.units)} ${esc(part(b.item))}</b>` },
+        { key: "supplier", label: "Supplier", hide: true, sortv: b => sup(b.supplier), render: b => esc(sup(b.supplier)) }, { key: "arriveBy", label: "Arrives by", hide: true, render: b => fd(b.arriveBy), csv: b => b.arriveBy },
+        { key: "value", label: "Value", r: true, render: b => usd(b.value), csv: b => b.value }, { key: "st", label: "Status", nosort: true, render: () => chip("info", "Not bought") }],
+      onRow: b => openItem(buyItem(b)) });
+    dataTable(host.querySelector("#t2"), { rows: D.buy.reduce, noun: "lines", sort: "requestedShip",
+      filters: [{ key: "s", type: "select", label: "Supplier", options: [...new Set(D.buy.reduce.map(b => b.supplier))].map(s => [s, sup(s)]), test: (b, v) => b.supplier === v },
+        { key: "i", type: "select", label: "Part", options: [...new Set(D.buy.reduce.map(b => b.item))].map(s => [s, part(s)]), test: (b, v) => b.item === v }],
+      cols: [{ key: "requestedShip", label: "Ships", render: r => `<span class="tn nw">${fd(r.requestedShip)}</span>`, csv: r => r.requestedShip }, { key: "item", label: "Part", sortv: r => part(r.item), render: r => esc(part(r.item)) },
+        { key: "supplier", label: "Supplier", hide: true, sortv: r => sup(r.supplier), render: r => esc(sup(r.supplier)) }, { key: "units", label: "On line", r: true, hide: true, render: r => n0(r.units) },
+        { key: "reduceBy", label: "Cut", r: true, render: r => `<b>${n0(r.reduceBy)}</b>` }, { key: "keep", label: "Keep", r: true, render: r => n0(r.keep) }, { key: "value", label: "Saved", r: true, render: r => usd(r.value), csv: r => r.value }] });
+  } else if (cur === "approved") {
+    const col = st => tracked.filter(a => st.includes(a.status));
+    const rej = D.decided.filter(a => a.kind === "buy" && a.status === "rejected");
+    const card = a => `<button class="card" data-u="${esc(a.uid)}"><b>${n0(a.units)} ${esc(part(a.item))}</b><span>${esc(sup(a.supplier))}, ${a.status === "rejected" ? esc(a.note) : (a.status === "approved" ? "approved " : a.status === "ordered" ? "ordered, due " : "arrived, asked for ") + fd(a.status === "approved" ? a.decidedAt : a.arriveBy)}</span><span class="note">${esc(a.uid)}</span></button>`;
+    const c1 = col(["approved"]), c2 = col(["ordered"]), c3 = col(["arrived", "done"]);
+    host.innerHTML = explain("After you approve, Basket Odds looks for the purchase order in SCO every morning and moves the card by itself. Nothing here needs a click.") + `<section class="panel"><div class="pb"><div class="board">
+      <div class="col"><h3>Approved <span>${c1.length}</span></h3><p>Counts as on the way</p>${c1.map(card).join("") || '<div class="empty">Approve a suggestion and it shows here.</div>'}</div>
+      <div class="col"><h3>Ordered in SCO <span>${c2.length}</span></h3><p>The PO is in SCO: bought</p>${c2.map(card).join("") || '<div class="empty">Moves here when its PO shows up.</div>'}</div>
+      <div class="col"><h3>Arrived <span>${c3.length}</span></h3><p>Received at the warehouse</p>${c3.map(card).join("") || '<div class="empty">Moves here when the delivery is received.</div>'}</div>
+      <div class="col"><h3>Rejected <span>${rej.length}</span></h3><p>Kept in History</p>${rej.map(card).join("") || '<div class="empty">Nothing rejected.</div>'}</div>
+    </div></div></section>`;
+    host.querySelectorAll("[data-u]").forEach(n => n.onclick = () => actionDrawer(D.decided.find(a => a.uid === n.dataset.u)));
+  } else if (cur === "onorder") {
+    host.innerHTML = explain("Purchase order lines that are open in SCO: already <b>bought</b>, not received yet. Read from SCO every morning.") + `<section class="panel" id="t3"></section>`;
+    dataTable(host.querySelector("#t3"), { rows: op, noun: "lines", sort: "placed", dir: -1,
+      filters: [{ key: "q", type: "search", label: "Search PO number", test: (p, v) => p.po.toLowerCase().includes(v.toLowerCase()) },
+        { key: "st", type: "chips", label: "Shipping", options: [["notshipped", "Not shipped"], ["transit", "On a truck"]], test: (p, v) => shipState(p) === v },
+        { key: "s", type: "select", label: "Supplier", options: M.suppliers.map(s => [s.id, s.name]), test: (p, v) => p.supplier === v },
+        { key: "i", type: "select", label: "Part", options: [...new Set(op.map(p => p.item))].sort().map(s => [s, part(s)]), test: (p, v) => p.item === v }],
+      cols: [{ key: "po", label: "PO", render: p => `<span class="tn">${esc(p.po.slice(0, 8))}</span>`, csv: p => p.po }, { key: "item", label: "Part", sortv: p => part(p.item), render: p => esc(part(p.item)) },
+        { key: "supplier", label: "Supplier", hide: true, sortv: p => sup(p.supplier), render: p => esc(sup(p.supplier)) }, { key: "units", label: "Units", r: true, render: p => n0(p.units) },
+        { key: "placed", label: "Placed", hide: true, render: p => `<span class="tn nw">${fd(p.placed)}</span>`, csv: p => p.placed }, { key: "value", label: "Value", r: true, hide: true, render: p => usd(p.value), csv: p => p.value },
+        { key: "ship", label: "Shipping", sortv: shipState, render: p => shipState(p) === "transit" ? chip("brand", "On a truck" + (p.eta ? ", due " + fd(p.eta) : "")) : chip("info", "Not shipped"), csv: p => shipState(p) === "transit" ? "On a truck" : "Not shipped" }] });
+  } else {
+    const span = days(AS, D.horizon), x = s => Math.max(0, Math.min(100, days(AS, s) / span * 100));
+    const ticks = []; for (let i = 0; i <= span; i += 7) ticks.push(addDays(AS, i));
+    host.innerHTML = `<section class="panel"><div class="ph"><h2>Buy plan</h2><div class="legend"><span><i style="background:var(--brand)"></i>Order to arrival</span><span><i style="background:var(--brand-soft)"></i>Baskets it covers</span><span><i style="background:var(--crit)"></i>Today</span></div></div>
+      <div class="tl"><div class="tr2 axis"><div></div><div class="ticks">${ticks.map(t => `<span style="left:${x(t)}%">${fd(t)}</span>`).join("")}</div><div></div></div>
+      ${D.buy.buy.map(b => `<div class="tr2" data-b="${esc(buyKey(b))}"><div><b>${n0(b.units)} ${esc(part(b.item))}</b><div class="note">${esc(sup(b.supplier))}, order by ${fd(b.orderBy)}</div></div>
+        <div class="track"><div class="cov" style="left:${x(b.neededFrom)}%;width:${Math.max(1, x(b.coversDueDatesTo) - x(b.neededFrom))}%"></div><div class="lead" style="left:${x(b.orderBy)}%;width:${Math.max(1, x(b.arriveBy) - x(b.orderBy))}%"></div><div class="today"></div></div>
+        <div style="text-align:right">${decisions[buyKey(b)] ? chip(decisions[buyKey(b)].status === "rejected" ? "info" : "brand", decisions[buyKey(b)].status === "rejected" ? "Rejected" : decisions[buyKey(b)].status === "approved" ? "Approved" : "Bought") : chip("info", "Not bought")}</div></div>`).join("")}</div></section>`;
+    host.querySelectorAll("[data-b]").forEach(n => n.onclick = () => openItem(buyItem(D.buy.buy.find(b => buyKey(b) === n.dataset.b))));
+  }
+}
+
+/* ===== Suppliers ===== */
+function renderSuppliers() {
+  const sp = M.suppliers.map(s => ({ ...s, com: s.onTimeCommitted / s.delivered, req: s.onTimeRequested / s.delivered, openValue: sum(M.openPurchases.filter(p => p.supplier === s.id), p => p.value), openLines: M.openPurchases.filter(p => p.supplier === s.id).length, rush: D.suggestions.expedite.filter(x => x.supplier === s.id) }));
+  const all = sum(sp, s => s.delivered), allCom = sum(sp, s => s.onTimeCommitted) / all, allReq = sum(sp, s => s.onTimeRequested) / all;
+  const worst = sp.slice().sort((a, b) => a.com - b.com)[0], risk = sp.slice().sort((a, b) => b.lateBaskets - a.lateBaskets)[0], mxL = Math.max(1, ...sp.map(z => z.lateBaskets));
+  main.innerHTML = head("Suppliers", "On-time delivery for each supplier, and how much of the risk to your baskets comes from each one.") + `
+    <div class="kpis">
+      <div class="kpi"><div class="l">On time vs committed date</div><div class="v">${pct(allCom)}</div><div class="c">${n0(sum(sp, s => s.onTimeCommitted))} of ${n0(all)} deliveries</div></div>
+      <div class="kpi"><div class="l">On time vs requested date</div><div class="v">${pct(allReq)}</div><div class="c">${n0(sum(sp, s => s.onTimeRequested))} of ${n0(all)} deliveries</div></div>
+      <div class="kpi"><div class="l">Least reliable</div><div class="v" style="font-size:19px;white-space:normal">${esc(worst.name)}</div><div class="c">${pct(worst.com)} on the committed date</div></div>
+      <div class="kpi"><div class="l">Puts most baskets at risk</div><div class="v" style="font-size:19px;white-space:normal">${esc(risk.name)}</div><div class="c">${n0(risk.lateBaskets)} baskets late because of its delays</div></div>
+    </div>
+    ${explain("Two dates, two questions. <b>Committed</b>: did the supplier keep the date it promised? <b>Requested</b>: did it arrive when we asked? Both come from the deliveries received in SCO.")}
+    <div class="grid g-2 mb">
+      <section class="panel"><div class="ph"><h2>On time by supplier</h2><div class="legend"><span><i style="background:var(--s1)"></i>vs committed</span><span><i style="background:var(--s2)"></i>vs requested</span></div></div>
+        <div class="pb"><div class="hbars">${sp.slice().sort((a, b) => a.com - b.com).map(s => `<div class="hb" data-tip="${esc(`<b>${esc(s.name)}</b>${s.onTimeCommitted} of ${s.delivered} by the committed date<br>${s.onTimeRequested} of ${s.delivered} by the requested date`)}"><span class="n">${esc(s.name)}</span><div class="pair"><div class="tr"><b style="width:${s.com * 100}%;background:var(--s1)"></b></div><div class="tr"><b style="width:${s.req * 100}%;background:var(--s2)"></b></div></div><span class="v">${pct(s.com)}<br><span class="muted">${pct(s.req)}</span></span></div>`).join("")}</div></div></section>
+      <section class="panel"><div class="ph"><h2>Baskets late because of each supplier</h2><span class="sub">Simulated as if that supplier were always on time</span></div>
+        <div class="pb"><div class="hbars">${sp.slice().sort((a, b) => b.lateBaskets - a.lateBaskets).map(s => `<div class="hb"><span class="n">${esc(s.name)}</span><div class="tr"><b style="width:${s.lateBaskets / mxL * 100}%;background:var(--s1)"></b></div><span class="v">${n0(s.lateBaskets)}</span></div>`).join("")}</div></div></section>
+    </div>
+    <section class="panel" id="st"></section>`;
+  dataTable(main.querySelector("#st"), { rows: sp, noun: "suppliers", sort: "com",
+    filters: [{ key: "r", type: "chips", label: "Rush", options: [["yes", "Has rush options"]], test: s => s.rush.length > 0 }],
+    cols: [{ key: "name", label: "Supplier" }, { key: "com", label: "vs committed", r: true, render: s => pct(s.com) }, { key: "req", label: "vs requested", r: true, render: s => pct(s.req) },
+      { key: "delivered", label: "Deliveries", r: true, hide: true }, { key: "medianDaysLate", label: "Typical delay when late", r: true, hide: true, render: s => s.medianDaysLate + " days" },
+      { key: "inTransit", label: "On a truck", r: true, hide: true }, { key: "openValue", label: "Open PO value", r: true, render: s => usdk(s.openValue), csv: s => s.openValue.toFixed(2) },
+      { key: "rush", label: "Rush options", r: true, sortv: s => s.rush.length, render: s => s.rush.length ? chip("warn", s.rush.length + " to ask") : "-", csv: s => s.rush.length }],
+    onRow: supplierDrawer });
+  bindTips(main);
+}
+function supplierDrawer(s) {
+  openDrawer(`${dhead(chip(s.com >= 0.7 ? "good" : s.com >= 0.55 ? "warn" : "serious", pct(s.com) + " on time"), s.name, `${s.delivered} deliveries, ${s.openLines} open purchase lines`)}
+    <div class="db">${statsHtml([["vs committed", pct(s.com), s.onTimeCommitted + " of " + s.delivered], ["vs requested", pct(s.req), s.onTimeRequested + " of " + s.delivered], ["Typical delay", s.medianDaysLate + " days", "when it is late"], ["Baskets at risk", n0(s.lateBaskets), "because of its delays"]])}
+    <div><h4>On time by week (committed date)</h4><div class="hbars">${s.weeks.map(w => `<div class="hb"><span class="n">Week of ${fd(w.week)}</span><div class="tr"><b style="width:${w.onTime / w.delivered * 100}%;background:var(--s1)"></b></div><span class="v">${w.onTime}/${w.delivered}</span></div>`).join("")}</div></div>
+    ${s.rush.length ? `<div><h4>Ask to rush</h4>${tableHtml({ head: ["Part", "Units", "Gain"], rows: s.rush.map(x => [part(x.item), n0(x.units), "+" + n1(x.gainBaskets) + " baskets"]) })}</div>` : ""}</div>`);
+}
+
+/* ===== Humidity ===== */
+function renderHumidity() {
+  const lim = M.limits;
+  const zstat = z => { const hs = M.humidityHours.filter(h => h[z] != null); const peak = hs.reduce((a, h) => h[z] > a[z] ? h : a, hs[0]); return { now: hs[0][z], peak, over: hs.filter(h => h[z] > cookies.criticalAbove).length }; };
+  main.innerHTML = head("Humidity", "Hourly forecast for the warehouse, estimated per zone, against the limit of each product category. Every humid spell becomes an SCO issue with what to do.") + `
+    <div class="zonecards">${["DOCK", "PERIM", "CORE"].map(z => { const s = zstat(z); const tone = s.over ? "crit" : s.peak[z] > cookies.warnAbove ? "warn" : "good"; return `<section class="panel zone"><div style="display:flex;justify-content:space-between;gap:8px"><h3><span class="sw" style="background:${ZCOL[z]}"></span>${esc(zname(z))}</h3>${chip(tone, tone === "crit" ? "Act" : tone === "warn" ? "Watch" : "Fine")}</div><p>${esc(ZONES[z].description)}</p>
+      <div class="nums"><div><b>${Math.round(s.now)}%</b><span>now</span></div><div><b>${Math.round(s.peak[z])}%</b><span>peak, ${fh(s.peak.hour)}</span></div><div><b>${s.over}</b><span>hours above ${cookies.criticalAbove}%</span></div></div></section>`; }).join("")}</div>
+    <section class="panel mb"><div class="ph"><h2>Next 7 days, hour by hour</h2><div class="legend">${["DOCK", "PERIM", "CORE"].map(z => `<span><i class="ln" style="background:${ZCOL[z]}"></i>${ZSHORT[z]}</span>`).join("")}<span><i class="dash" style="border-color:var(--ink3)"></i>Outdoor</span><span><i class="dash" style="border-color:var(--crit)"></i>Act above ${cookies.criticalAbove}% (cookies, snacks)</span></div></div><div class="pb"><div class="fig" id="hchart" style="height:280px"></div></div></section>
+    ${tabsHtml("humidity", [["spells", "Humid spells and SCO issues", D.spells.length], ["limits", "Limits by category", lim.length]])}<section class="panel" id="hbody"></section>`;
+  bindTabs("humidity");
+  humChart(main.querySelector("#hchart"));
+  const host = main.querySelector("#hbody");
+  if ((tab.humidity || "spells") === "limits") {
+    dataTable(host, { rows: lim, noun: "categories", cols: [{ key: "category", label: "Category" }, { key: "warnAbove", label: "Watch above", r: true, render: l => l.warnAbove + "%" }, { key: "criticalAbove", label: "Act above", r: true, render: l => l.criticalAbove + "%" }, { key: "note", label: "Why", nosort: true, hide: true }] });
+    return;
+  }
+  const checked = s => decisions["hum:" + s.uid] || history.find(h => h.issue === s.uid);
+  dataTable(host, { rows: D.spells, noun: "spells", sort: "startHour",
+    filters: [{ key: "r", type: "chips", label: "Risk", options: [["Critical", "Act"], ["Watch", "Watch"]], test: (s, v) => s.riskLevel === v },
+      { key: "z", type: "select", label: "Zone", options: M.zones.map(z => [z.code, z.name]), test: (s, v) => s.zoneCode === v },
+      { key: "c", type: "select", label: "Category", options: lim.map(l => [l.category, l.category]), test: (s, v) => s.categories.includes(v) }],
+    cols: [{ key: "startHour", label: "When", render: s => `<span class="nw">${fh(s.startHour)}</span><div class="note">${s.hours} h</div>`, csv: s => s.startHour }, { key: "zoneCode", label: "Zone", sortv: s => ZSHORT[s.zoneCode], render: s => `<span class="nw"><span class="sw" style="background:${ZCOL[s.zoneCode]}"></span>${ZSHORT[s.zoneCode]}</span>`, csv: s => zname(s.zoneCode) },
+      { key: "peakHumidity", label: "Peak", r: true, render: s => s.peakHumidity + "%" }, { key: "categories", label: "Stock", hide: true }, { key: "riskLevel", label: "Risk", render: s => chip(s.riskLevel === "Critical" ? "crit" : "warn", s.riskLevel === "Critical" ? "Act" : "Watch"), csv: s => s.riskLevel },
+      { key: "lots", label: "Lots", r: true, hide: true }, { key: "issue", label: "SCO issue", sortv: s => checked(s) ? 1 : 0, render: s => checked(s) ? chip("good", "Checked") : chip("info", "Open"), csv: s => checked(s) ? "checked" : "open" }],
+    onRow: s => { const it = items().find(i => i.key === "hum:" + s.uid); if (it) return openItem(it); openDrawer(`${dhead(chip(s.riskLevel === "Critical" ? "crit" : "warn", s.riskLevel === "Critical" ? "Act" : "Watch"), `${zname(s.zoneCode)}, ${fh(s.startHour)}`, `${s.categories}, up to ${s.peakHumidity}%`)}<div class="db">${statsHtml([["Peak", s.peakHumidity + "%", fh(s.peakHour)], ["Lots", s.lots, n0(s.units) + " units"]])}<div><h4>What to do</h4><ul class="why"><li>${esc(s.action)}</li><li>${esc(s.verification)}</li></ul></div><div class="note">SCO issue ${esc(s.uid)}, owner: ${esc(s.owner)}. It shows up in Today the day before it starts.</div></div>`); } });
+}
+function humChart(host) {
+  sized(host, (W, H) => {
+    const hs = M.humidityHours, m = { l: 40, r: 12, t: 10, b: 24 }, x = i => m.l + (W - m.l - m.r) * i / (hs.length - 1), y = v => m.t + (H - m.t - m.b) * (1 - v / 100);
+    let g = "";
+    for (let v = 0; v <= 100; v += 25) g += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(${v ? "--line2" : "--line"})"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${v}%</text>`;
+    hs.forEach((h, i) => { if (h.hour.endsWith(" 00")) g += `<line x1="${x(i)}" x2="${x(i)}" y1="${m.t}" y2="${H - m.b}" stroke="var(--line2)"/>${W > 560 || dt(h.hour).getDay() % 2 ? `<text x="${x(i) + 4}" y="${H - 6}">${DOW[dt(h.hour).getDay()]} ${dt(h.hour).getDate()}</text>` : ""}`; });
+    g += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(cookies.criticalAbove)}" y2="${y(cookies.criticalAbove)}" stroke="var(--crit)" stroke-dasharray="5 4"/>`;
+    const path = k => hs.map((h, i) => (i ? "L" : "M") + x(i).toFixed(1) + "," + y(h[k] ?? 0).toFixed(1)).join("");
+    g += `<path d="${path("outdoor")}" fill="none" stroke="var(--ink3)" stroke-width="1.2" stroke-dasharray="3 3"/>`;
+    ["CORE", "PERIM", "DOCK"].forEach(z => g += `<path d="${path(z)}" fill="none" stroke="${ZCOL[z]}" stroke-width="2"/>`);
+    const step = Math.max(1, Math.round(hs.length / (W / 6))), bw = step * (W - m.l - m.r) / hs.length;
+    hs.forEach((h, i) => { if (i % step === 0) g += `<rect x="${x(i) - bw / 2}" y="${m.t}" width="${bw}" height="${H - m.t - m.b}" fill="transparent" data-tip="${esc(`<b>${fh(h.hour)}</b>Dock ${h.DOCK}%<br>Perimeter ${h.PERIM}%<br>Core ${h.CORE}%<br>Outdoor ${h.outdoor}%`)}"/>`; });
+    host.innerHTML = `<svg role="img" aria-label="Humidity per zone, next 7 days">${g}</svg>`; bindTips(host);
+  });
+}
+
+/* ===== Expiry and lots ===== */
+const lotState = l => l.expires.slice(0, 10) < AS ? "expired" : l.expires.slice(0, 10) <= MIN21 ? "under21" : "ok";
+function renderExpiry() {
+  const cur = tab.expiry || "overview", U = D.shelfUnits, T = D.shelf.totals, all = U.expired + U.under21 + U.usable, nr = (U.expired + U.under21) / all;
+  main.innerHTML = head("Expiry and lots", `${pct(nr)} of the stock cannot go to a store today: stores need 21 days of shelf life, so a lot ships only if it expires after ${fdy(MIN21)}.`) +
+    tabsHtml("expiry", [["overview", "Overview"], ["pick", "Pick the next lot"], ["lots", "All lots", M.lots.length]]) + `<div id="ebody"></div>`;
+  bindTabs("expiry");
+  const host = main.querySelector("#ebody");
+  if (cur === "pick") return pickLot(host);
+  if (cur === "lots") {
+    host.innerHTML = `<section class="panel" id="lt"></section>`;
+    return dataTable(host.querySelector("#lt"), { rows: M.lots, noun: "lots", sort: "expires",
+      filters: [{ key: "q", type: "search", label: "Search lot", test: (l, v) => (l.lot + " " + (l.lotNumber || "")).toLowerCase().includes(v.toLowerCase()) },
+        { key: "st", type: "chips", label: "Status", options: [["expired", "Expired"], ["under21", "Under 21 days"], ["ok", "Store ready"]], test: (l, v) => lotState(l) === v },
+        { key: "i", type: "select", label: "Item", options: [...new Set(M.lots.map(l => l.item))].sort().map(i => [i, part(i)]), test: (l, v) => l.item === v }],
+      cols: [{ key: "expires", label: "Expires", render: l => `<span class="tn nw">${fdy(l.expires)}</span>`, csv: l => l.expires.slice(0, 10) }, { key: "item", label: "Item", sortv: l => part(l.item), render: l => esc(part(l.item)) },
+        { key: "units", label: "Units", r: true, render: l => n0(l.units) }, { key: "st", label: "Status", sortv: lotState, render: l => ({ expired: chip("crit", "Expired"), under21: chip("warn", "Under 21 days"), ok: chip("good", "Store ready") })[lotState(l)], csv: lotState },
+        { key: "lot", label: "Lot", hide: true, render: l => `<span class="tn muted">${esc(l.lot.slice(0, 8))}</span>`, csv: l => l.lot }] });
+  }
+  const it = D.shelf.byItem.slice().sort((a, b) => b.projectedExpiredValue - a.projectedExpiredValue), max = it[0].projectedExpiredValue || 1;
+  host.innerHTML = `<section class="panel mb"><div class="ph"><h2>Stock today, ${n0(all)} units</h2>${chip(nr > 0.2 ? "crit" : "warn", "Not store ready: " + pct(nr) + " (SCO warns above 20%)")}</div>
+      <div class="pb"><div class="stack100"><div style="flex:${U.usable};background:var(--s1)">${pct(U.usable / all)}</div><div style="flex:${U.under21};background:var(--s2)">${pct(U.under21 / all)}</div><div style="flex:${Math.max(U.expired, all * 0.02)};background:var(--crit)"></div></div>
+      <div class="stack-leg"><div><b>${n0(U.usable)}</b><span class="legend"><span><i style="background:var(--s1)"></i>Store ready</span></span></div><div><b>${n0(U.under21)}</b><span class="legend"><span><i style="background:var(--s2)"></i>Under 21 days, ${usdk(T.under21Value)}</span></span></div><div><b>${n0(U.expired)}</b><span class="legend"><span><i style="background:var(--crit)"></i>Expired, ${usdk(T.expiredValue)}</span></span></div></div></div></section>
+    <div class="grid g-2">
+      <section class="panel"><div class="ph"><h2>Where the money expires</h2><span class="sub">Unused by ${fd(D.horizon)}: ${usdk(T.projectedExpiredValue)}</span></div><div class="pb"><div class="hbars">${it.map(i => `<div class="hb" data-tip="${esc(`<b>${esc(i.itemName)}</b>${n0(i.projectedExpiredUnits)} units, ${usd(i.projectedExpiredValue)}<br>${n0(i.under21Units)} under 21 days now`)}"><span class="n">${esc(i.itemName)}</span><div class="tr"><b style="width:${Math.max(0.5, i.projectedExpiredValue / max * 100)}%;background:var(--s1)"></b></div><span class="v">${usdk(i.projectedExpiredValue)}</span></div>`).join("")}</div></div></section>
+      <section class="panel"><div class="ph"><h2>Use before it expires</h2><span class="sub">Cannot ship to a store: use in kits, sell or donate</span></div><div id="ub"></div></section></div>`;
+  dataTable(host.querySelector("#ub"), { rows: D.shelf.useBeforeExpiry, noun: "lots", sort: "expires", page: 10,
+    filters: [{ key: "i", type: "select", label: "Item", options: [...new Set(D.shelf.useBeforeExpiry.map(r => r.item))].map(i => [i, part(i)]), test: (r, v) => r.item === v }],
+    cols: [{ key: "expires", label: "Expires", render: r => r.daysLeft <= 3 ? chip("serious", fd(r.expires)) : `<span class="tn">${fd(r.expires)}</span>`, csv: r => r.expires }, { key: "itemName", label: "Item" }, { key: "units", label: "Units", r: true, render: r => n0(r.units) }, { key: "value", label: "Value", r: true, render: r => usd(r.value), csv: r => r.value }] });
+  bindTips(host);
+}
+function pickLot(host) {
+  const list = [...new Set(M.lots.map(l => l.item))].map(i => ({ item: i, itemName: part(i) })).sort((a, b) => a.itemName < b.itemName ? -1 : 1);
+  if (!list.length) { host.innerHTML = `<section class="panel"><div class="empty">No lots in stock.</div></section>`; return; }
+  const cur = tab.lotItem && list.find(l => l.item === tab.lotItem) ? tab.lotItem : list[0].item;
+  host.innerHTML = explain(`The same answer as the API <span class="tn">GET /lots/next?item=</span>: in stock, not expired, and expiring after ${fdy(MIN21)}; the earliest of those first, so good stock does not sit until it expires.`) +
+    `<section class="panel"><div class="ph"><label class="field" style="flex:1;max-width:420px">Item<select id="li">${list.map(l => `<option value="${l.item}"${l.item === cur ? " selected" : ""}>${esc(l.itemName)}</option>`).join("")}</select></label></div><div id="lr"></div></section>`;
+  const draw = async () => {
+    const item = host.querySelector("#li").value, c = KEEP.cache.lot;
+    tab.lotItem = item;
+    if (!c[item]) {
+      host.querySelector("#lr").innerHTML = `<div class="pb wait">Asking GET /lots/next for ${esc(part(item))}</div>`;
+      try { c[item] = await call("/lots/next?item=" + encodeURIComponent(item)); } catch (e) { host.querySelector("#lr").innerHTML = `<div class="pb bad">${esc(e.message)}</div>`; return; }
+      if (!host.isConnected || host.querySelector("#li").value !== item) return;
+    }
+    const r = c[item];
+    const skipped = r.skipped || [];
+    const REASON = { expired: "Expired", tooSoon: "Expires within 21 days", empty: "No units left" };
+    host.querySelector("#lr").innerHTML = (r.lot ? `<div class="lotcard">${icon("shelf", "good")}<div>${chip("good", "Ship this lot")}<div class="big tn" style="margin-top:6px">Lot ${esc(r.lot.lotId.slice(0, 8))}</div><div class="muted">${n0(r.lot.quantity)} ${esc(String(r.lot.unit || "units").toLowerCase())}, expires ${fdy(r.lot.expirationDate)} (${r.lot.daysLeft} days left), ${esc(r.lot.location)}</div></div></div>`
+      : `<div class="lotcard">${icon("shelf", "crit")}<div>${chip("crit", "No lot can ship")}<div class="muted" style="margin-top:6px">Every lot in stock is expired or expires within 21 days.</div></div></div>`) +
+      `<div class="facts"><div><span>Lots checked</span><b>${r.lotsChecked}</b></div><div><span>Skipped</span><b>${skipped.length}</b></div><div><span>Other lots that can ship</span><b>${r.otherUsableLots}</b></div></div>` +
+      (skipped.length ? `<div class="ph" style="border-top:1px solid var(--line2)"><h2>Skipped, and why</h2></div>${tableHtml({ head: ["Lot", "Expires", "Units", "Reason"], rows: skipped.map(s => [s.lotId.slice(0, 8), fdy(s.expirationDate), n0(s.quantity), REASON[s.reason] || (s.reason[0].toUpperCase() + s.reason.slice(1))]) })}` : "");
+  };
+  host.querySelector("#li").onchange = draw; draw();
+}
+
+/* ===== How accurate ===== */
+function renderAccuracy() {
+  const B = D.backtest, H = D.health, mid = B.bands.find(b => b.from >= 0.6) || B.bands[Math.floor(B.bands.length / 2)], top = B.bands[B.bands.length - 1];
+  main.innerHTML = head("How accurate is it?", "Before you trust a number, check how the same method did on the past.") + `
+    <section class="panel mb"><div class="brief">
+      <div class="line"><span class="n">1</span><div><b>When Basket Odds said about ${pct(mid.meanChance)}, it happened ${pct(mid.cameTrue)} of the time.</b> We went back to ${B.cutoffs} past mornings: each one used only the data known that day, then we compared with what really arrived (${n0(B.questions)} questions on ${n0(B.shipments)} deliveries).</div></div>
+      <div class="line"><span class="n">2</span><div><b>${pct(B.skill)} better than a plain guess</b> that uses each supplier's usual on-time share (error score ${B.brier.toFixed(3)} vs ${B.brierPlainShare.toFixed(3)}; lower is better).</div></div>
+      <div class="line"><span class="n">3</span><div><b>Where to be careful:</b> at the top it said ${pct(top.meanChance)} and ${pct(top.cameTrue)} came true. Treat "safe" as very likely, not certain.</div></div>
+    </div></section>
+    <div class="grid g-2">
+      <section class="panel"><div class="ph"><h2>What we said vs what happened</h2><div class="legend"><span><i style="background:var(--s1);border-radius:50%"></i>Past answers, grouped</span><span><i class="dash" style="border-color:var(--ink3)"></i>Perfect</span></div></div><div class="pb"><div class="fig" id="cal" style="height:300px"></div><div class="note">A dot on the dashed line means the chance was right. Bigger dots stand for more answers.</div></div></section>
+      <section class="panel"><div class="ph"><h2>Problems in the SCO data, and what we do</h2><span class="sub">${H.tables.length} tables checked every morning</span></div><div id="ht"></div></section></div>`;
+  calibration(main.querySelector("#cal"));
+  const rules = H.tables.flatMap(t => t.rules.map(r => ({ ...r, table: t.table.replace("SC_Data.", "") })));
+  dataTable(main.querySelector("#ht"), { rows: rules, noun: "checks", sort: "breaking", dir: -1, page: 12,
+    filters: [{ key: "b", type: "chips", label: "Rows", options: [["bad", "Has rows to fix"], ["ok", "Clean"]], test: (r, v) => v === "bad" ? r.breaking > 0 : !r.breaking }],
+    cols: [{ key: "table", label: "Table" }, { key: "rule", label: "Check", nosort: true }, { key: "breaking", label: "Rows", r: true, render: r => r.breaking ? chip("warn", n0(r.breaking)) : chip("good", "0"), csv: r => r.breaking }],
+    onRow: r => openDrawer(`${dhead(r.breaking ? chip("warn", n0(r.breaking) + " rows") : chip("good", "Clean"), r.rule, r.table)}<div class="db"><div><h4>What Basket Odds does</h4><p style="margin:0">${esc(String(r.whatTheAppDoes).replace(/\/shelf/g, "Expiry and lots"))}</p></div></div>`) });
+}
+
+/* ===== History ===== */
+function renderHistory() {
+  main.innerHTML = head("History", "Every decision, who made it, when, with the note and the SCO issue it opened. Nothing is deleted.") + `<section class="panel" id="hx"></section>`;
+  dataTable(main.querySelector("#hx"), { rows: history, noun: "decisions", sort: "at", dir: -1,
+    filters: [{ key: "q", type: "search", label: "Search", test: (h, v) => (h.what + " " + h.note + " " + h.uid).toLowerCase().includes(v.toLowerCase()) },
+      { key: "k", type: "chips", label: "Kind", options: Object.entries(KIND).filter(([k]) => history.some(h => h.kind === k)), test: (h, v) => h.kind === v },
+      { key: "by", type: "select", label: "Who", options: [...new Set(history.map(h => h.by))].map(b => [b, b]), test: (h, v) => h.by === v }],
+    cols: [{ key: "at", label: "When", render: h => `<span class="tn nw">${fd(h.at)} ${h.at.slice(11, 16)}</span>`, csv: h => h.at }, { key: "what", label: "Decision", render: h => `<b>${esc(h.what)}</b>${h.note ? `<div class="note">${esc(h.note)}</div>` : ""}`, csv: h => h.what },
+      { key: "status", label: "Status", render: h => chip(h.status === "rejected" || h.status === "cancelled" ? "info" : "good", h.status[0].toUpperCase() + h.status.slice(1)), csv: h => h.status }, { key: "by", label: "Who", hide: true },
+      { key: "issue", label: "SCO issue", hide: true, render: h => `<span class="tn muted">${esc(h.issue || "")}</span>`, csv: h => h.issue }],
+    onRow: h => h.a ? actionDrawer(h.a) : goalDrawer(goals.find(g => g.uid === h.uid) || D.goals.find(g => g.uid === h.uid)),
+    empty: "No decisions yet." });
+}
+/* One decision with its audit trail; undo while SCO has not acted on it yet. */
+async function actionDrawer(a) {
+  if (!a) return;
+  const tone = a.status === "rejected" || a.status === "cancelled" || a.status === "withdrawn" ? "info" : "good";
+  const canUndo = CAN && (a.status === "approved" || a.status === "rejected");
+  openDrawer(`${dhead(chip(tone, a.status[0].toUpperCase() + a.status.slice(1)), whatOf(a), `${KIND[a.kind] || a.kind}, decided by ${a.decidedBy} on ${fd(a.decidedAt)} at ${a.decidedAt.slice(11, 16)}`)}
+    <div class="db">${a.kind === "buy" ? statsHtml([["Units", n0(a.units), part(a.item)], ["Order by", a.orderBy ? fd(a.orderBy) : "-", sup(a.supplier)], ["Arrives by", a.arriveBy ? fd(a.arriveBy) : "-", "9 in 10 deliveries"], ["Value", usd(a.value || 0), "at the last price paid"]]) : ""}
+      ${a.effect ? `<div><h4>Effect measured when it was decided</h4><p style="margin:0">${esc(fixText(a.effect))}</p></div>` : ""}
+      ${a.note ? `<div><h4>Note</h4><p style="margin:0">${esc(a.note)}</p></div>` : ""}
+      <div><h4>Trail</h4><div id="trail" class="wait">Reading the trail</div></div>
+      <div class="note">SCO issue ${esc(a.scoIssue || a.uid)}. ${a.purchaseOrderLine ? "Purchase order line " + esc(a.purchaseOrderLine) + "." : ""}</div></div>
+    ${canUndo ? `<div class="df"><textarea id="note" placeholder="Why undo it? It goes to History and to the SCO issue."></textarea><div class="acts"><button class="btn" id="undo">${a.status === "approved" ? "Cancel the approval" : "Withdraw the rejection"}</button></div></div>` : ""}`, dr => {
+    const u = dr.querySelector("#undo");
+    if (u) u.onclick = () => { const n = dr.querySelector("#note"); if (!n.value.trim()) { n.style.borderColor = "var(--crit)"; n.focus(); return; } u.disabled = true; post("/actions/" + encodeURIComponent(a.uid) + "/undo", { note: n.value.trim() }, () => toast(a.status === "approved" ? "Approval cancelled; it counts as not bought again." : "Rejection withdrawn; the suggestion is open again.")); };
+  });
+  try {
+    const one = await call("/actions/" + encodeURIComponent(a.uid));
+    const t = drawer.querySelector("#trail");
+    if (t) { t.className = ""; t.innerHTML = tableHtml({ head: ["When", "Status", "Who", "What"], rows: (one.history || []).map(e => [String(e.at || "").slice(0, 16), (e.from ? e.from + " to " : "") + (e.to || ""), e.by || "", fixText(e.note || "")]) }); }
+  } catch (e) { const t = drawer.querySelector("#trail"); if (t) t.textContent = e.message; }
+}
+
+/* ---------- charts ---------- */
+function sized(host, draw) { if (host._ro) host._ro.disconnect(); host._ro = new ResizeObserver(() => { if (host.isConnected && host.clientWidth > 120 && host.clientHeight > 80) draw(host.clientWidth, host.clientHeight); }); host._ro.observe(host); }
+function niceStep(max) { const raw = Math.max(1, max) / 4, p = 10 ** Math.floor(Math.log10(raw)); return [1, 2, 2.5, 5, 10].map(k => k * p).find(s => s >= raw); }
+function weeks(host) {
+  sized(host, (W, H) => {
+    const m = { l: 44, r: 8, t: 8, b: 24 }, ws = D.weeks, max = Math.max(...ws.map(w => w.planned)), st = niceStep(max), top = Math.ceil(max / st) * st;
+    const y = v => m.t + (H - m.t - m.b) * (1 - v / top), bw = (W - m.l - m.r) / ws.length;
+    let g = "";
+    for (let v = 0; v <= top; v += st) g += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(${v ? "--line2" : "--line"})"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${n0(v)}</text>`;
+    ws.forEach((w, i) => {
+      const wd = Math.min(56, bw * 0.62), x = m.l + i * bw + (bw - wd) / 2; let base = 0;
+      [["onTime", "--s1"], ["late", "--s2"], ["never", "--s3"]].forEach(([k, c]) => { const v = w[k]; if (v <= 0.5) return; const y0 = y(base), y1 = y(base + v); base += v; g += `<rect x="${x}" y="${y1 + 1}" width="${wd}" height="${Math.max(0, y0 - y1 - 2)}" rx="3" fill="var(${c})"/>`; });
+      g += `<rect x="${m.l + i * bw}" y="${m.t}" width="${bw}" height="${H - m.t - m.b}" fill="transparent" data-tip="${esc(`<b>Week of ${fd(w.week)}</b>${n0(w.planned)} planned<br>${n0(w.onTime)} on time, ${n0(w.late)} late, ${n0(w.never)} no parts`)}"/>`;
+      if (W > 520 || i % 2 === 0) g += `<text x="${x + wd / 2}" y="${H - 6}" text-anchor="middle">${fd(w.week)}</text>`;
+    });
+    host.innerHTML = `<svg role="img" aria-label="Demand plan baskets per week">${g}</svg>`; bindTips(host);
+  });
+}
+async function curveFor(item, host) {
+  const c = KEEP.cache.byDay;
+  if (!c[item]) {
+    host.innerHTML = `<div class="wait" style="padding:8px">Reading GET /buy?item=${esc(item)}</div>`;
+    try { c[item] = (await call("/buy?item=" + encodeURIComponent(item))).byDay || []; } catch (e) { host.textContent = e.message; return; }
+  }
+  if (host.isConnected && c[item].length) curve(host, c[item]); else if (host.isConnected) host.textContent = "No day by day view for this part.";
+}
+function curve(host, byDay) {
+  sized(host, (W, H) => {
+    let cum = 0; const pts = byDay.map(r => ({ d: r.day, due: (cum += r.due), arr: r.stillToArriveWith90 }));
+    const m = { l: 48, r: 8, t: 8, b: 22 }, max = Math.max(...pts.map(p => Math.max(p.due, p.arr))), st = niceStep(max), top = Math.ceil(max / st) * st;
+    const t0 = dt(pts[0].d), t1 = dt(pts[pts.length - 1].d), x = s => m.l + (W - m.l - m.r) * (dt(s) - t0) / (t1 - t0), y = v => m.t + (H - m.t - m.b) * (1 - v / top);
+    let g = "";
+    for (let v = 0; v <= top; v += st) g += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(${v ? "--line2" : "--line"})"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${n0(v)}</text>`;
+    pts.forEach((p, i) => { if (i % 14 === 0) g += `<text x="${x(p.d)}" y="${H - 4}" text-anchor="middle">${fd(p.d)}</text>`; });
+    const path = k => pts.map((p, i) => (i ? "L" : "M") + x(p.d).toFixed(1) + "," + y(p[k]).toFixed(1)).join("");
+    g += `<path d="${path("due")}" fill="none" stroke="var(--s1)" stroke-width="2"/><path d="${path("arr")}" fill="none" stroke="var(--s2)" stroke-width="2"/>`;
+    pts.forEach(p => g += `<rect x="${x(p.d) - 4}" y="${m.t}" width="8" height="${H - m.t - m.b}" fill="transparent" data-tip="${esc(`<b>${fdw(p.d)}</b>${n0(p.due)} due so far<br>${n0(p.arr)} still to arrive`)}"/>`);
+    host.innerHTML = `<svg role="img" aria-label="Units due and still to arrive">${g}</svg>`; bindTips(host);
+  });
+}
+function calibration(host) {
+  sized(host, (W, H) => {
+    const m = { l: 52, r: 12, t: 10, b: 36 }, S2 = Math.min(W - m.l - m.r, H - m.t - m.b), x = v => m.l + S2 * v, y = v => m.t + S2 * (1 - v), maxP = Math.max(...D.backtest.bands.map(b => b.points));
+    let g = "";
+    for (let v = 0; v <= 1.001; v += 0.25) g += `<line x1="${m.l}" x2="${m.l + S2}" y1="${y(v)}" y2="${y(v)}" stroke="var(${v ? "--line2" : "--line"})"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${pct(v)}</text><text x="${x(v)}" y="${m.t + S2 + 16}" text-anchor="middle">${pct(v)}</text>`;
+    g += `<text x="${m.l + S2 / 2}" y="${m.t + S2 + 32}" text-anchor="middle">What Basket Odds said</text><text transform="translate(12 ${m.t + S2 / 2}) rotate(-90)" text-anchor="middle">What happened</text><line x1="${x(0)}" y1="${y(0)}" x2="${x(1)}" y2="${y(1)}" stroke="var(--ink3)" stroke-dasharray="4 4"/>`;
+    D.backtest.bands.forEach(b => { const r = 5 + 7 * Math.sqrt(b.points / maxP); g += `<circle cx="${x(b.meanChance)}" cy="${y(b.cameTrue)}" r="${r}" fill="var(--s1)" stroke="var(--panel)" stroke-width="2"/><circle cx="${x(b.meanChance)}" cy="${y(b.cameTrue)}" r="${Math.max(r, 14)}" fill="transparent" data-tip="${esc(`<b>Said ${pct(b.from)} to ${pct(b.to)}</b>On average said ${pct(b.meanChance)}, happened ${pct(b.cameTrue)}<br>${n0(b.points)} answers`)}"/>`; });
+    host.innerHTML = `<svg role="img" aria-label="Chance given versus share that came true">${g}</svg>`; bindTips(host);
+  });
+}
+
+/* ---------- boot ---------- */
+const PAGES = { today: renderToday, simulator: renderSimulator, orders: renderOrders, purchases: renderPurchases, suppliers: renderSuppliers, humidity: renderHumidity, expiry: renderExpiry, accuracy: renderAccuracy, history: renderHistory };
+function render() { renderNav(); PAGES[page](); bindTips(main); bindGo(main); }
+const SELF = {
+  render, closeDrawer,
+  hash: () => { const h = location.hash.slice(1); if (PAGES[h] && h !== page) go(h); },
+  openNext: skip => { const n = nextOpen(skip); if (n) openItem(n); },
+};
+const start = location.hash.slice(1);
+if (PAGES[start]) page = start;
+if (!PAGES[page]) page = "today";
+KEEP.page = page;
+render();
+return SELF;
+}

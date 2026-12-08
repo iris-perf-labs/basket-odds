@@ -80,6 +80,10 @@ ClassMethod Fields(Output fields)
     set:goal'="" answers("goals/uid") = ##class(BasketOdds.API.Goals).One(goal)
     set answers("goal") = ##class(BasketOdds.API.Goal).Report("PROD001", 100, ##class(BasketOdds.Config).AsOf() + 7)
     set answers("lots/next") = ##class(BasketOdds.API.Lots).Next(part)
+    set answers("board") = ##class(%DynamicObject).%FromJSON(##class(BasketOdds.API.Board).Report())
+    set answers("reach") = ##class(%DynamicObject).%FromJSON(##class(BasketOdds.Engine.Reach).Latest())
+    // A goal that cannot be met without buying: its answer carries the purchase plan.
+    set answers("goal/purchase") = ##class(BasketOdds.API.Goal).Report("PROD003", 1500, ##class(BasketOdds.Config).AsOf() + 12)
     // /status lists sensors only while a scenario with sensors is on; the row shape counts anyway.
     set answers("status/sensors") = [(##class(BasketOdds.Setup.Scenario).SensorRow("ZONE", 0, 0, 0, 0))]
     set route = ""

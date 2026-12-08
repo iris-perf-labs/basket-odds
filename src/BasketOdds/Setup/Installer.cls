@@ -130,12 +130,12 @@ ClassMethod DailyTask() As %Status
 
 /// Creates or updates the web application of our REST API. Password login
 /// (HTTP Basic), never unauthenticated access with %All.
-/// /basketodds: plain files (the API documentation page), served without a password because
+/// /basketodds: plain files (the app and the API documentation page), served without a password because
 /// they hold no data. Every number they show comes from the API, which asks for one.
 ClassMethod PagesApp(dataDir As %String) As %Status
 {
     set dir = ##class(%File).NormalizeDirectory(##class(%File).ParentDirectoryName(##class(%File).NormalizeDirectory(dataDir)) _ "src/web")
-    if '##class(%File).Exists(dir _ "api-docs/index.html") {
+    if '##class(%File).Exists(dir _ "api-docs/index.html") || '##class(%File).Exists(dir _ "app/index.html") {
         quit $$$ERROR($$$GeneralError, "Pages not found in " _ dir)
     }
     new $namespace
@@ -154,7 +154,7 @@ ClassMethod PagesApp(dataDir As %String) As %Status
     } else {
         $$$ThrowOnError(##class(Security.Applications).Create(name, .props))
     }
-    write "Pages: ", name, "/api-docs/index.html (API documentation)", !
+    write "Pages: ", name, "/app/ (the app) and ", name, "/api-docs/index.html (API documentation)", !
     quit $$$OK
 }
 
