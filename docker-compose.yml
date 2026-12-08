@@ -1,6 +1,10 @@
 services:
   basket-odds:
-    build: .
+    build:
+      context: .
+      args:
+        BO_ADMIN_PASSWORD: ${BO_ADMIN_PASSWORD:?Copy .env.example to .env and set the passwords}
+        BO_DEMO_PASSWORD: ${BO_DEMO_PASSWORD:?Copy .env.example to .env and set the passwords}
     image: basket-odds:local
     container_name: basket-odds
     restart: unless-stopped

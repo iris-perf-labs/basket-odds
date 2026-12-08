@@ -64,9 +64,9 @@ ClassMethod Next(item As %String, asOfText As %String = "", minDays As %String =
         _ $select(location '= "": "AND siteLocationId = ? ", 1: "")
         _ "ORDER BY expirationDate, uid"
     if location '= "" {
-        set rs = ##class(%SQL.Statement).%ExecDirect(, sql, item, location)
+        set rs = ##class(BasketOdds.API.SQL).Run(sql, item, location)
     } else {
-        set rs = ##class(%SQL.Statement).%ExecDirect(, sql, item)
+        set rs = ##class(BasketOdds.API.SQL).Run(sql, item)
     }
     if rs.%SQLCODE < 0 {
         throw ##class(%Exception.SQL).CreateFromSQLCODE(rs.%SQLCODE, rs.%Message)
@@ -114,7 +114,7 @@ ClassMethod Next(item As %String, asOfText As %String = "", minDays As %String =
 
 ClassMethod ItemName(item As %String) As %String
 {
-    set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT name FROM SC_Data.Product WHERE uid = ?", item)
+    set rs = ##class(BasketOdds.API.SQL).Run("SELECT name FROM SC_Data.Product WHERE uid = ?", item)
     if rs.%SQLCODE < 0 {
         throw ##class(%Exception.SQL).CreateFromSQLCODE(rs.%SQLCODE, rs.%Message)
     }

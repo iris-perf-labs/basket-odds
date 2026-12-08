@@ -18,6 +18,7 @@ ClassMethod Run(dataDir As %String) As %Status
         $$$ThrowOnError(##class(BasketOdds.Setup.KPIs).Register())
         $$$ThrowOnError(##class(BasketOdds.Setup.KPIs).Check())
         $$$ThrowOnError(..WebApp())
+        $$$ThrowOnError(..Users())
         $$$ThrowOnError(##class(BasketOdds.Setup.LotsCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Humidity.Assess).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.HumidityCheck).Run())
@@ -108,6 +109,54 @@ ClassMethod WebApp() As %Status
         $$$ThrowOnError(##class(Security.Roles).Create("BasketOddsApprover", "Approves Basket Odds actions", "BasketOdds_Approve" _ ":U"))
     }
     write "Web app: ", name, " (approving needs ", "BasketOdds_Approve", ")", !
+    quit $$$OK
+}
+
+/// Demo users and passwords. No default password survives the build: SuperUser, _SYSTEM and
+/// Admin get BO_ADMIN_PASSWORD; the demo users sam (planner, approves) and viewer (reads only)
+/// get BO_DEMO_PASSWORD. Both come from .env through the build, never from git.
+ClassMethod Users() As %Status
+{
+    set admin = $system.Util.GetEnviron("BO_ADMIN_PASSWORD")
+    set demo = $system.Util.GetEnviron("BO_DEMO_PASSWORD")
+    if ($length(admin) < 8) || ($length(demo) < 8) {
+        quit $$$ERROR($$$GeneralError, "Set BO_ADMIN_PASSWORD and BO_DEMO_PASSWORD (8 characters or more) in .env, see .env.example")
+    }
+    if (admin = demo) || ($zconvert(admin, "L") [ "change-me") || ($zconvert(demo, "L") [ "change-me") {
+        quit $$$ERROR($$$GeneralError, "Use two different passwords of your own, not the ones in .env.example")
+    }
+
+    new $namespace
+    set $namespace = "%SYS"
+    // Reading needs the data database and SQL read on SC_Data; the app writes only to its own
+    // schema (goals, actions, runs). Approving adds the BasketOdds_Approve resource.
+    if '##class(Security.Roles).Exists("BasketOddsViewer") {
+        $$$ThrowOnError(##class(Security.Roles).Create("BasketOddsViewer", "Reads Basket Odds and writes only to its own tables", "%DB_SC:RW"))
+    }
+    for user = "SuperUser", "_SYSTEM", "Admin" {
+        continue:'##class(Security.Users).Exists(user)
+        kill props
+        set props("Password") = admin, props("ChangePassword") = 0
+        $$$ThrowOnError(##class(Security.Users).Modify(user, .props))
+    }
+    for user = $lb("sam", "BasketOddsViewer,BasketOddsApprover", "Sam, planner (approves)"), $lb("viewer", "BasketOddsViewer", "Reads only") {
+        set name = $list(user, 1)
+        if ##class(Security.Users).Exists(name) {
+            kill props
+            set props("Password") = demo, props("Roles") = $list(user, 2)
+            $$$ThrowOnError(##class(Security.Users).Modify(name, .props))
+        } else {
+            $$$ThrowOnError(##class(Security.Users).Create(name, $list(user, 2), demo, $list(user, 3)))
+        }
+    }
+
+    set $namespace = "SC"
+    for sql = "GRANT SELECT ON SCHEMA SC_Data TO BasketOddsViewer", "GRANT SELECT, INSERT, UPDATE ON SCHEMA BasketOdds_Data TO BasketOddsViewer" {
+        set rs = ##class(%SQL.Statement).%ExecDirect(, sql)
+        if rs.%SQLCODE < 0 quit
+    }
+    if rs.%SQLCODE < 0 quit $$$ERROR($$$GeneralError, "Grant failed: " _ rs.%Message)
+    write "Users: sam (approves), viewer (reads only); default passwords replaced", !
     quit $$$OK
 }
 

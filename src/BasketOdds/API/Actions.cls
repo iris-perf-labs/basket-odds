@@ -10,7 +10,7 @@ ClassMethod List() As %DynamicObject
     set asOf = ##class(BasketOdds.Config).AsOf()
     set sug = {"buy": [], "reduce": [], "expedite": [], "discard": []}
     if runId '= "" {
-        set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT partId, lineNo, supplierId, units, orderBy, arriveBy, value "
+        set rs = ##class(BasketOdds.API.SQL).Run("SELECT partId, lineNo, supplierId, units, orderBy, arriveBy, value "
             _ "FROM BasketOdds_Data.BuyLine WHERE oddsRun = ? ORDER BY orderBy, partId, lineNo", runId)
         while rs.%Next() {
             set ref = rs.partId _ "|" _ rs.lineNo
@@ -18,14 +18,14 @@ ClassMethod List() As %DynamicObject
                 "orderBy": ($select(rs.orderBy = "": "", 1: $zdate(rs.orderBy, 3))), "arriveBy": ($zdate(rs.arriveBy, 3)),
                 "value": (+rs.value), "decided": (##class(BasketOdds.Engine.Actions).OpenFor("buy", ref, runId))})
         }
-        set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT orderLineRef, supplierId, partId, units, cutUnits, keepUnits, value "
+        set rs = ##class(BasketOdds.API.SQL).Run("SELECT orderLineRef, supplierId, partId, units, cutUnits, keepUnits, value "
             _ "FROM BasketOdds_Data.BuyCut WHERE oddsRun = ? ORDER BY value DESC", runId)
         while rs.%Next() {
             do sug.reduce.%Push({"ref": (rs.orderLineRef), "item": (rs.partId), "supplier": (rs.supplierId), "units": (+rs.units),
                 "reduceBy": (+rs.cutUnits), "keep": (+rs.keepUnits), "value": (+rs.value),
                 "decided": (##class(BasketOdds.Engine.Actions).OpenFor("reduce", rs.orderLineRef, ""))})
         }
-        set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT deliveryKind, deliveryRef, supplierId, partId, units, gainBaskets, gainOrders "
+        set rs = ##class(BasketOdds.API.SQL).Run("SELECT deliveryKind, deliveryRef, supplierId, partId, units, gainBaskets, gainOrders "
             _ "FROM BasketOdds_Data.ExpediteOption WHERE oddsRun = ? ORDER BY rank", runId)
         while rs.%Next() {
             do sug.expedite.%Push({"ref": (rs.deliveryRef), "kind": (rs.deliveryKind), "item": (rs.partId), "supplier": (rs.supplierId),
@@ -33,7 +33,7 @@ ClassMethod List() As %DynamicObject
                 "decided": (##class(BasketOdds.Engine.Actions).OpenFor("expedite", rs.deliveryKind _ "|" _ rs.deliveryRef, ""))})
         }
     }
-    set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT uid, productId, quantity, expirationDate FROM SC_Data.ProductInventory "
+    set rs = ##class(BasketOdds.API.SQL).Run("SELECT uid, productId, quantity, expirationDate FROM SC_Data.ProductInventory "
         _ "WHERE quantity > 0 ORDER BY expirationDate")
     while rs.%Next() {
         set day = ##class(BasketOdds.Cube.Fn).Day(rs.expirationDate)
@@ -42,7 +42,7 @@ ClassMethod List() As %DynamicObject
             "decided": (##class(BasketOdds.Engine.Actions).OpenFor("discard", rs.uid, ""))})
     }
     set tracked = []
-    set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT uid FROM BasketOdds_Data.Action ORDER BY ID DESC")
+    set rs = ##class(BasketOdds.API.SQL).Run("SELECT uid FROM BasketOdds_Data.Action ORDER BY ID DESC")
     while rs.%Next() {
         do tracked.%Push(..One(rs.uid, 0))
     }
@@ -69,7 +69,7 @@ ClassMethod One(uid As %String, withEvents As %Boolean = 1) As %DynamicObject
         "purchaseOrderLine": (a.poLineRef), "scoIssue": (a.issueUid), "updatedAt": (a.updatedAt)}
     if withEvents {
         set o.history = []
-        set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT eventAt, byUser, fromStatus, toStatus, note FROM BasketOdds_Data.ActionEvent "
+        set rs = ##class(BasketOdds.API.SQL).Run("SELECT eventAt, byUser, fromStatus, toStatus, note FROM BasketOdds_Data.ActionEvent "
             _ "WHERE actionUid = ? ORDER BY eventAt, ID", uid)
         while rs.%Next() {
             do o.history.%Push({"at": (rs.eventAt), "by": (rs.byUser), "from": (rs.fromStatus), "to": (rs.toStatus), "note": (rs.note)})

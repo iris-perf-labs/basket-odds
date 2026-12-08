@@ -14,10 +14,13 @@ COPY --chown=irisowner:irisowner data/weather data/weather
 COPY --chown=irisowner:irisowner src src
 RUN mkdir -p inbox/weather/archive
 COPY --chown=irisowner:irisowner iris.script iris.script
+# Passwords come from .env (see .env.example); the installer refuses to build without them.
+ARG BO_ADMIN_PASSWORD
+ARG BO_DEMO_PASSWORD
 # Fixed memory: by default IRIS takes 25% of the host RAM for its cache,
 # which is far more than this dataset needs and hurts small machines.
 RUN sed -i -e 's/^globals=.*/globals=0,0,512,0,0,0/' -e 's/^routines=.*/routines=128/' /usr/irissys/iris.cpf \
  && grep -E '^(globals|routines)=' /usr/irissys/iris.cpf \
  && iris start IRIS \
- && iris session IRIS < iris.script \
+ && BO_ADMIN_PASSWORD="$BO_ADMIN_PASSWORD" BO_DEMO_PASSWORD="$BO_DEMO_PASSWORD" iris session IRIS < iris.script \
  && iris stop IRIS quietly

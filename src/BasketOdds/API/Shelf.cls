@@ -17,7 +17,7 @@ ClassMethod Report() As %DynamicObject
     }
     set run = ##class(BasketOdds.Data.OddsRun).%OpenId(runId)
     set cost = {}
-    set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT partId, unitCost FROM BasketOdds_Data.ShelfLoss WHERE oddsRun = ?", runId)
+    set rs = ##class(BasketOdds.API.SQL).Run("SELECT partId, unitCost FROM BasketOdds_Data.ShelfLoss WHERE oddsRun = ?", runId)
     while rs.%Next() {
         do cost.%Set(rs.partId, +rs.unitCost)
     }
@@ -25,7 +25,7 @@ ClassMethod Report() As %DynamicObject
     set discard = [], under21 = []
     set sql = "SELECT i.uid, i.productId, p.name, i.quantity, i.expirationDate FROM SC_Data.ProductInventory i "
         _ "LEFT JOIN SC_Data.Product p ON p.uid = i.productId WHERE i.quantity > 0 ORDER BY i.expirationDate, i.uid"
-    set rs = ##class(%SQL.Statement).%ExecDirect(, sql)
+    set rs = ##class(BasketOdds.API.SQL).Run(sql)
     while rs.%Next() {
         set day = ##class(BasketOdds.Cube.Fn).Day(rs.expirationDate)
         continue:day>cutoff
@@ -45,7 +45,7 @@ ClassMethod Report() As %DynamicObject
     }
 
     set parts = []
-    set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT s.partId, p.name, s.unitCost, s.expiredUnits, s.expiredValue, "
+    set rs = ##class(BasketOdds.API.SQL).Run("SELECT s.partId, p.name, s.unitCost, s.expiredUnits, s.expiredValue, "
         _ "s.under21Units, s.under21Value, s.usableUnits, s.projectedExpiredUnits, s.projectedExpiredValue, s.strandedUnits "
         _ "FROM BasketOdds_Data.ShelfLoss s LEFT JOIN SC_Data.Product p ON p.uid = s.partId "
         _ "WHERE s.oddsRun = ? ORDER BY s.projectedExpiredValue DESC", runId)
@@ -60,7 +60,7 @@ ClassMethod Report() As %DynamicObject
         })
     }
     set cuts = []
-    set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT c.orderLineRef, c.supplierId, c.partId, p.name, c.units, "
+    set rs = ##class(BasketOdds.API.SQL).Run("SELECT c.orderLineRef, c.supplierId, c.partId, p.name, c.units, "
         _ "c.plannedDay, c.expiredUnits, c.expiredValue FROM BasketOdds_Data.PurchaseCut c "
         _ "LEFT JOIN SC_Data.Product p ON p.uid = c.partId WHERE c.oddsRun = ? ORDER BY c.expiredValue DESC", runId)
     while rs.%Next() {

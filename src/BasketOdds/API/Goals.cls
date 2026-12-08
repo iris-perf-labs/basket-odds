@@ -5,7 +5,7 @@ Class BasketOdds.API.Goals
 ClassMethod List() As %DynamicObject
 {
     set list = []
-    set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT uid FROM BasketOdds_Data.Goal ORDER BY due, uid")
+    set rs = ##class(BasketOdds.API.SQL).Run("SELECT uid FROM BasketOdds_Data.Goal ORDER BY due, uid")
     while rs.%Next() {
         do list.%Push(..One(rs.uid, 0))
     }
@@ -27,7 +27,7 @@ ClassMethod One(uid As %String, withHistory As %Boolean = 1) As %DynamicObject
         "todo": ($select(SQLCODE = 0: todo, 1: "")), "scoIssue": (g.issueUid), "createdBy": (g.createdBy), "createdAt": (g.createdAt)}
     if withHistory {
         set o.history = []
-        set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT checkedAsOf, checkedAt, chance, verdict, mostWith90, bottleneck, todo "
+        set rs = ##class(BasketOdds.API.SQL).Run("SELECT checkedAsOf, checkedAt, chance, verdict, mostWith90, bottleneck, todo "
             _ "FROM BasketOdds_Data.GoalCheck WHERE goalUid = ? ORDER BY checkedAt, ID", uid)
         while rs.%Next() {
             do o.history.%Push({"asOf": ($zdate(rs.checkedAsOf, 3)), "at": (rs.checkedAt), "chance": (+rs.chance),

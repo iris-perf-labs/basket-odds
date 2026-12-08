@@ -905,3 +905,21 @@ nenhuma fonte, frame-ancestors none, sem referrer, sem cache). Toda rota que gra
 (um formulario HTML de outro site nao consegue mandar) e recusa pedido de outra origem.
 Conferido com curl: formulario comum 415, Origin de outro site 403, Sec-Fetch-Site cross-site 403,
 mesma origem e script sem Origin passam para a validacao normal (400 com o motivo).
+
+## Etapa 9, parte 2: sem senha padrao, dois usuarios de demo, rota que falha nao responde vazio
+
+O build agora exige um arquivo .env (copiado de .env.example) com duas senhas: uma para SuperUser,
+_SYSTEM e Admin, outra para os usuarios de demo. Sem elas, ou com os valores do exemplo, o build para
+com a mensagem do que fazer. A senha SYS de fabrica nao sobrevive ao build.
+
+Usuarios de demo: sam (planejador, aprova acoes e salva metas) e viewer (so le). O papel de leitura
+tem o banco de dados do SCO e permissao SQL de leitura em SC_Data; grava so no esquema do app.
+Conferido por curl com os dois: todas as rotas de leitura 200; viewer recebe 403 ao aprovar e ao
+salvar meta; sam aprova (abre a issue no SCO) e salva meta (201); sem senha ou senha errada, 401.
+
+Teste com o usuario de leitura achou um problema: a rota de saude dos dados respondia 500 com
+variavel indefinida, porque a consulta sem permissao voltava vazia em silencio. Pior seria uma rota
+responder lista vazia como se nao houvesse nada. Toda consulta dinamica da API passa agora por um
+ajudante que transforma erro de SQL em erro da rota. Teste negativo: tirando a permissao de leitura
+do esquema do app, health, goals, actions e shelf passam a responder 500 com a causa no log do IRIS;
+devolvendo a permissao, 200 de novo.

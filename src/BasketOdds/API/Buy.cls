@@ -20,7 +20,7 @@ ClassMethod Report(item As %String = "") As %DynamicObject
     set asOf = run.asOf
 
     set buys = []
-    set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT b.partId, p.name, b.lineNo, b.needDay, b.arriveBy, b.coversTo, "
+    set rs = ##class(BasketOdds.API.SQL).Run("SELECT b.partId, p.name, b.lineNo, b.needDay, b.arriveBy, b.coversTo, "
         _ "b.units, b.unitsTypical, b.unitsLate, b.supplierId, b.orderBy, b.leadDaysP90, b.alternatives, b.unitCost, "
         _ "b.value, b.expiredUnits FROM BasketOdds_Data.BuyLine b LEFT JOIN SC_Data.Product p ON p.uid = b.partId "
         _ "WHERE b.oddsRun = ? ORDER BY b.orderBy, b.partId, b.lineNo", runId)
@@ -46,7 +46,7 @@ ClassMethod Report(item As %String = "") As %DynamicObject
     }
 
     set cuts = []
-    set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT c.orderLineRef, c.supplierId, c.partId, p.name, c.units, "
+    set rs = ##class(BasketOdds.API.SQL).Run("SELECT c.orderLineRef, c.supplierId, c.partId, p.name, c.units, "
         _ "c.plannedDay, c.cutUnits, c.keepUnits, c.expiredMean, c.value FROM BasketOdds_Data.BuyCut c "
         _ "LEFT JOIN SC_Data.Product p ON p.uid = c.partId WHERE c.oddsRun = ? ORDER BY c.value DESC", runId)
     while rs.%Next() {
@@ -79,7 +79,7 @@ ClassMethod Report(item As %String = "") As %DynamicObject
     }
     if item '= "" {
         set days = []
-        set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT dueDay, demand, needTypical, needP90 FROM BasketOdds_Data.BuyNeed "
+        set rs = ##class(BasketOdds.API.SQL).Run("SELECT dueDay, demand, needTypical, needP90 FROM BasketOdds_Data.BuyNeed "
             _ "WHERE oddsRun = ? AND partId = ? ORDER BY dueDay", runId, item)
         while rs.%Next() {
             do days.%Push({"day": ($zdate(rs.dueDay, 3)), "due": (+rs.demand),

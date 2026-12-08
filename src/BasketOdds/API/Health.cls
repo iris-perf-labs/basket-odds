@@ -9,7 +9,7 @@ ClassMethod Report() As %DynamicObject
         throw ##class(BasketOdds.API.Error).New(404, "No data health run yet: run BasketOdds.Engine.Health")
     }
     set tables = {}, order = []
-    set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT tableName, ruleKey, rule, total, bad, handling, asOf, tableRows "
+    set rs = ##class(BasketOdds.API.SQL).Run("SELECT tableName, ruleKey, rule, total, bad, handling, asOf, tableRows "
         _ "FROM BasketOdds_Data.HealthRule WHERE ranAt = ? ORDER BY tableName, ruleKey", at)
     while rs.%Next() {
         set asOf = rs.asOf
