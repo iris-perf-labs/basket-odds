@@ -61,6 +61,11 @@ Method TestStock()
     do $$$AssertStatusOK(##class(BasketOdds.Setup.StockCheck).Run(), "Stock coverage equals the engine and the buy plan")
 }
 
+Method TestExplain()
+{
+    do $$$AssertStatusOK(##class(BasketOdds.Setup.ExplainCheck).Run(), "Every number in the API answers has an explanation")
+}
+
 Method TestDashboard()
 {
     do $$$AssertStatusOK(##class(BasketOdds.Setup.Dashboard).Check(), "Dashboard pivots run and late orders match SQL and the run")

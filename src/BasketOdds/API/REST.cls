@@ -12,6 +12,8 @@ XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
 {
 <Routes>
   <Route Url="/status" Method="GET" Call="Status"/>
+  <Route Url="/me" Method="GET" Call="Me"/>
+  <Route Url="/explain" Method="GET" Call="Explain"/>
 <Route Url="/lots/next" Method="GET" Call="NextLot"/>
   <Route Url="/goal" Method="GET" Call="Goal"/>
   <Route Url="/shelf" Method="GET" Call="Shelf"/>
@@ -83,15 +85,31 @@ ClassMethod NextLot() As %Status
 ClassMethod Status() As %Status
 {
     try {
-        set run = ##class(BasketOdds.Engine.Odds).LatestRun()
-        set health = ##class(BasketOdds.Engine.Health).LatestRun()
-        set answer = {"ready": (run && (health '= "")), "asOf": (##class(BasketOdds.Config).AsOfText()), "oddsRun": (run), "dataHealthAt": (health), "user": ($username)}
-        do answer.%Set("ready", answer.ready, "boolean")
-        if 'answer.ready {
-            set %response.Status = "503 Service Unavailable"
-            set answer.missing = $select('run: "no simulation run yet", 1: "no data health check yet")
-        }
+        set answer = ##class(BasketOdds.API.Session).Status()
+        set:'answer.ready %response.Status = "503 Service Unavailable"
         write answer.%ToJSON()
+    } catch ex {
+        do ..Fail(ex)
+    }
+    quit $$$OK
+}
+
+/// GET /me
+ClassMethod Me() As %Status
+{
+    try {
+        write ##class(BasketOdds.API.Session).Me().%ToJSON()
+    } catch ex {
+        do ..Fail(ex)
+    }
+    quit $$$OK
+}
+
+/// GET /explain[?field=pOnTime]
+ClassMethod Explain() As %Status
+{
+    try {
+        write ##class(BasketOdds.API.Explain).Report($get(%request.Data("field", 1))).%ToJSON()
     } catch ex {
         do ..Fail(ex)
     }

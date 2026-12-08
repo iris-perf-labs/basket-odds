@@ -1100,3 +1100,31 @@ toda peca que ainda falta no horizonte tem compra no plano, e nenhuma coberta te
 uma unidade a mais no estoque de uma peca precisa ser apontada. Na primeira versao a API devolvia
 tudo zerado (o laco pegava o valor do no em vez da subarvore da peca) e a conferencia falhou em
 todas as 16 pecas, como devia.
+
+## Etapa 9, parte 10: quem esta logado, de onde vem o numero e o "?" de cada numero
+
+Tres pecas da API que a tela vai usar, pensando no Sam e no jurado:
+
+- GET /me diz o usuario, o papel (planner aprova; viewer so le) e canApprove. A tela esconde os
+  botoes de aprovar de quem nao pode, mas quem decide e o servidor: todo POST confere o recurso
+  BasketOdds_Approve de novo. O smoke confere que o viewer recebe false e o sam recebe true.
+- GET /status passou a trazer a rodada inteira por tras dos numeros: quando rodou, quanto tempo
+  levou, quantos futuros, a semente, a regra de alocacao, os 21 dias para loja, se a rodada e da
+  data de negocio atual, o resultado da ultima checagem de dados (regras, regras com achados,
+  linhas) e a proxima rodada diaria. Os campos antigos continuam, para o healthcheck.
+- GET /explain e o glossario do "?": para cada campo numerico, o que significa e como e calculado,
+  em linguagem de planejador. ?field= traz um so.
+
+Decisao: o glossario e por nome de campo, nao por tela. O mesmo nome tem o mesmo significado em
+qualquer resposta (units, value, basketsOnTime), e isso virou regra conferida: um campo novo sem
+explicacao quebra o build.
+
+Conferencia nova no instalador e no %UnitTest: percorre as respostas de 15 rotas de leitura (status,
+me, estoque, validade, compras, previa, backtest, saude dos dados, acoes, metas, simulador de meta,
+proximo lote), junta o nome de cada campo numerico e exige uma explicacao para cada um, e o
+contrario: explicacao que nenhuma resposta usa e lixo. Hoje sao 87 campos. Na primeira rodada faltou
+"shipments" do backtest e a conferencia apontou. Teste negativo: tirando uma entrada do glossario, a
+conferencia precisa apontar esse campo.
+
+Login na tela: a API ja usa senha (HTTP Basic) e nunca acesso anonimo. A tela de login de verdade
+entra com a interface, seguindo o prototipo v3 aprovado; por enquanto /me e o que ela vai consultar.

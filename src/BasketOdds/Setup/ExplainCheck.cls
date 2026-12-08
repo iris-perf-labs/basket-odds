@@ -1,0 +1,104 @@
+/// Every number the API answers has a "?": its field name is in the glossary
+/// (GET /explain). Walks the answers of the read routes, collects the name of
+/// every numeric field, and reports the ones without an explanation. Also the
+/// other way: a glossary entry that no answer uses is a stale one.
+/// Negative test: with one entry taken out of the glossary, the check must
+/// report that field.
+Class BasketOdds.Setup.ExplainCheck
+{
+
+ClassMethod Run() As %Status
+{
+    set sc = $$$OK
+    try {
+        do ..Fields(.fields)
+        set glossary = ##class(BasketOdds.API.Explain).Glossary()
+        set errors = ..Problems(.fields, glossary)
+        // Negative test: drop one entry.
+        set first = $order(fields(""))
+        set partial = ##class(%DynamicObject).%FromJSON(glossary.%ToJSON())
+        do partial.%Remove(first)
+        set bad = ..Problems(.fields, partial)
+        if $listfind(bad, first _ " has no explanation") = 0 {
+            set errors = errors _ $listbuild("negative test: removing " _ first _ " was not reported")
+        }
+        if errors '= "" {
+            $$$ThrowStatus($$$ERROR($$$GeneralError, "Explain check: " _ $listtostring(errors, "; ")))
+        }
+        set n = 0, k = ""
+        for {
+            set k = $order(fields(k))
+            quit:k=""
+            set n = n + 1
+        }
+        write "Explain check: ", n, " numeric fields in the API answers, each with an explanation; negative test caught ", first, !
+    } catch ex {
+        set sc = ex.AsStatus()
+    }
+    quit sc
+}
+
+ClassMethod Problems(ByRef fields, glossary As %DynamicObject) As %List
+{
+    set errors = "", k = ""
+    for {
+        set k = $order(fields(k), 1, where)
+        quit:k=""
+        set:'glossary.%IsDefined(k) errors = errors _ $listbuild(k _ " has no explanation")
+    }
+    set iter = glossary.%GetIterator()
+    while iter.%GetNext(.k, .entry) {
+        set:'$data(fields(k)) errors = errors _ $listbuild(k _ " is explained but no answer has it")
+        if ($zstrip(entry.meaning, "<>W") = "") || ($zstrip(entry.how, "<>W") = "") {
+            set errors = errors _ $listbuild(k _ " has an empty explanation")
+        }
+    }
+    quit errors
+}
+
+/// fields(name) = first route where it was seen.
+ClassMethod Fields(Output fields)
+{
+    kill fields
+    set run = ##class(BasketOdds.Engine.Odds).LatestRun()
+    &sql(SELECT TOP 1 partId, supplierId INTO :part, :sup FROM BasketOdds_Data.BuyLine WHERE oddsRun = :run AND supplierId IS NOT NULL)
+    &sql(SELECT TOP 1 uid INTO :action FROM BasketOdds_Data.Action)
+    set:SQLCODE'=0 action = ""
+    &sql(SELECT TOP 1 uid INTO :goal FROM BasketOdds_Data.Goal)
+    set:SQLCODE'=0 goal = ""
+    set answers("status") = ##class(BasketOdds.API.Session).Status()
+    set answers("me") = ##class(BasketOdds.API.Session).Me()
+    set answers("shelf") = ##class(BasketOdds.API.Shelf).Report()
+    set answers("stock") = ##class(BasketOdds.API.Stock).Report()
+    set answers("buy") = ##class(BasketOdds.API.Buy).Report(part)
+    set answers("buy/preview") = ##class(BasketOdds.Engine.Purchase).Preview(part, sup, 100, "")
+    set answers("backtest") = ##class(BasketOdds.API.Backtest).Report()
+    set answers("health") = ##class(BasketOdds.API.Health).Report()
+    set answers("actions") = ##class(BasketOdds.API.Actions).List()
+    set:action'="" answers("actions/uid") = ##class(BasketOdds.API.Actions).One(action)
+    set answers("goals") = ##class(BasketOdds.API.Goals).List()
+    set:goal'="" answers("goals/uid") = ##class(BasketOdds.API.Goals).One(goal)
+    set answers("goal") = ##class(BasketOdds.API.Goal).Report("PROD001", 100, ##class(BasketOdds.Config).AsOf() + 7)
+    set answers("lots/next") = ##class(BasketOdds.API.Lots).Next(part)
+    set route = ""
+    for {
+        set route = $order(answers(route), 1, answer)
+        quit:route=""
+        do ..Walk(answer, route, .fields)
+    }
+}
+
+ClassMethod Walk(node, route As %String, ByRef fields)
+{
+    set iter = node.%GetIterator()
+    while iter.%GetNext(.key, .value) {
+        set type = node.%GetTypeOf(key)
+        if (type = "object") || (type = "array") {
+            do ..Walk(value, route, .fields)
+        } elseif (type = "number") && '$isvalidnum(key) {
+            set:'$data(fields(key)) fields(key) = route
+        }
+    }
+}
+
+}
