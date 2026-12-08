@@ -154,7 +154,7 @@ ClassMethod PagesApp(dataDir As %String) As %Status
     } else {
         $$$ThrowOnError(##class(Security.Applications).Create(name, .props))
     }
-    write "Pages: ", name, "/app/ (the app) and ", name, "/api-docs/index.html (API documentation)", !
+    write "Pages: ", name, "/app/index.html (the app) and ", name, "/api-docs/index.html (API documentation)", !
     quit $$$OK
 }
 

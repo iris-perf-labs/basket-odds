@@ -31,7 +31,7 @@ docker compose up -d --build
 sh scripts/smoke.sh         # waits for the app, then prints SMOKE: OK
 ```
 
-- The app: http://localhost:52773/basketodds/app/ (sign in as sam to approve, or viewer to read)
+- The app: http://localhost:52773/basketodds/app/index.html (sign in as sam to approve, or viewer to read)
 - Management Portal: http://localhost:52773/csp/sys/UtilHome.csp (SuperUser, `BO_ADMIN_PASSWORD`)
 - API: http://localhost:52773/api/basketodds/v1/status (viewer or sam, `BO_DEMO_PASSWORD`)
 - API documentation you can run: http://localhost:52773/basketodds/api-docs/index.html (sign in
