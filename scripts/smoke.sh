@@ -33,7 +33,7 @@ V="viewer:$BO_DEMO_PASSWORD"
 J="Content-Type: application/json"
 check "status, ready"                 200 -u "$V" "$BASE/status"
 for route in "shelf" "buy?item=PART008" "backtest" "health" "actions" "goals" \
-             "lots/next?item=PART008" "goal?product=PROD001&baskets=100&by=2026-12-18"              "buy/preview?item=PART008&supplier=SUP-0001&units=500"; do
+             "lots/next?item=PART008" "goal?product=PROD001&baskets=100&by=2026-12-18"              "buy/preview?item=PART008&supplier=SUP-0001&units=500" "stock" "stock?item=PART008"; do
     check "read $route" 200 -u "$V" "$BASE/$route"
 done
 check "no password is refused"        401 "$BASE/status"
@@ -48,6 +48,7 @@ check "unknown action is a 404"       404 -u "$V" "$BASE/actions/BO-NONE-00000"
 check "viewer cannot plan a purchase" 403 -u "$V" -H "$J" -d '{"kind":"buy","ref":"new","decision":"approve","item":"PART008","supplier":"SUP-0001","units":5}' "$BASE/actions"
 check "preview needs whole units"     400 -u "$V" "$BASE/buy/preview?item=PART008&supplier=SUP-0001&units=0"
 check "preview of a non-part is 404"  404 -u "$V" "$BASE/buy/preview?item=PROD001&supplier=SUP-0001&units=5"
+check "stock of a non-part is 404"    404 -u "$V" "$BASE/stock?item=PROD001"
 
 headers=$(curl -s -D - -o /dev/null -u "$V" "$BASE/status" | tr 'A-Z' 'a-z')
 for h in "x-content-type-options: nosniff" "frame-ancestors 'none'" "referrer-policy: no-referrer"; do

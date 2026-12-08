@@ -56,6 +56,11 @@ Method TestPurchases()
     do $$$AssertStatusOK(##class(BasketOdds.Setup.PurchaseCheck).Run(), "Adjusted and planned purchases are measured, saved, audited and refused when wrong")
 }
 
+Method TestStock()
+{
+    do $$$AssertStatusOK(##class(BasketOdds.Setup.StockCheck).Run(), "Stock coverage equals the engine and the buy plan")
+}
+
 Method TestDashboard()
 {
     do $$$AssertStatusOK(##class(BasketOdds.Setup.Dashboard).Check(), "Dashboard pivots run and late orders match SQL and the run")

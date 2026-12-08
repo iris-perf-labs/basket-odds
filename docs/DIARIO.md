@@ -1075,3 +1075,28 @@ origem e o plano de compras passa a sugerir menos (10.653 -> 7.970); uma compra 
 receitas (404), dia depois do horizonte (400), rejeitar compra livre (400) e mudar quantidade de
 uma reducao (400), os 6 recusados. Depois de rodar, nenhuma acao e nenhum issue ficam gravados.
 Quatro testes novos em pytest e quatro verificacoes novas no smoke.
+
+## Etapa 9, parte 9: cobertura de estoque por peca
+
+O planejador via o estoque espalhado: validade numa tela, compras em outra, chance dos pedidos em
+outra. Faltava a pergunta mais simples: ate quando cada peca dura? GET /stock responde por peca:
+o que esta em estoque e quanto disso ainda pode ir para loja (mais de 21 dias de validade), o que
+esta a caminho (em transito, saldo das linhas de pedido abertas, compras aprovadas aqui), o que e
+devido ate o horizonte e o ultimo dia coberto em 9 de 10 futuros. Ordena pela que acaba primeiro e
+classifica: falta em ate 7 dias, falta antes do horizonte ou coberta. ?item= traz uma peca so.
+
+Decisao: a cobertura vem da tabela BuyNeed da rodada, a mesma conta do plano de compras, em vez de
+uma conta nova de "dias de estoque" por media de consumo. Media esconde o que importa aqui: a
+demanda do Natal e concentrada e o lote vence. Assim a tela de estoque, o plano de compras e a
+chance dos pedidos nunca discordam. O custo: uma compra aprovada depois da rodada ja aparece em
+approvedHere, mas so entra na cobertura na rodada seguinte; a resposta diz isso.
+
+Na base do concurso: 16 pecas, 1 em falta ja (PART008, os chocolates, faltam a partir de hoje em 1
+de 10 futuros e no futuro tipico a partir de 23/12), 2 antes do horizonte e 13 cobertas.
+
+Conferencia nova no instalador e no %UnitTest: por peca, o estoque e o "a caminho" da API sao
+iguais ao que o motor Python le do SCO por conta propria; a divisao por validade soma o estoque; e
+toda peca que ainda falta no horizonte tem compra no plano, e nenhuma coberta tem. Teste negativo:
+uma unidade a mais no estoque de uma peca precisa ser apontada. Na primeira versao a API devolvia
+tudo zerado (o laco pegava o valor do no em vez da subarvore da peca) e a conferencia falhou em
+todas as 16 pecas, como devia.

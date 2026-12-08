@@ -15,6 +15,7 @@ XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
 <Route Url="/lots/next" Method="GET" Call="NextLot"/>
   <Route Url="/goal" Method="GET" Call="Goal"/>
   <Route Url="/shelf" Method="GET" Call="Shelf"/>
+  <Route Url="/stock" Method="GET" Call="Stock"/>
   <Route Url="/buy" Method="GET" Call="Buy"/>
   <Route Url="/buy/preview" Method="GET" Call="BuyPreview"/>
   <Route Url="/backtest" Method="GET" Call="Backtest"/>
@@ -122,6 +123,17 @@ ClassMethod BuyPreview() As %Status
             $get(%request.Data("units", 1)),
             $get(%request.Data("orderBy", 1)))
         write answer.%ToJSON()
+    } catch ex {
+        do ..Fail(ex)
+    }
+    quit $$$OK
+}
+
+/// GET /stock[?item=PART008]
+ClassMethod Stock() As %Status
+{
+    try {
+        write ##class(BasketOdds.API.Stock).Report($get(%request.Data("item", 1))).%ToJSON()
     } catch ex {
         do ..Fail(ex)
     }
