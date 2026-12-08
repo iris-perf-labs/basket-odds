@@ -1189,3 +1189,39 @@ negativos: UPDATE e DELETE nas duas auditorias sao recusados; o leitor nao conse
 alterar nem apagar em nenhuma das tres tabelas; e, tirando do web app o papel do SCO, a conferencia
 falha dizendo "the REST app does not grant the SCO data role". Pela API, como o Sam: aprovar e
 desfazer uma compra responderam 201 e 200, com fieldHistory no detalhe.
+
+## Etapa 9, parte 13: documentacao da API que roda (Community Idea DPI-I-767)
+
+Bonus da ideia da comunidade de documentacao interativa da API, no estilo Swagger. Duas pecas:
+
+- GET /api/basketodds/v1/openapi.json descreve todas as rotas em OpenAPI 3. A lista de rotas nao e
+  escrita a mao: vem do mapa de rotas real da classe REST. A mao fica so o texto de cada rota
+  (resumo, parametros com exemplo, corpo de exemplo, respostas possiveis e se precisa de
+  planejador), numa tabela em BasketOdds.API.Docs.
+- A pagina /basketodds/api-docs/index.html lista as rotas por assunto, com os exemplos ja
+  preenchidos e um botao "Try it" que chama a API com o usuario que entrou. Na resposta, cada campo
+  que tem significado no glossario aparece sublinhado e mostra o texto do "?" ao passar o mouse.
+  Quem entra como viewer ve nos botoes de escrita que vai receber 403.
+
+Decisoes:
+- A pagina e arquivo estatico num web app proprio, sem senha, porque nao tem dado nenhum; ela pede
+  usuario e senha num formulario e manda a cada chamada da API, que continua exigindo senha. A senha
+  fica so na memoria da pagina enquanto ela esta aberta. A primeira tentativa foi a API servir a
+  pagina e fazer o navegador pedir a senha; o IRIS respondia 404 a qualquer pedido sem senha quando
+  a classe REST trocava o login, entao ficou o caminho do arquivo estatico, que tambem e onde a
+  interface vai morar.
+- A pagina so carrega script e estilo do proprio servidor e so conversa com ele (politica de
+  seguranca de conteudo na propria pagina); o JSON da resposta e montado como texto, nunca como HTML.
+- O exemplo de cada GET sem uid tem que responder 200: o smoke roda todos eles a partir do proprio
+  openapi.json. As rotas com uid ficam de fora porque quais existem depende do que foi decidido.
+
+Conferencia nova no instalador e no %UnitTest: toda rota do mapa tem descricao, com resumo,
+respostas, uid de exemplo e corpo de exemplo nos POST; o openapi.json tem uma operacao por rota (21)
+e um exemplo por GET sem uid (14); o web app da pagina nao roda codigo, nao concede papel e tem os
+tres arquivos. Testes negativos: uma tabela sem GET /stock e com uma rota inventada e pega pelos
+dois lados; com os arquivos fora do lugar a conferencia falha dizendo qual falta. No navegador,
+com um usuario leitor de teste criado e apagado so para isso: senha errada e recusada na pagina,
+GET /stock responde 200 com os campos explicados, POST /actions responde 403 e nao ha violacao da
+politica de seguranca.
+O primeiro build do zero desta parte falhou: a classe da documentacao nao herda de nenhuma outra e
+usava um metodo que so existe nas classes de objeto. Passou a usar a funcao $classname().

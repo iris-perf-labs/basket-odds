@@ -63,6 +63,16 @@ for pair in "viewer:false" "sam:true"; do
     fi
 done
 
+# API documentation: the page needs no password (it holds no data), the description does,
+# and every GET example in it answers 200.
+PAGES="http://localhost:${WEB_PORT:-52773}/basketodds/api-docs"
+check "docs page without password"    200 "$PAGES/index.html"
+check "docs script without password"  200 "$PAGES/app.js"
+check "description needs a password"  401 "$BASE/openapi.json"
+for example in $(curl -s -m 30 -u "$V" "$BASE/openapi.json" | grep -o '"x-example-get":"[^"]*"' | cut -d'"' -f4); do
+    check "example GET $example" 200 -u "$V" "$BASE$example"
+done
+
 # Field-level audit: an action's detail lists every field change, when there is one.
 uid=$(curl -s -m 30 -u "$V" "$BASE/actions" | grep -o '"uid":"BO-[A-Z]*-[0-9]*"' | head -1 | cut -d'"' -f4)
 if [ -z "$uid" ]; then

@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Basket Odds API</title>
+<link rel="stylesheet" href="app.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header>
+<h1>Basket Odds API</h1>
+<p class="lead">Every route of the API, with examples you can run as the user you sign in with. Fields in an answer with a <span class="known">dotted line</span> have a meaning: point at them, or open GET /explain.</p>
+<form id="signin" autocomplete="on">
+<label><span class="pname">User</span><input id="user" name="username" autocomplete="username" required></label>
+<label><span class="pname">Password</span><input id="password" name="password" type="password" autocomplete="current-password" required></label>
+<button type="submit">Sign in</button>
+<p class="small">The password stays in this page only while it is open and goes to the API on every request (HTTP Basic). Use viewer to read, sam to approve.</p>
+</form>
+<p id="who" class="small" hidden></p>
+<p id="message" class="bad" role="alert" hidden></p>
+<p class="small" id="specline" hidden>The same description as <a id="speclink" href="#">openapi.json</a>, for Postman, Swagger UI or any OpenAPI tool (it needs the same user and password).</p>
+</header>
+<main id="routes"></main>
+</body>
+</html>

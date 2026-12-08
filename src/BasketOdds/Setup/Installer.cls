@@ -18,6 +18,7 @@ ClassMethod Run(dataDir As %String, fromPackage As %Boolean = 0) As %Status
         $$$ThrowOnError(##class(BasketOdds.Setup.KPIs).Register())
         $$$ThrowOnError(##class(BasketOdds.Setup.KPIs).Check())
         $$$ThrowOnError(..WebApp())
+        $$$ThrowOnError(..PagesApp(dataDir))
         $$$ThrowOnError(..Users('fromPackage))
         $$$ThrowOnError(##class(BasketOdds.Setup.LotsCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Humidity.Assess).Run())
@@ -34,6 +35,7 @@ ClassMethod Run(dataDir As %String, fromPackage As %Boolean = 0) As %Status
         $$$ThrowOnError(##class(BasketOdds.Setup.AuditCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.StockCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.ExplainCheck).Run())
+        $$$ThrowOnError(##class(BasketOdds.Setup.DocsCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.GoalsCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.BICheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.Dashboard).Create())
@@ -125,6 +127,34 @@ ClassMethod DailyTask() As %Status
 
 /// Creates or updates the web application of our REST API. Password login
 /// (HTTP Basic), never unauthenticated access with %All.
+/// /basketodds: plain files (the API documentation page), served without a password because
+/// they hold no data. Every number they show comes from the API, which asks for one.
+ClassMethod PagesApp(dataDir As %String) As %Status
+{
+    set dir = ##class(%File).NormalizeDirectory(##class(%File).ParentDirectoryName(##class(%File).NormalizeDirectory(dataDir)) _ "src/web")
+    if '##class(%File).Exists(dir _ "api-docs/index.html") {
+        quit $$$ERROR($$$GeneralError, "Pages not found in " _ dir)
+    }
+    new $namespace
+    set $namespace = "%SYS"
+    set name = "/basketodds"
+    set props("NameSpace") = "SC"
+    set props("Enabled") = 1
+    set props("AutheEnabled") = 64
+    set props("Path") = dir
+    set props("ServeFiles") = 1
+    set props("DispatchClass") = ""
+    set props("MatchRoles") = ""
+    set props("Description") = "Basket Odds pages: files only, no data; the API behind them asks for a password"
+    if ##class(Security.Applications).Exists(name) {
+        $$$ThrowOnError(##class(Security.Applications).Modify(name, .props))
+    } else {
+        $$$ThrowOnError(##class(Security.Applications).Create(name, .props))
+    }
+    write "Pages: ", name, "/api-docs/index.html (API documentation)", !
+    quit $$$OK
+}
+
 ClassMethod WebApp() As %Status
 {
     new $namespace

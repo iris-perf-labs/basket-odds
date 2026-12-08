@@ -1,0 +1,158 @@
+/// Interactive API documentation (Community Idea DPI-I-767). GET /openapi.json answers an
+/// OpenAPI 3 description built from the real route map of BasketOdds.API.REST plus the
+/// Routes table below. The page /basketodds/api-docs/ (src/web/api-docs) reads it, signs in,
+/// runs every route ("Try it") and shows the "?" text of every field it gets back.
+/// BasketOdds.Setup.DocsCheck keeps the table and the route map in step.
+Class BasketOdds.API.Docs
+{
+
+/// One entry per route: "METHOD /path" as in the UrlMap. tag groups the page; query lists
+/// the query parameters; body is a request example; answers the HTTP codes it can give;
+/// planner marks routes a viewer gets 403 on; uid is the example for :uid.
+XData Routes [ MimeType = application/json ]
+{
+{
+  "GET /status": {"tag": "Session", "summary": "Is the app ready: the run behind the numbers, the data health and the next daily run.", "answers": [200, 503]},
+  "GET /me": {"tag": "Session", "summary": "Who is signed in and whether they can approve.", "answers": [200]},
+  "GET /explain": {"tag": "Session", "summary": "The meaning of a number and how it is computed: the text behind every \"?\".", "query": [{"name": "field", "example": "basketsOnTime", "about": "One field; leave it out for all of them."}], "answers": [200, 404]},
+  "GET /openapi.json": {"tag": "Session", "summary": "This description of the API, in OpenAPI 3.", "answers": [200]},
+  "GET /lots/next": {"tag": "Contest tasks", "summary": "Next lots to use for a part, first expiring first, skipping lots that expire too soon.", "query": [{"name": "item", "required": true, "example": "PART004", "about": "Part number."}, {"name": "asOf", "example": "", "about": "Day to look from, YYYY-MM-DD; the business date when empty."}, {"name": "minDays", "example": "", "about": "Days of shelf life a lot must still have."}, {"name": "location", "example": "", "about": "Only lots at this location."}], "answers": [200, 400, 404]},
+  "GET /shelf": {"tag": "Contest tasks", "summary": "Shelf-life risk: stock that expires before it is used and what to do with it.", "answers": [200]},
+  "GET /goal": {"tag": "Goals", "summary": "Odds of a basket goal before saving it, and the parts most likely to be missing.", "query": [{"name": "product", "required": true, "example": "PROD003", "about": "Basket (product) number."}, {"name": "baskets", "required": true, "example": "300", "about": "Baskets wanted."}, {"name": "by", "required": true, "example": "2026-12-23", "about": "Day they must be ready, YYYY-MM-DD."}], "answers": [200, 400, 404]},
+  "GET /goals": {"tag": "Goals", "summary": "Saved goals with their chance at the last run.", "answers": [200]},
+  "POST /goals": {"tag": "Goals", "planner": true, "summary": "Save a goal; it opens an SCO issue and is checked again at every run.", "body": {"product": "PROD003", "baskets": 300, "by": "2026-12-23", "note": "Christmas order"}, "answers": [201, 400, 403, 404]},
+  "GET /goals/:uid": {"tag": "Goals", "summary": "One goal with its history, field by field.", "uid": "BO-GOAL-00001", "answers": [200, 404]},
+  "POST /goals/:uid/cancel": {"tag": "Goals", "planner": true, "summary": "Cancel a goal; it stays in the records as cancelled.", "uid": "BO-GOAL-00001", "body": {}, "answers": [200, 403, 404, 409]},
+  "GET /buy": {"tag": "Purchases", "summary": "Buy plan: what to buy, from whom and by when, measured on the simulated futures.", "query": [{"name": "item", "example": "PART008", "about": "Only this part."}], "answers": [200, 404]},
+  "GET /buy/preview": {"tag": "Purchases", "summary": "Measure a purchase before approving it: baskets on time and shelf-life loss, with and without it.", "query": [{"name": "item", "required": true, "example": "PART008", "about": "Part number."}, {"name": "supplier", "required": true, "example": "SUP-0001", "about": "Supplier."}, {"name": "units", "required": true, "example": "500", "about": "Whole units."}, {"name": "orderBy", "example": "", "about": "Day the order is placed, YYYY-MM-DD; today when empty."}], "answers": [200, 400, 404]},
+  "GET /stock": {"tag": "Purchases", "summary": "Stock coverage per part: on hand, on the way and the last day covered.", "query": [{"name": "item", "example": "PART008", "about": "Only this part."}], "answers": [200, 404]},
+  "GET /backtest": {"tag": "Trust", "summary": "How right the odds were in the past: Brier score and calibration bands.", "answers": [200]},
+  "GET /health": {"tag": "Trust", "summary": "Data health: the SCO data rules and how many rows break each one.", "answers": [200]},
+  "GET /actions": {"tag": "Decisions", "summary": "Every decision: suggested, approved, ordered in SCO, arrived, cancelled.", "answers": [200]},
+  "POST /actions": {"tag": "Decisions", "planner": true, "summary": "Approve or reject a suggestion, or adjust or plan a purchase (units, supplier, orderBy, item).", "body": {"kind": "buy", "ref": "PART008|1", "decision": "approve", "note": "Supplier confirmed by phone"}, "answers": [201, 400, 403, 404, 409]},
+  "GET /actions/:uid": {"tag": "Decisions", "summary": "One decision with its status history and its field history (who changed what, when).", "uid": "BO-BUY-00001", "answers": [200, 404]},
+  "POST /actions/:uid/cancel": {"tag": "Decisions", "planner": true, "summary": "Cancel an approved decision.", "uid": "BO-BUY-00001", "body": {"note": "Supplier cannot deliver"}, "answers": [200, 400, 403, 404, 409]},
+  "POST /actions/:uid/undo": {"tag": "Decisions", "planner": true, "summary": "Undo a decision with a new record: an approval is cancelled, a rejection withdrawn.", "uid": "BO-BUY-00001", "body": {"note": "Approved by mistake"}, "answers": [200, 400, 403, 404, 409]}
+}
+}
+
+/// Routes of the UrlMap as "METHOD /path", in their order.
+ClassMethod UrlRoutes() As %DynamicArray
+{
+    set xdata = ##class(%Dictionary.CompiledXData).%OpenId("BasketOdds.API.REST||UrlMap")
+    set text = xdata.Data.Read(xdata.Data.Size)
+    set routes = []
+    set m = ##class(%Regex.Matcher).%New("<Route\s+Url=""([^""]+)""\s+Method=""([A-Z]+)""", text)
+    while m.Locate() {
+        do routes.%Push(m.Group(2) _ " " _ m.Group(1))
+    }
+    quit routes
+}
+
+ClassMethod Table() As %DynamicObject
+{
+    set xdata = ##class(%Dictionary.CompiledXData).%OpenId($classname() _ "||Routes")
+    quit ##class(%DynamicObject).%FromJSON(xdata.Data)
+}
+
+ClassMethod Spec() As %DynamicObject
+{
+    set table = ..Table()
+    set paths = {}
+    set routes = ..UrlRoutes()
+    for i = 0:1:routes.%Size() - 1 {
+        set key = routes.%Get(i)
+        set doc = table.%Get(key)
+        continue:'$isobject(doc)
+        set method = $zconvert($piece(key, " "), "L"), url = $piece(key, " ", 2)
+        set path = ##class(%Regex.Matcher).%New(":([A-Za-z]+)", url).ReplaceAll("{$1}")
+        set op = {"summary": (doc.summary), "tags": [(doc.tag)], "parameters": [], "responses": {}}
+        set try = path
+        if url [ ":uid" {
+            do op.parameters.%Push({"name": "uid", "in": "path", "required": true, "schema": {"type": "string"}, "example": (doc.uid)})
+            set try = $replace(try, "{uid}", doc.uid)
+        }
+        set sep = "?"
+        if $isobject(doc.query) {
+            set it = doc.query.%GetIterator()
+            while it.%GetNext(, .q) {
+                set p = {"name": (q.name), "in": "query", "description": (q.about), "schema": {"type": "string"}}
+                do p.%Set("required", ''q.required, "boolean")
+                do:q.example'="" p.%Set("example", q.example)
+                do op.parameters.%Push(p)
+                if q.required || (q.example '= "") {
+                    set try = try _ sep _ q.name _ "=" _ q.example, sep = "&"
+                }
+            }
+        }
+        if $isobject(doc.body) {
+            set op.requestBody = {"required": true, "content": {"application/json": {"example": (doc.body)}}}
+        }
+        if doc.planner {
+            set op.description = "Needs a planner (sam). A viewer gets 403. Every write is signed with the user in the audit trail."
+            do op.%Set("x-role", "planner")
+        }
+        set it = doc.answers.%GetIterator()
+        while it.%GetNext(, .code) {
+            do op.responses.%Set(code, {"description": (..CodeText(code))})
+        }
+        // A request that answers 200 with the examples: smoke.sh runs every GET one. Routes
+        // with a uid are left out: which uids exist depends on what was decided.
+        do:(method="get")&&(url'[":") op.%Set("x-example-get", try)
+        do:'$isobject(paths.%Get(path)) paths.%Set(path, {})
+        do paths.%Get(path).%Set(method, op)
+    }
+    quit {
+        "openapi": "3.0.3",
+        "info": {
+            "title": "Basket Odds API",
+            "version": "1",
+            "description": "Odds that the holiday baskets ship on time, the purchases that raise them and the decisions taken, on top of InterSystems Supply Chain Orchestrator. Every number has its meaning at GET /explain?field=name."
+        },
+        "servers": [{"url": "/api/basketodds/v1"}],
+        "security": [{"basic": []}],
+        "components": {"securitySchemes": {"basic": {"type": "http", "scheme": "basic"}}},
+        "paths": (paths)
+    }
+}
+
+ClassMethod CodeText(code As %Integer) As %String
+{
+    quit $case(code,
+        200: "OK",
+        201: "Created: the new record",
+        400: "The request is wrong; the message says what to fix",
+        403: "Not allowed for this user, or the write came from another site",
+        404: "Not found",
+        409: "Not possible in the current state; the message says why",
+        503: "Not ready yet; the answer says what is missing",
+        : "See the message")
+}
+
+/// Differences between the table and the route map, as a list of sentences; empty when
+/// they match. table is optional so the check can feed a broken one.
+ClassMethod Differences(table As %DynamicObject = "") As %List
+{
+    set:'$isobject(table) table = ..Table()
+    set errors = "", seen = ""
+    set routes = ..UrlRoutes()
+    for i = 0:1:routes.%Size() - 1 {
+        set key = routes.%Get(i), seen(key) = ""
+        set doc = table.%Get(key)
+        if '$isobject(doc) {
+            set errors = errors _ $listbuild(key _ " has no documentation")
+            continue
+        }
+        set:doc.summary="" errors = errors _ $listbuild(key _ " has no summary")
+        set:'$isobject(doc.answers) errors = errors _ $listbuild(key _ " lists no answers")
+        set:(key[":uid")&&(doc.uid="") errors = errors _ $listbuild(key _ " has no example uid")
+        set:($piece(key, " ")="POST")&&'$isobject(doc.body) errors = errors _ $listbuild(key _ " has no body example")
+    }
+    set it = table.%GetIterator()
+    while it.%GetNext(.key) {
+        set:'$data(seen(key)) errors = errors _ $listbuild(key _ " is documented but is not a route")
+    }
+    quit errors
+}
+
+}

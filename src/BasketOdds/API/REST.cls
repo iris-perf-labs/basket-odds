@@ -14,7 +14,8 @@ XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
   <Route Url="/status" Method="GET" Call="Status"/>
   <Route Url="/me" Method="GET" Call="Me"/>
   <Route Url="/explain" Method="GET" Call="Explain"/>
-<Route Url="/lots/next" Method="GET" Call="NextLot"/>
+  <Route Url="/openapi.json" Method="GET" Call="OpenAPI"/>
+  <Route Url="/lots/next" Method="GET" Call="NextLot"/>
   <Route Url="/goal" Method="GET" Call="Goal"/>
   <Route Url="/shelf" Method="GET" Call="Shelf"/>
   <Route Url="/stock" Method="GET" Call="Stock"/>
@@ -34,7 +35,6 @@ XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
 </Routes>
 }
 
-/// GET /lots/next?item=PART004[&asOf=YYYY-MM-DD][&minDays=21][&location=LOC-WARE-001]
 /// Runs before every route. Security headers on every answer (S7). A request that writes must
 /// carry JSON, which a plain HTML form on another site cannot send, and must not come from another
 /// origin (S5). Nothing writes on GET.
@@ -65,6 +65,7 @@ ClassMethod OnPreDispatch(pUrl As %String, pMethod As %String, ByRef pContinue A
     quit $$$OK
 }
 
+/// GET /lots/next?item=PART004[&asOf=YYYY-MM-DD][&minDays=21][&location=LOC-WARE-001]
 ClassMethod NextLot() As %Status
 {
     try {
@@ -100,6 +101,17 @@ ClassMethod Me() As %Status
 {
     try {
         write ##class(BasketOdds.API.Session).Me().%ToJSON()
+    } catch ex {
+        do ..Fail(ex)
+    }
+    quit $$$OK
+}
+
+/// GET /openapi.json: the API described in OpenAPI 3, from the route map (DPI-I-767).
+ClassMethod OpenAPI() As %Status
+{
+    try {
+        write ##class(BasketOdds.API.Docs).Spec().%ToJSON()
     } catch ex {
         do ..Fail(ex)
     }

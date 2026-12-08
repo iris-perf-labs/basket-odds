@@ -66,6 +66,11 @@ Method TestExplain()
     do $$$AssertStatusOK(##class(BasketOdds.Setup.ExplainCheck).Run(), "Every number in the API answers has an explanation")
 }
 
+Method TestDocs()
+{
+    do $$$AssertStatusOK(##class(BasketOdds.Setup.DocsCheck).Run(), "The API documentation lists every route and nothing else, and its page is served")
+}
+
 Method TestUndo()
 {
     do $$$AssertStatusOK(##class(BasketOdds.Setup.UndoCheck).Run(), "Undo writes a new record, reopens or cancels, and refuses what SCO already has")

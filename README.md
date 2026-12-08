@@ -30,6 +30,9 @@ sh scripts/smoke.sh         # waits for the app, then prints SMOKE: OK
 
 - Management Portal: http://localhost:52773/csp/sys/UtilHome.csp (SuperUser, `BO_ADMIN_PASSWORD`)
 - API: http://localhost:52773/api/basketodds/v1/status (viewer or sam, `BO_DEMO_PASSWORD`)
+- API documentation you can run: http://localhost:52773/basketodds/api-docs/index.html (sign in
+  on the page as viewer or sam); the same description for Postman or Swagger UI is
+  `/api/basketodds/v1/openapi.json`
 
 Demo users: `sam` (planner, can approve) and `viewer` (reads only). No default password survives
 the build.
@@ -41,7 +44,7 @@ the build.
 | The simulation engine (plain Python, tested with pytest) | `src/python/basketodds/` |
 | How it runs inside IRIS (Embedded Python) | `src/BasketOdds/Engine/Odds.cls` |
 | Installer and the checks it runs at build time | `src/BasketOdds/Setup/` |
-| REST API | `src/BasketOdds/API/REST.cls` |
+| REST API | `src/BasketOdds/API/REST.cls`, every route described in `src/BasketOdds/API/Docs.cls` |
 | Backtest of the odds | `src/BasketOdds/Engine/Backtest.cls`, `/backtest` |
 | Data health rules | `src/BasketOdds/Engine/Health.cls`, `/health` |
 | Approvals, undo, audit trail and SCO issues | `src/BasketOdds/Engine/Actions.cls`, `/actions`, `/actions/{uid}/undo` |
@@ -66,7 +69,8 @@ the build.
 
 ## Tests
 
-- `sh scripts/smoke.sh`: 36 checks against the running app, reads and refusals.
+- `sh scripts/smoke.sh`: 54 checks against the running app, reads and refusals, plus every GET
+  example of the API description.
 - `sh scripts/unit-tests.sh`: the installer checks as IRIS `%UnitTest`, one line per test.
 - `pytest tests/python`: the engine outside IRIS.
 
@@ -87,6 +91,7 @@ against their own run summary, backtest, data health, approvals, shaped purchase
 | IPM | `module.xml`, verified on a clean SCO |
 | BI visualization | six SQL views for Power BI, see docs/POWERBI.md |
 | Community Idea DPI-I-978, audit trail at the field level | every change to a purchase or a goal is kept field by field (old value, new value, who, when), also changes made by SQL; the rows cannot be edited or deleted, and the detail of an action or goal lists them as `fieldHistory` |
+| Community Idea DPI-I-767, interactive API documentation | `/openapi.json` describes every route in OpenAPI 3, built from the real route map; the page `/basketodds/api-docs/index.html` signs in and runs each route with its example, and every field of the answer shows its meaning. A check fails the build if a route is missing from the description or the description lists a route that does not exist |
 
 ## Choices we made
 

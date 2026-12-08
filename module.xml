@@ -10,6 +10,7 @@
       <SourcesRoot>src</SourcesRoot>
       <Resource Name="BasketOdds.PKG"/>
       <FileCopy Name="src/python/" Target="${mgrdir}basket-odds/src/python/"/>
+      <FileCopy Name="src/web/" Target="${mgrdir}basket-odds/src/web/"/>
       <FileCopy Name="scripts/" Target="${mgrdir}basket-odds/scripts/"/>
       <FileCopy Name="data/" Target="${mgrdir}basket-odds/data/"/>
       <Invoke Class="BasketOdds.Setup.Installer" Method="Package" Phase="Activate" When="After" CheckStatus="true">
