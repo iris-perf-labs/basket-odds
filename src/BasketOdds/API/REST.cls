@@ -11,7 +11,8 @@ Parameter HandleCorsRequest = 0;
 XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
 {
 <Routes>
-  <Route Url="/lots/next" Method="GET" Call="NextLot"/>
+  <Route Url="/status" Method="GET" Call="Status"/>
+<Route Url="/lots/next" Method="GET" Call="NextLot"/>
   <Route Url="/goal" Method="GET" Call="Goal"/>
   <Route Url="/shelf" Method="GET" Call="Shelf"/>
   <Route Url="/buy" Method="GET" Call="Buy"/>
@@ -67,6 +68,27 @@ ClassMethod NextLot() As %Status
             $get(%request.Data("asOf", 1)),
             $get(%request.Data("minDays", 1)),
             $get(%request.Data("location", 1)))
+        write answer.%ToJSON()
+    } catch ex {
+        do ..Fail(ex)
+    }
+    quit $$$OK
+}
+
+/// GET /status: what the container healthcheck and smoke.sh call. Ready means the database
+/// answers and the engine has a run and a data health check to show; otherwise 503 with what is
+/// missing.
+ClassMethod Status() As %Status
+{
+    try {
+        set run = ##class(BasketOdds.Engine.Odds).LatestRun()
+        set health = ##class(BasketOdds.Engine.Health).LatestRun()
+        set answer = {"ready": (run && (health '= "")), "asOf": (##class(BasketOdds.Config).AsOfText()), "oddsRun": (run), "dataHealthAt": (health), "user": ($username)}
+        do answer.%Set("ready", answer.ready, "boolean")
+        if 'answer.ready {
+            set %response.Status = "503 Service Unavailable"
+            set answer.missing = $select('run: "no simulation run yet", 1: "no data health check yet")
+        }
         write answer.%ToJSON()
     } catch ex {
         do ..Fail(ex)

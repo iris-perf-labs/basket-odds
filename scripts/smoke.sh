@@ -1,0 +1,57 @@
+#!/bin/sh
+# Smoke test: run it after "docker compose up -d". It says OK, or which check failed.
+# Reads the passwords from .env. Writes nothing: the write checks are all refusals.
+#   sh scripts/smoke.sh            (uses WEB_PORT from .env, default 52773)
+cd "$(dirname "$0")/.." || exit 1
+[ -f .env ] || { echo "FAIL: no .env (copy .env.example to .env and build first)"; exit 1; }
+set -a; . ./.env; set +a
+BASE="http://localhost:${WEB_PORT:-52773}/api/basketodds/v1"
+FAILS=0
+
+check() { # name, expected http code, curl arguments...
+    name=$1; want=$2; shift 2
+    got=$(curl -s -o /tmp/smoke.out -w '%{http_code}' -m 60 "$@")
+    if [ "$got" = "$want" ]; then
+        echo "ok    $name ($got)"
+    else
+        echo "FAIL  $name: expected $want, got $got $(head -c 160 /tmp/smoke.out)"
+        FAILS=$((FAILS + 1))
+    fi
+}
+
+echo "Basket Odds smoke test against $BASE"
+i=0
+until curl -s -m 10 -u "viewer:$BO_DEMO_PASSWORD" "$BASE/status" | grep -q '"ready":true'; do
+    code=$(curl -s -o /dev/null -w '%{http_code}' -m 10 -u "viewer:$BO_DEMO_PASSWORD" "$BASE/status")
+    [ "$code" = 401 ] && { echo "FAIL  the password in .env is not the one the image was built with: run docker compose build again"; exit 1; }
+    i=$((i + 1))
+    [ $i -gt 30 ] && { echo "FAIL  not ready after 5 minutes: $(curl -s -m 10 -u "viewer:$BO_DEMO_PASSWORD" "$BASE/status")"; exit 1; }
+    echo "      waiting for the app to be ready..."; sleep 10
+done
+
+V="viewer:$BO_DEMO_PASSWORD"
+J="Content-Type: application/json"
+check "status, ready"                 200 -u "$V" "$BASE/status"
+for route in "shelf" "buy?item=PART008" "backtest" "health" "actions" "goals" \
+             "lots/next?item=PART008" "goal?product=PROD001&baskets=100&by=2026-12-18"; do
+    check "read $route" 200 -u "$V" "$BASE/$route"
+done
+check "no password is refused"        401 "$BASE/status"
+check "wrong password is refused"     401 -u "viewer:wrong-password" "$BASE/status"
+check "default SYS password is gone"  401 -u "SuperUser:SYS" "$BASE/status"
+check "viewer cannot approve"         403 -u "$V" -H "$J" -d '{"kind":"discard","ref":"x","decision":"approve"}' "$BASE/actions"
+check "viewer cannot save a goal"     403 -u "$V" -H "$J" -d '{"product":"PROD001","baskets":5,"by":"2026-12-18"}' "$BASE/goals"
+check "form posts are refused"        415 -u "sam:$BO_DEMO_PASSWORD" -d 'kind=discard' "$BASE/actions"
+check "other origins are refused"     403 -u "sam:$BO_DEMO_PASSWORD" -H "$J" -H "Origin: https://elsewhere.example" -d '{}' "$BASE/actions"
+check "bad input gets a reason"       400 -u "sam:$BO_DEMO_PASSWORD" -H "$J" -d '{"kind":"nothing"}' "$BASE/actions"
+check "unknown action is a 404"       404 -u "$V" "$BASE/actions/BO-NONE-00000"
+
+headers=$(curl -s -D - -o /dev/null -u "$V" "$BASE/status" | tr 'A-Z' 'a-z')
+for h in "x-content-type-options: nosniff" "frame-ancestors 'none'" "referrer-policy: no-referrer"; do
+    case "$headers" in
+        *"$h"*) echo "ok    header $h" ;;
+        *) echo "FAIL  header $h missing"; FAILS=$((FAILS + 1)) ;;
+    esac
+done
+
+if [ $FAILS -eq 0 ]; then echo "SMOKE: OK"; else echo "SMOKE: $FAILS FAILED"; exit 1; fi

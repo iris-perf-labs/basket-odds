@@ -8,6 +8,16 @@ services:
     image: basket-odds:local
     container_name: basket-odds
     restart: unless-stopped
+    environment:
+      # Only for the healthcheck below, which calls the API as the read-only demo user.
+      BO_DEMO_PASSWORD: ${BO_DEMO_PASSWORD}
+    healthcheck:
+      # Healthy only when our API answers ready, not when the container merely runs.
+      test: ["CMD-SHELL", "curl -fsS -m 10 -u \"viewer:$$BO_DEMO_PASSWORD\" http://localhost:52773/api/basketodds/v1/status | grep -q '\"ready\":true'"]
+      interval: 30s
+      timeout: 15s
+      start_period: 120s
+      retries: 3
     ports:
       # Web: Basket Odds page, REST API and Management Portal
       - "127.0.0.1:${WEB_PORT:-52773}:52773"

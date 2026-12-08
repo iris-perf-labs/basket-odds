@@ -923,3 +923,20 @@ responder lista vazia como se nao houvesse nada. Toda consulta dinamica da API p
 ajudante que transforma erro de SQL em erro da rota. Teste negativo: tirando a permissao de leitura
 do esquema do app, health, goals, actions e shelf passam a responder 500 com a causa no log do IRIS;
 devolvendo a permissao, 200 de novo.
+
+## Etapa 9, parte 3: healthcheck pela API e smoke test para o jurado
+
+Nova rota GET /status: responde pronto so quando existe uma rodada da simulacao e uma checagem de
+saude dos dados; senao 503 dizendo o que falta. O healthcheck do container chama essa rota com o
+usuario de leitura. Assim o container so fica "healthy" quando a nossa API responde de verdade, nao
+quando o processo apenas esta de pe.
+
+scripts/smoke.sh: o jurado roda depois de subir e recebe OK ou o item que falhou. Espera o app ficar
+pronto, le todas as rotas, confere as recusas (sem senha, senha errada, senha SYS de fabrica, viewer
+aprovando ou salvando meta, formulario comum, outra origem, entrada ruim, acao que nao existe) e os
+cabecalhos de seguranca. Nao grava nada: toda checagem de escrita e uma recusa. 21 itens, OK.
+Testes negativos: com a senha errada no .env ele falha na hora e diz para refazer o build; sem nada
+na porta ele fica esperando e desiste depois de 5 minutos.
+
+Tropeco: o script saiu com fim de linha do Windows e o shell nao leu. O repositorio ja normaliza
+para LF no git; o arquivo local foi corrigido.
