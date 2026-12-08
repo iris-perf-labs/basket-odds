@@ -155,11 +155,36 @@ def literal(value):
     return {"expr": {"Literal": {"Value": value}}}
 
 
-def visual(vid, x, y, w, h, vtype, roles, title, sort=None):
+# Colours of the app (prototype v3, light mode), so the report reads like the screens
+INK, INK2, BG, LINE = "#101418", "#4b5563", "#f4f5f7", "#e3e6ea"
+BRAND, GOOD, WARN, CRIT, MUTED = "#1d5fd1", "#0aac23", "#fbb315", "#dc3c3d", "#5e5e5a"
+GOOD_INK, WARN_INK, CRIT_INK = "#067a18", "#8a5a00", "#b02a2b"
+
+
+def color(hex_):
+    return {"solid": {"color": literal("'" + hex_ + "'")}}
+
+
+def label(name):
+    """CommittedShip -> Committed ship, so the table headers read as words."""
+    out = ""
+    for i, ch in enumerate(name):
+        out += (" " + ch.lower()) if ch.isupper() and i and not name[i - 1].isupper() else ch
+    return out.replace("Order id", "Order").replace("On line", "On the line").replace("Under21", "Under 21")
+
+
+def proj(field, table, name, display=None):
+    p = {"field": field, "queryRef": table + "." + name, "nativeQueryRef": name}
+    if display or "Column" in field:
+        p["displayName"] = display or label(name)
+    return p
+
+
+def visual(vid, x, y, w, h, vtype, roles, title, sort=None, objects=None):
     query = {"queryState": {role: {"projections": items} for role, items in roles.items()}}
     if sort:
         query["sortDefinition"] = {"sort": [sort], "isDefaultSort": False}
-    return {
+    v = {
         "$schema": SCHEMA + "/item/report/definition/visualContainer/2.0.0/schema.json",
         "name": vid,
         "position": {"x": x, "y": y, "z": 0, "width": w, "height": h},
@@ -167,70 +192,117 @@ def visual(vid, x, y, w, h, vtype, roles, title, sort=None):
             "visualType": vtype,
             "query": query,
             "visualContainerObjects": {"title": [{"properties": {
-                "show": literal("true"), "text": literal("'" + title.replace("'", "''") + "'")}}]},
+                "show": literal("true" if title else "false"),
+                "text": literal("'" + (title or "").replace("'", "''") + "'")}}]},
             "drillFilterOtherVisuals": True,
         },
     }
-
-
-def card(vid, x, y, table, name, title=None):
-    v = visual(vid, x, y, 240, 110, "card", {"Values": [proj(meas(table, name), table, name)]}, title or name)
-    # Full value ($885,010), not a display unit the reader's locale picks for it
-    v["visual"]["objects"] = {"labels": [{"properties": {"labelDisplayUnits": literal("1D")}}]}
+    if objects:
+        v["visual"]["objects"] = objects
     return v
 
 
+def header(title, line):
+    """Page title and the decision the page helps with."""
+    run = lambda text, size, ink, bold: {"value": text, "textStyle": {
+        "fontFamily": "Segoe UI Semibold" if bold else "Segoe UI", "fontSize": size, "color": ink}}
+    return {
+        "$schema": SCHEMA + "/item/report/definition/visualContainer/2.0.0/schema.json",
+        "name": "header",
+        "position": {"x": 24, "y": 6, "z": 0, "width": 1232, "height": 78},
+        "visual": {"visualType": "textbox", "objects": {"general": [{"properties": {"paragraphs": [
+            {"textRuns": [run(title, "20pt", INK, True)]},
+            {"textRuns": [run(line, "11pt", INK2, False)]}]}}]},
+            "visualContainerObjects": {"background": [{"properties": {"show": literal("false")}}],
+                                       "border": [{"properties": {"show": literal("false")}}],
+                                       "padding": [{"properties": {"top": literal("0D"), "bottom": literal("0D"),
+                                                                   "left": literal("0D"), "right": literal("0D")}}]}},
+    }
+
+
+CARD_Y, CARD_H, BODY_Y = 90, 96, 202
+
+
+def cards(prefix, specs):
+    """A row of cards across the page; specs are (table, measure, ink or None)."""
+    gap, width = 16, 1232
+    w = (width - gap * (len(specs) - 1)) / len(specs)
+    out = []
+    for i, (table, name, ink) in enumerate(specs):
+        # Full value ($885,010), not a display unit the reader's locale picks for it
+        props = {"labelDisplayUnits": literal("1D")}
+        if ink:
+            props["color"] = color(ink)
+        out.append(visual(prefix + str(i + 1), round(24 + i * (w + gap)), CARD_Y, round(w), CARD_H, "card",
+                          {"Values": [proj(meas(table, name), table, name)]}, None,
+                          objects={"labels": [{"properties": props}]}))
+    return out
+
+
+def series_colors(table, pairs):
+    return {"dataPoint": [{"properties": {"fill": color(c)}, "selector": {"metadata": table + "." + m}}
+                          for m, c in pairs]}
+
+
+def value_colors(table, column, pairs):
+    return {"dataPoint": [{"properties": {"fill": color(c)}, "selector": {"data": [{"scopeId": {"Comparison": {
+        "ComparisonKind": 0, "Left": col(table, column), "Right": {"Literal": {"Value": "'" + v + "'"}}}}}]}}
+        for v, c in pairs]}
+
+
 def page_this_week():
-    v = [
-        card("c1", 20, 20, "Orders", "Open orders"),
-        card("c2", 270, 20, "Orders", "Orders expected on time"),
-        card("c3", 520, 20, "Orders", "Orders already late"),
-        card("c4", 770, 20, "PlanWeeks", "Plan on time share", "Demand plan on time"),
-        card("c5", 1020, 20, "ShelfLoss", "Expiring unused value", "Stock expiring unused"),
-        visual("bands", 20, 150, 400, 550, "clusteredBarChart", {
-            "Category": [proj(col("Orders", "ChanceBand"), "Orders", "ChanceBand")],
+    v = [header("This week", "Which open orders will miss their ship date, and the part that holds each one.")]
+    v += cards("c", [("Orders", "Open orders", None), ("Orders", "Orders expected on time", GOOD_INK),
+                     ("Orders", "Orders already late", CRIT_INK), ("PlanWeeks", "Plan on time share", None),
+                     ("ShelfLoss", "Expiring unused value", CRIT_INK)])
+    v += [
+        visual("bands", 24, BODY_Y, 400, 502, "clusteredBarChart", {
+            "Category": [proj(col("Orders", "ChanceBand"), "Orders", "ChanceBand", "Chance to ship on time")],
             "Y": [proj(meas("Orders", "Baskets in open orders"), "Orders", "Baskets in open orders")]},
-            "Baskets in open orders by chance to ship on time"),
-        visual("orders", 440, 150, 820, 550, "tableEx", {"Values": [
+            "Baskets in open orders, by chance to ship on time",
+            objects=value_colors("Orders", "ChanceBand", [("Safe", GOOD), ("At risk", WARN),
+                                                          ("Unlikely", CRIT), ("Late", MUTED)])),
+        visual("orders", 440, BODY_Y, 816, 502, "tableEx", {"Values": [
             proj(col("Orders", n), "Orders", n) for n in
-            ("OrderId", "Customer", "CommittedShip", "Baskets", "ChanceOnTime", "LikelyShip", "HeldBy")]},
-            "Orders least likely to ship on time, and the part that holds them",
+            ("Customer", "CommittedShip", "Baskets", "ChanceOnTime", "LikelyShip", "HeldBy", "OrderId")]},
+            "Orders least likely to ship on time",
             sort={"field": col("Orders", "ChanceOnTime"), "direction": "Ascending"}),
     ]
     return "this-week", "This week", v
 
 
 def page_plan():
-    v = [
-        card("p1", 20, 20, "PlanWeeks", "Plan baskets"),
-        card("p2", 270, 20, "PlanWeeks", "Plan on time"),
-        card("p3", 520, 20, "PlanWeeks", "Plan late"),
-        card("p4", 770, 20, "PlanWeeks", "Plan with no parts"),
-        visual("weeks", 20, 150, 820, 550, "columnChart", {
-            "Category": [proj(col("PlanWeeks", "WeekStart"), "PlanWeeks", "WeekStart")],
+    v = [header("Demand plan", "Week by week, how many planned baskets ship on time, late, or not at all for lack of parts.")]
+    v += cards("p", [("PlanWeeks", "Plan baskets", None), ("PlanWeeks", "Plan on time", GOOD_INK),
+                     ("PlanWeeks", "Plan late", WARN_INK), ("PlanWeeks", "Plan with no parts", CRIT_INK)])
+    v += [
+        visual("weeks", 24, BODY_Y, 816, 502, "columnChart", {
+            "Category": [proj(col("PlanWeeks", "WeekStart"), "PlanWeeks", "WeekStart", "Week")],
             "Y": [proj(meas("PlanWeeks", n), "PlanWeeks", n) for n in ("Plan on time", "Plan late", "Plan with no parts")]},
-            "Demand plan by week: on time, late, no parts"),
-        visual("basket", 860, 150, 400, 260, "slicer", {
+            "Planned baskets per week",
+            objects=dict(series_colors("PlanWeeks", [("Plan on time", GOOD), ("Plan late", WARN), ("Plan with no parts", CRIT)]),
+                         # one bar per week, not a day-by-day time axis with gaps between the weeks
+                         categoryAxis=[{"properties": {"axisType": literal("'Categorical'")}}])),
+        visual("basket", 856, BODY_Y, 400, 236, "slicer", {
             "Values": [proj(col("PlanWeeks", "Basket"), "PlanWeeks", "Basket")]}, "Basket"),
-        visual("short", 860, 430, 400, 270, "tableEx", {"Values": [
+        visual("short", 856, BODY_Y + 252, 400, 250, "tableEx", {"Values": [
             proj(col("PlanWeeks", n), "PlanWeeks", n) for n in ("Basket", "WeekStart", "ShortPart")]},
-            "Part that runs short, by basket and week"),
+            "Part that runs short"),
     ]
     return "demand-plan", "Demand plan", v
 
 
 def page_buy():
-    v = [
-        card("b1", 20, 20, "BuyPlan", "Purchases to place"),
-        card("b2", 270, 20, "BuyPlan", "Purchase value"),
-        card("b3", 520, 20, "LineCuts", "Lines to cut", "Open purchase lines to cut"),
-        card("b4", 770, 20, "LineCuts", "Value cut", "Value of the cuts"),
-        visual("buy", 20, 150, 1240, 250, "tableEx", {"Values": [
+    v = [header("Buy and cut", "Place these purchases by their order-by date, and cut these open lines before the stock expires.")]
+    v += cards("b", [("BuyPlan", "Purchases to place", None), ("BuyPlan", "Purchase value", None),
+                     ("LineCuts", "Lines to cut", None), ("LineCuts", "Value cut", GOOD_INK)])
+    v += [
+        visual("buy", 24, BODY_Y, 1232, 220, "tableEx", {"Values": [
             proj(col("BuyPlan", n), "BuyPlan", n) for n in
             ("Part", "Supplier", "OrderBy", "ArriveBy", "Units", "OrderValue", "CoversTo")]},
             "What to buy, from whom and by when",
             sort={"field": col("BuyPlan", "OrderBy"), "direction": "Ascending"}),
-        visual("cuts", 20, 420, 1240, 280, "tableEx", {"Values": [
+        visual("cuts", 24, BODY_Y + 236, 1232, 266, "tableEx", {"Values": [
             proj(col("LineCuts", n), "LineCuts", n) for n in
             ("Part", "Supplier", "Ships", "OnLine", "Cut", "Keep", "CutValue")]},
             "Open purchase lines to reduce: these units would expire before any basket uses them",
@@ -240,18 +312,60 @@ def page_buy():
 
 
 def page_shelf():
-    v = [
-        card("s1", 20, 20, "ShelfLoss", "Expired value"),
-        card("s2", 270, 20, "ShelfLoss", "Under 21 days value", "Under 21 days of shelf life"),
-        card("s3", 520, 20, "ShelfLoss", "Expiring unused value", "Expiring unused by the horizon"),
-        visual("loss", 20, 150, 1240, 550, "clusteredBarChart", {
+    v = [header("Shelf life", "Where stock money expires before a basket uses it.")]
+    v += cards("s", [("ShelfLoss", "Expired value", MUTED), ("ShelfLoss", "Under 21 days value", WARN_INK),
+                     ("ShelfLoss", "Expiring unused value", CRIT_INK)])
+    v += [
+        visual("loss", 24, BODY_Y, 1232, 502, "clusteredBarChart", {
             "Category": [proj(col("ShelfLoss", "Item"), "ShelfLoss", "Item")],
             "Y": [proj(meas("ShelfLoss", n), "ShelfLoss", n) for n in
                   ("Expired value", "Under 21 days value", "Expiring unused value")]},
-            "Where the money expires, by item",
-            sort={"field": meas("ShelfLoss", "Expiring unused value"), "direction": "Descending"}),
+            "Value by item",
+            sort={"field": meas("ShelfLoss", "Expiring unused value"), "direction": "Descending"},
+            objects=series_colors("ShelfLoss", [("Expired value", MUTED), ("Under 21 days value", WARN),
+                                                ("Expiring unused value", CRIT)])),
     ]
     return "shelf-life", "Shelf life", v
+
+
+def theme():
+    solid = lambda c: {"solid": {"color": c}}
+    return {
+        "name": "Basket Odds",
+        "dataColors": [BRAND, GOOD, WARN, CRIT, MUTED, "#6aabf1", "#8a5a00", "#067a18"],
+        "good": GOOD, "neutral": WARN, "bad": CRIT,
+        "foreground": INK, "foregroundNeutralSecondary": INK2, "foregroundNeutralTertiary": "#7d8590",
+        "background": "#ffffff", "backgroundLight": BG, "backgroundNeutral": LINE, "tableAccent": BRAND,
+        "textClasses": {
+            "callout": {"fontSize": 28, "fontFace": "Segoe UI Semibold", "color": INK},
+            "title": {"fontSize": 11, "fontFace": "Segoe UI Semibold", "color": INK},
+            "header": {"fontSize": 11, "fontFace": "Segoe UI Semibold", "color": INK},
+            "label": {"fontSize": 10, "fontFace": "Segoe UI", "color": INK2},
+        },
+        "visualStyles": {
+            "page": {"*": {"background": [{"color": solid(BG), "transparency": 0}],
+                           "outspace": [{"color": solid(BG), "transparency": 0}]}},
+            "*": {"*": {
+                "background": [{"show": True, "color": solid("#ffffff"), "transparency": 0}],
+                "border": [{"show": True, "color": solid(LINE), "radius": 10}],
+                "dropShadow": [{"show": False}],
+                "padding": [{"top": 10, "bottom": 10, "left": 14, "right": 14}],
+                "title": [{"fontColor": solid(INK), "fontSize": 11, "fontFamily": "Segoe UI Semibold"}],
+            }},
+            "card": {"*": {"categoryLabels": [{"show": True, "fontSize": 10, "color": solid(INK2)}]}},
+            "tableEx": {"*": {
+                "grid": [{"gridVertical": False, "gridHorizontal": True, "gridHorizontalColor": solid("#ececec"),
+                          "rowPadding": 4, "outlineColor": solid(LINE)}],
+                "columnHeaders": [{"fontColor": solid(INK2), "backColor": solid("#ffffff"), "fontSize": 9,
+                                   "fontFamily": "Segoe UI Semibold"}],
+                "values": [{"fontColorPrimary": solid(INK), "backColorPrimary": solid("#ffffff"),
+                            "fontColorSecondary": solid(INK), "backColorSecondary": solid("#f8f9fb"),
+                            "fontSize": 9}],
+            }},
+            "slicer": {"*": {"items": [{"fontColor": solid(INK), "textSize": 10}],
+                             "header": [{"show": False}]}},
+        },
+    }
 
 
 def report(base):
@@ -265,8 +379,14 @@ def report(base):
     d = base / "definition"
     write_json(d / "version.json", {"$schema": SCHEMA + "/item/report/definition/versionMetadata/1.0.0/schema.json",
                                     "version": "2.0.0"})
-    write_json(d / "report.json", {"$schema": SCHEMA + "/item/report/definition/report/3.0.0/schema.json",
-                                   "themeCollection": {}})
+    write_json(base / "StaticResources" / "RegisteredResources" / "BasketOdds.json", theme())
+    versions = {"visual": "2.0.0", "report": "3.0.0", "page": "2.0.0"}
+    write_json(d / "report.json", {
+        "$schema": SCHEMA + "/item/report/definition/report/3.0.0/schema.json",
+        "themeCollection": {"customTheme": {"name": "BasketOdds.json", "reportVersionAtImport": versions,
+                                            "type": "RegisteredResources"}},
+        "resourcePackages": [{"name": "RegisteredResources", "type": "RegisteredResources",
+                              "items": [{"name": "BasketOdds.json", "path": "BasketOdds.json", "type": "CustomTheme"}]}]})
     pages = [page_this_week(), page_plan(), page_buy(), page_shelf()]
     write_json(d / "pages" / "pages.json", {
         "$schema": SCHEMA + "/item/report/definition/pagesMetadata/1.0.0/schema.json",

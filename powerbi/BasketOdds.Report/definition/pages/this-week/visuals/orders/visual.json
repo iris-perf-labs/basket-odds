@@ -3,10 +3,10 @@
   "name": "orders",
   "position": {
     "x": 440,
-    "y": 150,
+    "y": 202,
     "z": 0,
-    "width": 820,
-    "height": 550
+    "width": 816,
+    "height": 502
   },
   "visual": {
     "visualType": "tableEx",
@@ -22,25 +22,12 @@
                       "Entity": "Orders"
                     }
                   },
-                  "Property": "OrderId"
-                }
-              },
-              "queryRef": "Orders.OrderId",
-              "nativeQueryRef": "OrderId"
-            },
-            {
-              "field": {
-                "Column": {
-                  "Expression": {
-                    "SourceRef": {
-                      "Entity": "Orders"
-                    }
-                  },
                   "Property": "Customer"
                 }
               },
               "queryRef": "Orders.Customer",
-              "nativeQueryRef": "Customer"
+              "nativeQueryRef": "Customer",
+              "displayName": "Customer"
             },
             {
               "field": {
@@ -54,7 +41,8 @@
                 }
               },
               "queryRef": "Orders.CommittedShip",
-              "nativeQueryRef": "CommittedShip"
+              "nativeQueryRef": "CommittedShip",
+              "displayName": "Committed ship"
             },
             {
               "field": {
@@ -68,7 +56,8 @@
                 }
               },
               "queryRef": "Orders.Baskets",
-              "nativeQueryRef": "Baskets"
+              "nativeQueryRef": "Baskets",
+              "displayName": "Baskets"
             },
             {
               "field": {
@@ -82,7 +71,8 @@
                 }
               },
               "queryRef": "Orders.ChanceOnTime",
-              "nativeQueryRef": "ChanceOnTime"
+              "nativeQueryRef": "ChanceOnTime",
+              "displayName": "Chance on time"
             },
             {
               "field": {
@@ -96,7 +86,8 @@
                 }
               },
               "queryRef": "Orders.LikelyShip",
-              "nativeQueryRef": "LikelyShip"
+              "nativeQueryRef": "LikelyShip",
+              "displayName": "Likely ship"
             },
             {
               "field": {
@@ -110,7 +101,23 @@
                 }
               },
               "queryRef": "Orders.HeldBy",
-              "nativeQueryRef": "HeldBy"
+              "nativeQueryRef": "HeldBy",
+              "displayName": "Held by"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Orders"
+                    }
+                  },
+                  "Property": "OrderId"
+                }
+              },
+              "queryRef": "Orders.OrderId",
+              "nativeQueryRef": "OrderId",
+              "displayName": "Order"
             }
           ]
         }
@@ -148,7 +155,7 @@
             "text": {
               "expr": {
                 "Literal": {
-                  "Value": "'Orders least likely to ship on time, and the part that holds them'"
+                  "Value": "'Orders least likely to ship on time'"
                 }
               }
             }

@@ -2,11 +2,11 @@
   "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
   "name": "buy",
   "position": {
-    "x": 20,
-    "y": 150,
+    "x": 24,
+    "y": 202,
     "z": 0,
-    "width": 1240,
-    "height": 250
+    "width": 1232,
+    "height": 220
   },
   "visual": {
     "visualType": "tableEx",
@@ -26,7 +26,8 @@
                 }
               },
               "queryRef": "BuyPlan.Part",
-              "nativeQueryRef": "Part"
+              "nativeQueryRef": "Part",
+              "displayName": "Part"
             },
             {
               "field": {
@@ -40,7 +41,8 @@
                 }
               },
               "queryRef": "BuyPlan.Supplier",
-              "nativeQueryRef": "Supplier"
+              "nativeQueryRef": "Supplier",
+              "displayName": "Supplier"
             },
             {
               "field": {
@@ -54,7 +56,8 @@
                 }
               },
               "queryRef": "BuyPlan.OrderBy",
-              "nativeQueryRef": "OrderBy"
+              "nativeQueryRef": "OrderBy",
+              "displayName": "Order by"
             },
             {
               "field": {
@@ -68,7 +71,8 @@
                 }
               },
               "queryRef": "BuyPlan.ArriveBy",
-              "nativeQueryRef": "ArriveBy"
+              "nativeQueryRef": "ArriveBy",
+              "displayName": "Arrive by"
             },
             {
               "field": {
@@ -82,7 +86,8 @@
                 }
               },
               "queryRef": "BuyPlan.Units",
-              "nativeQueryRef": "Units"
+              "nativeQueryRef": "Units",
+              "displayName": "Units"
             },
             {
               "field": {
@@ -96,7 +101,8 @@
                 }
               },
               "queryRef": "BuyPlan.OrderValue",
-              "nativeQueryRef": "OrderValue"
+              "nativeQueryRef": "OrderValue",
+              "displayName": "Order value"
             },
             {
               "field": {
@@ -110,7 +116,8 @@
                 }
               },
               "queryRef": "BuyPlan.CoversTo",
-              "nativeQueryRef": "CoversTo"
+              "nativeQueryRef": "CoversTo",
+              "displayName": "Covers to"
             }
           ]
         }

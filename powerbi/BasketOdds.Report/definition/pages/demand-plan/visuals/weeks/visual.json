@@ -2,11 +2,11 @@
   "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
   "name": "weeks",
   "position": {
-    "x": 20,
-    "y": 150,
+    "x": 24,
+    "y": 202,
     "z": 0,
-    "width": 820,
-    "height": 550
+    "width": 816,
+    "height": 502
   },
   "visual": {
     "visualType": "columnChart",
@@ -26,7 +26,8 @@
                 }
               },
               "queryRef": "PlanWeeks.WeekStart",
-              "nativeQueryRef": "WeekStart"
+              "nativeQueryRef": "WeekStart",
+              "displayName": "Week"
             }
           ]
         },
@@ -92,7 +93,7 @@
             "text": {
               "expr": {
                 "Literal": {
-                  "Value": "'Demand plan by week: on time, late, no parts'"
+                  "Value": "'Planned baskets per week'"
                 }
               }
             }
@@ -100,6 +101,77 @@
         }
       ]
     },
-    "drillFilterOtherVisuals": true
+    "drillFilterOtherVisuals": true,
+    "objects": {
+      "dataPoint": [
+        {
+          "properties": {
+            "fill": {
+              "solid": {
+                "color": {
+                  "expr": {
+                    "Literal": {
+                      "Value": "'#0aac23'"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "selector": {
+            "metadata": "PlanWeeks.Plan on time"
+          }
+        },
+        {
+          "properties": {
+            "fill": {
+              "solid": {
+                "color": {
+                  "expr": {
+                    "Literal": {
+                      "Value": "'#fbb315'"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "selector": {
+            "metadata": "PlanWeeks.Plan late"
+          }
+        },
+        {
+          "properties": {
+            "fill": {
+              "solid": {
+                "color": {
+                  "expr": {
+                    "Literal": {
+                      "Value": "'#dc3c3d'"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "selector": {
+            "metadata": "PlanWeeks.Plan with no parts"
+          }
+        }
+      ],
+      "categoryAxis": [
+        {
+          "properties": {
+            "axisType": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Categorical'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
   }
 }

@@ -2,11 +2,11 @@
   "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
   "name": "p1",
   "position": {
-    "x": 20,
-    "y": 20,
+    "x": 24,
+    "y": 90,
     "z": 0,
-    "width": 240,
-    "height": 110
+    "width": 296,
+    "height": 96
   },
   "visual": {
     "visualType": "card",
@@ -39,14 +39,14 @@
             "show": {
               "expr": {
                 "Literal": {
-                  "Value": "true"
+                  "Value": "false"
                 }
               }
             },
             "text": {
               "expr": {
                 "Literal": {
-                  "Value": "'Plan baskets'"
+                  "Value": "''"
                 }
               }
             }

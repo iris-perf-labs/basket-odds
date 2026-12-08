@@ -1357,6 +1357,11 @@ Decisoes:
   parametros. Nenhuma regra mora no relatorio: tudo continua no IRIS, onde a API e os testes conferem.
 - O usuario e o viewer, que so le. O arquivo guarda os dados do ultimo refresh, nunca a senha.
 - Os cartoes mostram o valor inteiro ($885,010), nao a unidade que o idioma de quem abre escolheria.
+- Visual com as cores do app (tema proprio no projeto): fundo cinza claro, cartoes brancos, verde no
+  prazo, ambar em risco ou atrasado, vermelho sem pecas ou dinheiro perdido; cada pagina abre com o
+  titulo e a decisao que ela ajuda a tomar; colunas com nomes legiveis; uma barra por semana no plano.
+- Se o refresh parar com "License Violation", a edicao Community do IRIS ficou sem conexoes (o refresh
+  abre uma por tabela ao mesmo tempo): fechar outros clientes SQL e atualizar de novo.
 
 Conferencia: os cartoes batem com a API na mesma rodada (504 pedidos abertos, 308,9 esperados no
 prazo, 82 ja atrasados, 51,1% do plano no prazo, 4817,2 de 9425 cestas, $885,010 vencendo sem uso;

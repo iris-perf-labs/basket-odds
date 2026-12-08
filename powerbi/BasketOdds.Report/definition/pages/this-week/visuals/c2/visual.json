@@ -2,11 +2,11 @@
   "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
   "name": "c2",
   "position": {
-    "x": 270,
-    "y": 20,
+    "x": 274,
+    "y": 90,
     "z": 0,
-    "width": 240,
-    "height": 110
+    "width": 234,
+    "height": 96
   },
   "visual": {
     "visualType": "card",
@@ -39,14 +39,14 @@
             "show": {
               "expr": {
                 "Literal": {
-                  "Value": "true"
+                  "Value": "false"
                 }
               }
             },
             "text": {
               "expr": {
                 "Literal": {
-                  "Value": "'Orders expected on time'"
+                  "Value": "''"
                 }
               }
             }
@@ -63,6 +63,17 @@
               "expr": {
                 "Literal": {
                   "Value": "1D"
+                }
+              }
+            },
+            "color": {
+              "solid": {
+                "color": {
+                  "expr": {
+                    "Literal": {
+                      "Value": "'#067a18'"
+                    }
+                  }
                 }
               }
             }

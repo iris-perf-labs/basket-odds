@@ -32,6 +32,8 @@ same numbers as the API (`BasketOdds.Setup.BICheck`).
 Open it, then Transform data, Edit parameters if IRIS is not on `127.0.0.1:1972`
 (`IrisServer`, `IrisPort`), and Refresh. Power BI asks once for the ODBC user and password:
 `viewer` and `BO_DEMO_PASSWORD`. The file keeps the data of the last refresh, never the password.
+If a refresh stops with "License Violation", the IRIS Community edition has run out of
+connections (the refresh opens one per table at once): close other SQL clients and refresh again.
 
 | Page | What it shows |
 |---|---|
@@ -50,4 +52,6 @@ and the pages in PBIR, plain text a reviewer can read in a diff. `scripts/make-p
 that project from one list of tables, measures and visuals; open the `.pbip` in Power BI Desktop
 and save as `.pbix` to rebuild the file. The tables load with `Odbc.Query` and the InterSystems
 IRIS ODBC driver, one `SELECT * FROM BasketOdds_BI.<view>` each, so the report holds no logic of
-its own: every rule stays in IRIS, where the API and the tests check it.
+its own: every rule stays in IRIS, where the API and the tests check it. The look comes from a theme in the project
+(`StaticResources/RegisteredResources/BasketOdds.json`) with the colours of the app: green for on
+time, amber for at risk or late, red for no parts or money lost.

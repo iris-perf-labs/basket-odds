@@ -2,11 +2,11 @@
   "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
   "name": "basket",
   "position": {
-    "x": 860,
-    "y": 150,
+    "x": 856,
+    "y": 202,
     "z": 0,
     "width": 400,
-    "height": 260
+    "height": 236
   },
   "visual": {
     "visualType": "slicer",
@@ -26,7 +26,8 @@
                 }
               },
               "queryRef": "PlanWeeks.Basket",
-              "nativeQueryRef": "Basket"
+              "nativeQueryRef": "Basket",
+              "displayName": "Basket"
             }
           ]
         }
