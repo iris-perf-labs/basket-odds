@@ -980,3 +980,21 @@ mantem; o LOAD DATA da carga da base confirma o que grava aos poucos e encerra a
 isso o Package devolve o nivel que recebeu. Depois disso, nenhum erro do inicio ao fim.
 
 Build do zero do Docker com as mudancas: CHECK: OK.
+
+## Etapa 9, parte 6: views para Power BI
+
+O bonus de BI pede um relatorio externo ligado aos dados do SCO. O lado do app ficou pronto: seis
+views SQL no esquema BasketOdds_BI (pedidos com chance e faixa, plano por semana, compras, cortes de
+linha, perda por validade, metas), cada uma ja com os nomes de cliente, cesta, peca e fornecedor e
+lendo so a ultima rodada terminada da simulacao, para um relatorio nunca misturar duas rodadas.
+O usuario viewer, que so le, tem SELECT nelas e nao pode alterar. A porta do superserver ja era
+publicada so em 127.0.0.1. Passo a passo de conexao em docs/POWERBI.md.
+
+Conferencia nova no instalador e no %UnitTest: as views mostram o mesmo que a rodada da simulacao
+(504 pedidos, 308,9 esperados no prazo, 82 atrasados, 9425 cestas do plano, 6 compras, 25 cortes,
+perda projetada igual). Teste negativo: zerando dentro de uma transacao a chance de 422 pedidos, a
+conferencia falha com "on time 0.0 vs run 308.9"; desfeito, passa. Build do zero: CHECK: OK, smoke
+OK, 10 testes do IRIS passando.
+
+Falta o arquivo do relatorio (.pbix), que precisa do Power BI Desktop; anotado como pergunta em
+aberto. Tambem entrou o primeiro rascunho do README em ingles.

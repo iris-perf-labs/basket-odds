@@ -46,6 +46,11 @@ Method TestGoals()
     do $$$AssertStatusOK(##class(BasketOdds.Setup.GoalsCheck).Run(), "saved goals, rolled back")
 }
 
+Method TestBIViews()
+{
+    do $$$AssertStatusOK(##class(BasketOdds.Setup.BICheck).Run(), "BI views match the tables they read")
+}
+
 /// A query that fails must throw, never come back as an empty result.
 Method TestFailedQueryThrows()
 {

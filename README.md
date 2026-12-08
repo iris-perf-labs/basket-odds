@@ -1,0 +1,98 @@
+# Basket Odds
+
+**What are the odds each holiday basket ships on time, and what should Sam do today to raise them?**
+
+Basket Odds runs on InterSystems Supply Chain Orchestrator (SCO). Every morning it simulates the
+season day by day, 500 times, from the real SCO data: supplier delays drawn from each supplier's
+own history, lots leaving 21 days before they expire, purchase orders still to arrive, baskets
+exploded into parts by the bill of materials. Out come numbers Sam can act on:
+
+- the chance each open store order ships on its committed day, and the part that holds it;
+- what to buy, from whom, and by when, checked so that none of it expires unused;
+- open purchase lines to cut because the units would expire before any basket uses them;
+- a goal simulator: "1,500 Chocolate Deluxe baskets by Dec 23, can we?" with the answer, the
+  missing part and the last day to order it.
+
+Every suggestion is measured before Sam acts ("+81 baskets on time"), approved by a person, written
+to an audit trail and opened as an SCO issue. A backtest checks the odds against what really
+happened, and a data health page shows which SCO rows the numbers rest on.
+
+## Run it
+
+Needs Docker with Compose. The first build downloads the SCO image and the contest dataset
+(pinned commit, checked by SHA-256); after that everything runs offline.
+
+```sh
+cp .env.example .env        # then set your own two passwords in .env
+docker compose up -d --build
+sh scripts/smoke.sh         # waits for the app, then prints SMOKE: OK
+```
+
+- Management Portal: http://localhost:52773/csp/sys/UtilHome.csp (SuperUser, `BO_ADMIN_PASSWORD`)
+- API: http://localhost:52773/api/basketodds/v1/status (viewer or sam, `BO_DEMO_PASSWORD`)
+
+Demo users: `sam` (planner, can approve) and `viewer` (reads only). No default password survives
+the build.
+
+## For judges: where to look
+
+| What | Where |
+|---|---|
+| The simulation engine (plain Python, tested with pytest) | `src/python/basketodds/` |
+| How it runs inside IRIS (Embedded Python) | `src/BasketOdds/Engine/Odds.cls` |
+| Installer and the checks it runs at build time | `src/BasketOdds/Setup/` |
+| REST API | `src/BasketOdds/API/REST.cls` |
+| Backtest of the odds | `src/BasketOdds/Engine/Backtest.cls`, `/backtest` |
+| Data health rules | `src/BasketOdds/Engine/Health.cls`, `/health` |
+| Approvals, audit trail and SCO issues | `src/BasketOdds/Engine/Actions.cls`, `/actions` |
+| Build diary, in Portuguese (every decision and why) | `docs/DIARIO.md` |
+
+## The four contest tasks
+
+1. **Supplier on-time KPI**: a cube on SCO supply shipments and two Business KPIs, on time against
+   the requested date and against the committed date.
+2. **Next lot API**: `GET /api/basketodds/v1/lots/next?item=` picks first-expiring lots, skips
+   expired ones and the ones with fewer than 21 days left.
+3. **Humidity**: the Open-Meteo forecast for Harrisburg, PA comes in through an SCO Data
+   Integration pipeline (a snapshot keeps it offline), is estimated per warehouse zone, feeds a
+   Business KPI and opens one SCO issue per humid spell.
+4. **Dashboard**: SCO KPIs plus the Basket Odds page.
+
+## Tests
+
+- `sh scripts/smoke.sh`: 21 checks against the running app, reads and refusals.
+- `sh scripts/unit-tests.sh`: the installer checks as IRIS `%UnitTest`, one line per test.
+- `pytest tests/python`: the engine outside IRIS.
+
+The build itself fails if a check fails: loaded row counts, KPI values recomputed by SQL, odds
+against their own run summary, backtest, data health, approvals and goals.
+
+## Other ways in
+
+- IPM, into the SC namespace of an SCO you already run: [docs/IPM.md](docs/IPM.md)
+- Power BI, through six read-only SQL views: [docs/POWERBI.md](docs/POWERBI.md)
+
+## Bonus
+
+| Bonus | How |
+|---|---|
+| Docker | one `docker compose up`, healthcheck that calls the API |
+| Embedded Python | the simulation, backtest and goal planner run inside IRIS |
+| IPM | `module.xml`, verified on a clean SCO |
+| BI visualization | six SQL views for Power BI, see docs/POWERBI.md |
+
+## Choices we made
+
+The contest data does not settle everything, so some rules are ours. Each one is in the code with
+the reason, and in the diary:
+
+- "On time" means shipped on or before the committed day.
+- A lot can go to a store only with 21 days of shelf life left.
+- "Today" is Friday, December 11, 2026, the day of the data snapshot, set in one place
+  (`BasketOdds.Config`).
+- A suggestion counts as on the way as soon as Sam approves it, so it is never suggested twice.
+
+## Credits
+
+Built for the InterSystems Holiday Rush Supply Chain contest, with the help of AI coding tools.
+Weather: Open-Meteo. License: see `LICENSE`.

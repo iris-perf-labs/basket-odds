@@ -30,6 +30,7 @@ ClassMethod Run(dataDir As %String, fromPackage As %Boolean = 0) As %Status
         $$$ThrowOnError(##class(BasketOdds.Setup.DataHealthCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.ActionsCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.GoalsCheck).Run())
+        $$$ThrowOnError(##class(BasketOdds.Setup.BICheck).Run())
         $$$ThrowOnError(..DailyTask())
         write "CHECK: OK", !
     } catch ex {
@@ -192,7 +193,7 @@ ClassMethod Users(replaceDefaults As %Boolean = 1) As %Status
     }
 
     set $namespace = "SC"
-    for sql = "GRANT SELECT ON SCHEMA SC_Data TO BasketOddsViewer", "GRANT SELECT, INSERT, UPDATE ON SCHEMA BasketOdds_Data TO BasketOddsViewer" {
+    for sql = "GRANT SELECT ON SCHEMA SC_Data TO BasketOddsViewer", "GRANT SELECT, INSERT, UPDATE ON SCHEMA BasketOdds_Data TO BasketOddsViewer", "GRANT SELECT ON SCHEMA BasketOdds_BI TO BasketOddsViewer" {
         set rs = ##class(%SQL.Statement).%ExecDirect(, sql)
         if rs.%SQLCODE < 0 quit
     }
