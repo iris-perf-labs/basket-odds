@@ -184,6 +184,36 @@ def buy_lots(curve, part, fresh_life, mrsl, as_of, lead_times):
     return lots
 
 
+def split_by_capacity(lots, part, capacity):
+    """A purchase past what its supplier has shown it can take in a week goes, for
+    the rest, to the next suppliers still in time; what none can take stays unbought
+    and is reported on the purchase (beyondCapacity)."""
+    out = []
+    for lot in lots:
+        limit = capacity.get("%s|%s" % (lot["supplier"], part)) if lot["supplier"] else None
+        if limit is None or lot["units"] <= limit:
+            out.append(lot)
+            continue
+        total, left = lot["units"], lot["units"]
+        for n, alt in enumerate([None] + lot["alternatives"]):
+            if left <= 0:
+                break
+            src = lot if alt is None else alt
+            cap = capacity.get("%s|%s" % (src["supplier"], part))
+            take = left if cap is None else min(left, cap)
+            if take <= 0:
+                continue
+            piece = dict(lot, units=take, unitsTypical=round(lot["unitsTypical"] * take / total),
+                         unitsLate=lot["unitsLate"] if n == 0 else 0, capacity=cap, beyondCapacity=0)
+            if alt is not None:
+                piece.update(supplier=alt["supplier"], orderBy=alt["orderBy"], leadP90=alt["leadP90"], lead=alt["lead"])
+            out.append(piece)
+            left -= take
+        if left > 0 and out:
+            out[-1]["beyondCapacity"] = left
+    return out
+
+
 def _expired_value(result, cost):
     return sum(w["expiredMean"] * cost.get(p, 0.0) for p, w in result["wasteByPart"].items())
 
@@ -199,7 +229,8 @@ def buy_plan(snapshot, runs=300, check_runs=100, seed=20261211, base=None):
     buys = []
     for part in sorted(curves):
         fresh = prep["fresh_life"].get(part, 365)
-        for n, lot in enumerate(buy_lots(curves[part], part, fresh, mrsl, as_of, snapshot.get("lead_times", {})), 1):
+        lots = buy_lots(curves[part], part, fresh, mrsl, as_of, snapshot.get("lead_times", {}))
+        for n, lot in enumerate(split_by_capacity(lots, part, snapshot.get("capacity", {})), 1):
             lot["id"] = "NEW|%s|%d" % (part, n)
             lot["unitCost"] = round(cost.get(part, 0.0), 2)
             lot["value"] = round(lot["units"] * cost.get(part, 0.0), 2)

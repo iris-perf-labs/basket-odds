@@ -241,8 +241,15 @@ def test_goal_with_purchase_buys_the_shortfall_in_time():
     buy = r["purchase"]
     # 4 P1 short in every future; ordered from S1 on its last safe day, it lands by day 20.
     # Ordered on the day the slowest past delivery (12 days) still lands by day 20.
-    assert buy["orders"] == [{"part": "P1", "supplier": "S1", "units": 4, "orderOn": DAY + 8, "orderBy": DAY + 8,
-                              "orderFrom": None, "arriveBy90": DAY + 20, "value": 0.0}]
+    o = buy["orders"][0]
+    assert {k: o[k] for k in ("part", "supplier", "units", "orderOn", "orderBy", "orderFrom", "arriveBy90", "value")} == {
+        "part": "P1", "supplier": "S1", "units": 4, "orderOn": DAY + 8, "orderBy": DAY + 8,
+        "orderFrom": None, "arriveBy90": DAY + 20, "value": 0.0}
+    # Lands from day 12 (fast, 4 days) to day 20 (slow, 12 days); a fast delivery is
+    # the oldest on the goal day, so it has the least shelf life left.
+    assert o["arriveFrom"] == DAY + 12 and o["mrsl"] == 21
+    assert o["shelfLeftFast"] == DAY + 12 + o["freshLife"] - (DAY + 20)
+    assert o["shelfLeftSlow"] == o["freshLife"] and o["shelfLeftFast"] < o["shelfLeftSlow"]
     assert buy["pReach"] == 1.0 and buy["max90"] == 6 and buy["tooLate"] == []
     # Without the purchase the answer is unchanged: buying is tested, never assumed.
     assert r["pReach"] == 0.0
@@ -297,3 +304,53 @@ def test_reach_table_floor_and_first_day_a_purchase_helps():
     # A purchase placed today helps from the day its slowest part arrives (P1, 12 days).
     assert a["buyArrives"] == t["days"][12]
     assert t["parts"]["P1"]["fastestSupplier"] == "S1" and t["parts"]["P1"]["leadDaysP90"] == 12
+
+
+def test_goal_purchase_humidity_on_arrival_reads_the_dock_forecast():
+    from basketodds.goalplan import _humidity
+
+    def query(sql, *p):
+        if "SC_Data.Product" in sql:
+            return [("Cookies", 55, 65)]
+        if "MAX(readingHour)" in sql:
+            return [(_iso_day(DAY + 6) + " 23:00:00",)]
+        return [(71, _iso_day(DAY + 3) + " 14:00:00")]
+
+    h = _humidity(query, "P1", DAY + 2, DAY + 4)
+    assert h["level"] == "act" and h["peakHumidity"] == 71 and h["category"] == "Cookies"
+    assert h["partlyBeyondForecast"] is False
+    # Arriving after the last forecast hour: no number is made up.
+    late = _humidity(query, "P1", DAY + 9, DAY + 12)
+    assert late["level"] == "beyondForecast" and late["peakHumidity"] is None
+
+
+def _iso_day(day):
+    import datetime
+    return datetime.date.fromordinal(day).isoformat()
+
+
+def test_goal_purchase_splits_past_a_suppliers_shown_capacity():
+    from basketodds.goalplan import goal_report
+    lead = {"S1|P1": [3, 4, 5, 6, 7, 8, 9, 10, 11, 12], "S2|P1": [3, 4, 5, 6, 7, 8, 9, 10, 11, 12]}
+    s = snapshot(lead_times=lead)
+    # 4 short: S1 has shown 3 a week, so the 4th goes to S2.
+    s["capacity"] = {"S1|P1": 3, "S2|P1": 2}
+    buy = goal_report(s, "A", 6, DAY + 20, runs=10)["purchase"]
+    assert sorted((o["supplier"], o["units"]) for o in buy["orders"]) == [("S1", 3), ("S2", 1)]
+    assert buy["overCapacity"] == []
+    s["capacity"] = {"S1|P1": 1, "S2|P1": 1}
+    buy = goal_report(s, "A", 6, DAY + 20, runs=10)["purchase"]
+    assert sum(o["units"] for o in buy["orders"]) == 2 and buy["overCapacity"] == [{"part": "P1", "units": 2}]
+
+
+def test_buy_plan_splits_a_purchase_past_the_suppliers_shown_capacity():
+    from basketodds.buyplan import split_by_capacity
+    lot = {"supplier": "S1", "orderBy": DAY + 5, "leadP90": 7, "lead": [7], "units": 10, "unitsTypical": 8,
+           "unitsLate": 2, "alternatives": [{"supplier": "S2", "orderBy": DAY + 4, "leadP90": 8, "lead": [8]},
+                                            {"supplier": "S3", "orderBy": DAY + 3, "leadP90": 9, "lead": [9]}]}
+    out = split_by_capacity([lot], "P1", {"S1|P1": 6, "S2|P1": 3, "S3|P1": 0})
+    assert [(o["supplier"], o["units"], o["orderBy"]) for o in out] == [("S1", 6, DAY + 5), ("S2", 3, DAY + 4)]
+    assert out[-1]["beyondCapacity"] == 1 and out[0]["unitsLate"] == 2 and out[1]["unitsLate"] == 0
+    # Within capacity, or with no record, nothing changes.
+    assert split_by_capacity([lot], "P1", {"S1|P1": 10}) == [lot]
+    assert split_by_capacity([lot], "P1", {}) == [lot]

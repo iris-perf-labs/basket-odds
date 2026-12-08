@@ -308,7 +308,9 @@ function buyItem(b) {
     stats: [["Units", n0(b.units), `${n0(b.unitsTypical)} in a typical future`], ["Arrives by", fd(b.arriveBy), `${b.leadDaysP90} days, 9 in 10 deliveries`], ["Covers baskets due", fd(b.neededFrom) + " to " + fd(b.coversDueDatesTo), "then shelf life runs short"], ["Value", usd(b.value), "$" + b.unitCost.toFixed(2) + " a unit"]],
     why: [`${sup(b.supplier)} delivered this part in ${b.leadDaysP90} days or less 9 times in 10, so the order goes out ${due <= 0 ? "today" : "on " + fd(b.orderBy)}.`,
       b.unitsLate ? `${n0(b.unitsLate)} units were due before any order can arrive; those baskets ship late either way.` : "",
-      b.alsoInTime ? `Also in time: ${fixText(b.alsoInTime)}.` : "", "Checked in the full simulation: none of these units expire before use.", "Once approved it counts as on the way, so it is never suggested twice."],
+      b.alsoInTime ? `Also in time: ${fixText(b.alsoInTime)}.` : "",
+      b.capacityPerWeek ? `${sup(b.supplier)} has taken up to ${n0(b.capacityPerWeek)} of this part in a week, the most in its purchase history; above that the purchase is split with the next supplier in time.` : "",
+      b.unitsBeyondCapacity ? `${n0(b.unitsBeyondCapacity)} more units are needed than any supplier in time has taken in a week: find another source.` : "", "Checked in the full simulation: none of these units expire before use.", "Once approved it counts as on the way, so it is never suggested twice."],
     chart: true };
 }
 const openItems = () => items().filter(i => !i.done);
@@ -553,7 +555,7 @@ function renderSimulator() {
     <div class="grid g-sim">
       <section class="panel"><div class="ph"><h2>Your goal</h2></div><div class="pb ctl">
         <label class="field">Basket<select id="sp">${BASKETS.map(p => `<option value="${p}">${esc(prod(p))}</option>`).join("")}</select></label>
-        <label class="field">How many baskets<div class="row2"><input id="sqr" type="range" min="10" max="${Math.max(100, Math.ceil(maxQ * 1.5 / 100) * 100)}" step="10" aria-label="Baskets"><input id="sq" type="number" min="1" step="10"></div></label>
+        <label class="field">How many baskets<div class="row2"><input id="sqr" type="range" min="10" max="${Math.max(100, Math.ceil(maxQ * 1.5 / 100) * 100)}" step="10" aria-label="Baskets"><input id="sq" type="number" min="1" max="20000" step="10"></div><span class="note">Type any number up to 20,000; the slider grows with it.</span></label>
         <label class="field">By<div class="row2"><input id="sdr" type="range" min="0" max="${R.days.length - 1}" step="1" aria-label="Day"><input id="sd" type="date" min="${R.asOf}" max="${R.horizon}"></div>
           <div class="presets">${[7, 12, 21, 35].map(n => addDays(R.asOf, n)).filter(d => d <= R.horizon).map(d => `<button data-d="${d}">${fd(d)}</button>`).join("")}</div></label>
         <label class="field">Note<input id="snote" type="text" maxlength="200" placeholder="Who asked, what for"></label>
@@ -569,10 +571,11 @@ function renderSimulator() {
   bindTabs("simulator");
   if (cur !== "sim") return goalList(main.querySelector("#glist"));
   const $ = s => main.querySelector(s);
-  const sync = () => { $("#sp").value = sim.product; $("#sq").value = sim.qty; $("#sqr").value = sim.qty; $("#sd").value = sim.by; $("#sdr").value = dayIx(sim.by); };
+  const sqrBase = Math.max(100, Math.ceil(maxQ * 1.5 / 100) * 100);
+  const sync = () => { $("#sqr").max = Math.max(sqrBase, Math.ceil(sim.qty * 1.25 / 100) * 100); $("#sp").value = sim.product; $("#sq").value = sim.qty; $("#sqr").value = sim.qty; $("#sd").value = sim.by; $("#sdr").value = dayIx(sim.by); };
   const upd = () => { sync(); answer(); reach($("#sreach")); partsTable(); checkGoal(); };
   $("#sp").onchange = () => { sim.product = $("#sp").value; upd(); };
-  $("#sq").oninput = () => { sim.qty = Math.max(1, Math.round(+$("#sq").value) || 1); upd(); };
+  $("#sq").oninput = () => { sim.qty = Math.min(20000, Math.max(1, Math.round(+$("#sq").value) || 1)); upd(); };
   $("#sqr").oninput = () => { sim.qty = +$("#sqr").value; upd(); };
   $("#sd").oninput = () => { if ($("#sd").value >= R.asOf && $("#sd").value <= R.horizon) { sim.by = $("#sd").value; upd(); } };
   $("#sdr").oninput = () => { sim.by = R.days[+$("#sdr").value]; upd(); };
@@ -610,7 +613,7 @@ function checkGoal() {
 /* What to buy: the API plan once it is back, before that the same rule read from the table. */
 function buyPlan(r) {
   const g = KEEP.cache.goal[goalKey()];
-  if (g && g.withPurchase) return { from: "api", chance: g.withPurchase.chance, orders: g.withPurchase.orders, late: g.withPurchase.noOrderInTime || [] };
+  if (g && g.withPurchase) return { from: "api", chance: g.withPurchase.chance, orders: g.withPurchase.orders, late: g.withPurchase.noOrderInTime || [], over: g.withPurchase.beyondCapacity || [] };
   if (g && !g.error && !g.withPurchase && g.chance !== undefined) return { from: "api", chance: g.chance, orders: [], late: [] };
   const orders = [], late = [];
   r.short.forEach(p => {
@@ -644,8 +647,9 @@ function answer() {
       <div><span>${need ? `Buying for ${n0(fromBuy)} baskets` : "Buying"}</span><b>${!need ? "-" : tooSoon ? "Too late" : wp == null ? `<span class="wait">${plan.from === "error" ? "Not checked" : "Checking"}</span>` : pct(wp)}</b><em>${!need ? "Not needed" : tooSoon ? `An order today arrives by ${arrives ? fd(arrives) : "-"}` : plan.from === "error" ? esc(plan.error) : wp == null ? "Simulating the purchase as a delivery" : `${n0(sum(orders, o => o.units))} units, ${usd(value)}`}</em></div>
       <div><span>Order by</span><b>${need && !tooSoon && lastDay ? fd(lastDay) : "-"}</b><em>${need && !tooSoon && firstOn ? (firstOn <= AS ? "Best day: today" : "Best day: " + fd(firstOn)) + (notBefore ? `, not before ${fd(notBefore)}` : "") : need && !tooSoon ? "No supplier in time" : "Nothing to order"}</em></div>
     </div>
+    ${plan && plan.over && plan.over.length ? `<div class="pb" style="padding-top:0">${explain(plan.over.map(x => `<b>${n0(x.units)} ${esc(part(x.part))}</b> more than any supplier in time has taken in a week. The plan buys what they can; the chance counts only that.`).join("<br>"))}</div>` : ""}
     ${orders.length ? `<div class="planline"><h4 style="margin:0">The plan${pending ? ' <span class="wait">(estimate, the simulation is running)</span>' : ""}</h4>${orders.map((o, i) => `<div class="po"><div><b>Order ${n0(o.units)} ${esc(part(o.part))} from ${esc(sup(o.supplier))} ${o.orderOn <= AS ? "today" : "on " + fdw(o.orderOn)}</b>
-      <div class="note">Last safe day ${fd(o.orderBy)}.${o.notBefore ? ` Not before ${fd(o.notBefore)}: bought earlier, it would be too close to expiry on the goal day.` : ""} Arrives by ${fd(o.arriveBy90)} in 9 of 10 deliveries${o.value != null ? `, ${usd(o.value)}` : ""}.</div></div>
+      <div class="note">${planWhy(o)}</div>${planFacts(o)}</div>
       ${pending ? "" : `<button class="btn sm" data-po="${i}"${DIS}>Approve this purchase</button>`}</div>`).join("")}</div>` : ""}
     <div class="safe"><div><span>Most you can safely promise by ${fd(sim.by)} without buying</span><b>${n0(safe)} ${esc(prod(sim.product))}</b><em>Reached in 9 of 10 futures, drawn from each supplier's delivery history and the stock you have.</em></div>${safe !== sim.qty ? `<button class="btn" id="useSafe">Set goal to ${n0(safe)}</button>` : chip("good", "Your goal")}</div>`;
   const use = host.querySelector("#useSafe"); if (use) use.onclick = () => { sim.qty = Math.max(1, safe); renderSimulator(); };
@@ -656,6 +660,28 @@ function answer() {
     post("/actions", { kind: "buy", ref: "new", decision: "approve", item: o.part, units: o.units, supplier: o.supplier, orderBy: o.orderOn, note: `For the goal ${sim.qty} ${prod(sim.product)} by ${sim.by}` },
       (app, a) => toast(`Purchase approved as ${a.uid}: it counts as on the way from the next run.`)).then(x => { if (!x) b.disabled = false; });
   });
+}
+/* Why that day, how fresh it is on the goal day, and the dock humidity when it lands. */
+function planWhy(o) {
+  const best = o.orderOn <= AS ? "Order today" : `Best day ${fd(o.orderOn)}`;
+  const why = o.orderOn <= AS ? "the goal is close, so there is no later safe day" : o.notBefore && o.orderOn <= o.notBefore ? "the first day it no longer comes too close to expiry" : "the latest day on which even the slowest past delivery still lands in time, so the lot is as fresh as possible on the goal day";
+  return `${best}: ${why}. Last safe day ${fd(o.orderBy)}.${o.notBefore ? ` Not before ${fd(o.notBefore)}: bought earlier, a fast delivery would have under ${o.storesNeedDays || 21} days of shelf life left on ${fd(sim.by)}.` : ""}${o.value != null ? ` ${usd(o.value)}.` : ""}`;
+}
+function planFacts(o) {
+  if (!o.arriveFrom) return "";
+  const sl = o.shelfLeftIfFast != null ? [o.shelfLeftIfFast, o.shelfLeftIfSlow] : [], need = o.storesNeedDays || 21, h = o.humidityOnArrival;
+  const shelf = sl.length ? `<span>${chip(sl[0] >= need ? "good" : "crit", `${sl[0]} to ${sl[1]} days of shelf life left on ${fd(sim.by)}`)}<span class="note"> stores need ${need}; a delivery lasts ${o.freshLifeDays} days</span></span>` : "";
+  let hum = "";
+  if (h) {
+    const cat = h.category ? esc(h.category.toLowerCase()) : "this part";
+    hum = h.level === "act" || h.level === "watch"
+      ? `${chip(h.level === "act" ? "crit" : "warn", `Dock humidity ${Math.round(h.peakHumidity)}% on ${fh(h.peakHour)}`)}<span class="note"> ${cat} ${h.level === "act" ? "needs action" : "is watched"} above ${h.level === "act" ? h.criticalAbove : h.warnAbove}%: take it to the core racks the day it arrives</span>`
+      : h.level === "fine" ? `${chip("good", `Dock humidity fine for ${cat}`)}<span class="note"> peak ${Math.round(h.peakHumidity)}% while it can arrive, watch above ${h.warnAbove}%${h.partlyBeyondForecast ? `; the forecast ends ${fd(h.forecastTo)}` : ""}</span>`
+      : h.level === "beyondForecast" ? `${chip("info", "Arrives after the humidity forecast")}<span class="note"> it ends ${fd(h.forecastTo)}; the goal is checked again every morning and a humid spell at the dock opens an SCO issue</span>`
+      : `<span class="note">No humidity limit for ${cat}.</span>`;
+  }
+  const cap = o.capacityPerWeek != null ? `<span>${chip("info", `${sup(o.supplier)} has taken up to ${n0(o.capacityPerWeek)} a week`)}<span class="note"> of this part, the most in its purchase history; above that the plan splits the order</span></span>` : "";
+  return `<div class="facts2">${cap}<span>${chip("info", `Arrives ${fd(o.arriveFrom)} to ${fd(o.arriveBy90)}`)}<span class="note"> fast 1 in 10, slow 9 in 10 of past deliveries</span></span>${shelf}<span>${hum}</span></div>`;
 }
 function partsTable() {
   const r = simulate(sim.product, sim.qty, sim.by), g = KEEP.cache.goal[goalKey()];

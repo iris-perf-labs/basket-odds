@@ -1425,3 +1425,44 @@ senha, o /board com e sem senha, o /reach e o /goal com compra. Todas as telas, 
 uma a uma sem erro no console; os corpos dos POST conferidos (umidade com nota, aprovacao em grupo,
 compra do plano, meta); viewer com todos os botoes de gravar desligados. Teste negativo: aprovar umidade
 sem nota nao envia nada, e senha errada volta para o login.
+
+## Etapa 9, parte 18 - o plano da meta olha validade, umidade e capacidade do fornecedor
+
+Depois de testar o simulador, a Sam perguntou tres coisas: a compra chega com validade boa, pega
+umidade, e quando comprar para ficar na melhor faixa. E mais uma: quanto cada fornecedor consegue
+entregar, porque isso limita quantas cestas da para prometer.
+
+Validade: ja estava no motor (o lote comprado vence na chegada mais a vida de uma entrega nova da peca,
+e so conta se tiver 21 dias no dia da meta), mas nao aparecia. Agora cada compra do plano diz a janela
+de chegada (rapida, 1 em 10 entregas; lenta, 9 em 10) e quantos dias de validade o lote ainda tem no
+dia da meta nos dois casos. O "nao antes de" continua: comprar cedo demais faz a entrega rapida chegar
+perto do vencimento.
+
+Melhor dia: o plano pede no ultimo dia em que ate a entrega mais lenta do historico ainda chega a
+tempo. E o lote mais fresco possivel sem apostar no atraso; o app explica isso na linha do plano.
+
+Umidade: a entrega chega pela doca, a zona mais umida. Para a janela de chegada o plano le a previsao
+da doca e compara com o limite da categoria da peca. Na base: 1.664 Dark Chocolate Santas chegam de
+17 a 22/12, a doca chega a 94% no dia 17 e chocolate pede acao acima de 70%; o plano manda levar o lote
+para o nucleo no dia em que chegar. Se a chegada cai depois do fim da previsao, o app diz isso e nao
+inventa numero; a meta e conferida de novo toda manha.
+
+Capacidade: o SCO nao tem campo de capacidade de fornecedor. O que o historico prova e o maior volume
+de uma peca pedido a um fornecedor numa semana (segunda a domingo): de 1.720 a 5.400 unidades, e
+nenhuma linha passou de 500. Esse numero vira o teto semanal. Acima dele a compra e dividida com o
+proximo fornecedor que ainda chega a tempo, e o que nenhum consegue fica como "alem da capacidade", sem
+compra e com aviso. Vale para o plano da meta e para a sugestao de compra diaria: a sugestao de 5.367
+Dark Chocolate Santas da North Pole passava das 3.620 que ela ja fez numa semana.
+
+Decisoes:
+- Teto pela semana, nao pela linha: as linhas sao de no maximo 500 unidades, mas o mesmo fornecedor
+  recebeu varias na mesma semana. A semana mede o que ele de fato entregou.
+- Sem historico de pedidos de uma peca com um fornecedor, nao ha teto (nao ha como medir); o
+  fornecedor so entra no plano se ja entregou a peca, porque o prazo vem das entregas.
+- A chance com compra simula so o que os fornecedores conseguem; o que fica alem da capacidade nao e
+  contado.
+
+Conferencias: testes novos para a validade no dia da meta, a umidade na chegada (com previsao e depois
+dela) e a divisao por capacidade na meta e na compra diaria; 53 testes passam. O glossario ganhou os
+campos novos (capacityPerWeek, unitsBeyondCapacity, shelfLeftIfFast, shelfLeftIfSlow, storesNeedDays).
+A regua de cestas do simulador agora cresce com o numero digitado, ate o limite da API (20.000).

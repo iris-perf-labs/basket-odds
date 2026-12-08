@@ -30,6 +30,13 @@ Property unitsTypical As %Integer;
 /// Units due before the purchase can arrive: they ship late.
 Property unitsLate As %Integer;
 
+/// Most units of the part this supplier was sent in one week so far: the
+/// capacity it has shown (SCO has no capacity field). Empty without a record.
+Property capacityPerWeek As %Integer;
+
+/// Units of the need no supplier in time has shown it can take: not bought.
+Property unitsBeyondCapacity As %Integer [ InitialExpression = 0 ];
+
 /// Empty when no supplier has delivered this part before.
 Property supplierId As %String(MAXLEN = 32);
 

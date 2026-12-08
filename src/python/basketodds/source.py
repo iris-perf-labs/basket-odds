@@ -106,6 +106,19 @@ def build_snapshot(query, as_of, horizon, mrsl_days=21, rule="EDD", with_plan=Tr
         if placed and arrived:
             lead[(supplier, part)].append(day(arrived) - day(placed))
 
+    # Capacity a supplier has shown for a part: the most units of it ordered from them in
+    # one week (Monday to Sunday). SCO has no capacity field; this is what the history proves.
+    weekly = defaultdict(float)
+    for supplier, part, placed, qty in query(
+            "SELECT o.supplierId, l.productId, o.orderPlacedDate, l.quantity "
+            "FROM SC_Data.PurchaseOrderLine l JOIN SC_Data.PurchaseOrder o ON o.uid = l.purchaseOrderId"):
+        if supplier and part and placed and qty:
+            d = day(placed)
+            weekly[(supplier, part, d - datetime.date.fromordinal(d).weekday())] += float(qty)
+    capacity = defaultdict(int)
+    for (supplier, part, _), units in weekly.items():
+        capacity[(supplier, part)] = max(capacity[(supplier, part)], int(units))
+
     handling = []
     for committed, shipped in query(
             "SELECT o.committedShipDate, MIN(sh.actualShipDate) "
@@ -153,5 +166,6 @@ def build_snapshot(query, as_of, horizon, mrsl_days=21, rule="EDD", with_plan=Tr
         "handling": handling,
         "forecast": forecast,
         "lead_times": {"%s|%s" % k: v for k, v in lead.items()},
+        "capacity": {"%s|%s" % k: v for k, v in capacity.items()},
     }
     return apply_decisions(snapshot, decisions)

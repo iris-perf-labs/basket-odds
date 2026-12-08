@@ -59,12 +59,15 @@ def purchase_plan(snapshot, result, product, qty, due, runs=300, seed=20261211):
     freshest lot of the part (fresh life) and must still have the minimum
     shelf life on the goal day, so ordering much earlier can make it expire
     first: the plan also says from which day it is worth ordering.
-    Suppliers have no capacity limit in the data; the plan assumes none."""
+    SCO has no capacity field, so a supplier takes at most the units of the
+    part it was sent in one week so far (snapshot capacity); the rest goes to the
+    next supplier still in time, and what no supplier can take is reported."""
     as_of = snapshot["as_of"]
     mrsl = snapshot.get("mrsl_days", 21)
     life = snapshot.get("fresh_life", {})
     cost = snapshot.get("unit_cost", {})
-    orders, too_late, extra = [], [], []
+    capacity = snapshot.get("capacity", {})
+    orders, too_late, extra, over = [], [], [], []
     for p in result["parts"]:
         units = int(p["shortP90"])
         if units <= 0:
@@ -73,24 +76,44 @@ def purchase_plan(snapshot, result, product, qty, due, runs=300, seed=20261211):
         if not in_time:
             too_late.append(p["part"])
             continue
-        best = in_time[0]
-        pool, _ = lead_pool(snapshot, best["supplier"], p["part"])
-        fresh = life.get(p["part"], 365)
-        # Earliest order day whose delivery, even a fast one, still has
-        # mrsl days of shelf life left on the goal day.
-        order_from = due + mrsl - fresh - _pct(pool, 0.1)
-        order_on = max(as_of, due - max(pool), order_from)
-        orders.append({"part": p["part"], "supplier": best["supplier"], "units": units,
-                       "orderOn": order_on, "orderBy": best["orderBy"],
-                       "orderFrom": order_from if order_from > as_of else None,
-                       "arriveBy90": order_on + best["leadP90"],
-                       "value": round(units * cost.get(p["part"], 0.0), 2)})
-        extra.append({"id": "GOAL|" + p["part"], "kind": "new", "supplier": best["supplier"], "part": p["part"],
-                      "qty": units, "base": order_on, "lead": pool, "ref": "GOAL|" + p["part"]})
+        # The latest supplier first; past the units it has shown it can take in a week,
+        # the rest goes to the next supplier still in time.
+        left = units
+        for best in in_time:
+            if left <= 0:
+                break
+            limit = capacity.get("%s|%s" % (best["supplier"], p["part"]))
+            take = left if limit is None else min(left, limit)
+            if take <= 0:
+                continue
+            left -= take
+            pool, _ = lead_pool(snapshot, best["supplier"], p["part"])
+            fresh = life.get(p["part"], 365)
+            # Earliest order day whose delivery, even a fast one, still has
+            # mrsl days of shelf life left on the goal day.
+            fast = _pct(pool, 0.1)
+            order_from = due + mrsl - fresh - fast
+            order_on = max(as_of, due - max(pool), order_from)
+            orders.append({"part": p["part"], "supplier": best["supplier"], "units": take,
+                           "orderOn": order_on, "orderBy": best["orderBy"],
+                           "orderFrom": order_from if order_from > as_of else None,
+                           "arriveFrom": order_on + fast,
+                           "arriveBy90": order_on + best["leadP90"],
+                           "freshLife": fresh, "mrsl": mrsl, "capacity": limit,
+                           # Days of shelf life the lot still has on the goal day: a fast delivery
+                           # is the oldest one by then, a slow one the freshest.
+                           "shelfLeftFast": order_on + fast + fresh - due,
+                           "shelfLeftSlow": order_on + best["leadP90"] + fresh - due,
+                           "value": round(take * cost.get(p["part"], 0.0), 2)})
+            ref = "GOAL|%s|%s" % (p["part"], best["supplier"])
+            extra.append({"id": ref, "kind": "new", "supplier": best["supplier"], "part": p["part"],
+                          "qty": take, "base": order_on, "lead": pool, "ref": ref})
+        if left > 0:
+            over.append({"part": p["part"], "units": left})
     if not extra:
-        return {"orders": [], "tooLate": too_late, "pReach": result["pReach"], "max90": result["max90"]}
+        return {"orders": [], "tooLate": too_late, "overCapacity": over, "pReach": result["pReach"], "max90": result["max90"]}
     after = goal(snapshot, product, qty, due, runs=runs, seed=seed, extra=extra)
-    return {"orders": orders, "tooLate": too_late, "pReach": after["pReach"], "max90": after["max90"]}
+    return {"orders": orders, "tooLate": too_late, "overCapacity": over, "pReach": after["pReach"], "max90": after["max90"]}
 
 
 def goal_report(snapshot, product, qty, due, runs=300, seed=20261211, quick=False):
@@ -150,7 +173,34 @@ def _iso(day):
     return None if day is None else datetime.date.fromordinal(day).isoformat()
 
 
-def _purchase_json(p):
+def _humidity(query, part, start, end):
+    """Humidity at the dock, where a delivery is received, while it may arrive.
+
+    The zone forecast covers the next days only; past its end the answer says so and
+    the daily goal check looks again."""
+    rows = query("SELECT %EXACT(p.productCategory), l.warnAbove, l.criticalAbove FROM SC_Data.Product p "
+                 "LEFT JOIN BasketOdds_Data.HumidityLimit l ON l.category = p.productCategory WHERE p.uid = ?", part)
+    cat, warn, crit = rows[0] if rows else (None, None, None)
+    last = query("SELECT MAX(readingHour) FROM BasketOdds_Data.ZoneHumidity WHERE zoneCode = 'DOCK'")
+    last = str(last[0][0])[:10] if last and last[0][0] else None
+    out = {"category": cat, "warnAbove": warn, "criticalAbove": crit, "zone": "DOCK",
+           "forecastTo": last, "peakHumidity": None, "peakHour": None, "level": "noLimit" if warn is None else "fine"}
+    a, b = _iso(start), _iso(end + 1)
+    if last is None or a > last:
+        out["level"] = "beyondForecast" if warn is not None else "noLimit"
+        return out
+    peak = query("SELECT TOP 1 relativeHumidity, readingHour FROM BasketOdds_Data.ZoneHumidity "
+                 "WHERE zoneCode = 'DOCK' AND readingHour >= ? AND readingHour < ? ORDER BY relativeHumidity DESC, readingHour",
+                 a, b)
+    if peak:
+        out["peakHumidity"], out["peakHour"] = float(peak[0][0]), str(peak[0][1])[:16]
+        if warn is not None:
+            out["level"] = "act" if out["peakHumidity"] > float(crit) else "watch" if out["peakHumidity"] > float(warn) else "fine"
+    out["partlyBeyondForecast"] = _iso(end) > last
+    return out
+
+
+def _purchase_json(p, query=None, due=None):
     if p is None:
         return None
     return {
@@ -158,9 +208,14 @@ def _purchase_json(p):
         "mostWith90": p["max90"],
         "orders": [{"part": o["part"], "supplier": o["supplier"], "units": o["units"],
                     "orderOn": _iso(o["orderOn"]), "orderBy": _iso(o["orderBy"]), "notBefore": _iso(o["orderFrom"]),
-                    "arriveBy90": _iso(o["arriveBy90"]), "value": o["value"]} for o in p["orders"]],
+                    "arriveFrom": _iso(o["arriveFrom"]), "arriveBy90": _iso(o["arriveBy90"]),
+                    "freshLifeDays": o["freshLife"], "shelfLeftIfFast": o["shelfLeftFast"], "shelfLeftIfSlow": o["shelfLeftSlow"],
+                    "storesNeedDays": o["mrsl"], "capacityPerWeek": o.get("capacity"),
+                    "humidityOnArrival": _humidity(query, o["part"], o["arriveFrom"], o["arriveBy90"]) if query else None,
+                    "value": o["value"]} for o in p["orders"]],
         "noOrderInTime": p["tooLate"],
-        "assumes": "Suppliers can deliver any quantity; each purchase is placed on its orderOn day "
+        "beyondCapacity": p.get("overCapacity", []),
+        "assumes": "A supplier takes at most the units of the part it was sent in one week so far; each purchase is placed on its orderOn day "
                    "(orderBy is the last day, with 9 of 10 past deliveries in time).",
     }
 
@@ -182,7 +237,7 @@ def report_json(query, as_of, horizon, product, qty, due, runs=300, seed=2026121
         "mostTypical": r["maxP50"],
         "earliestDayFor90": _iso(r["earliestDayForQty"]),
         "bottleneck": r["bottleneck"],
-        "withPurchase": _purchase_json(r["purchase"]),
+        "withPurchase": _purchase_json(r["purchase"], query, due),
         "rule": "Accepted store orders keep their parts; the goal gets what is left. "
                 "Lots count only with 21 days of shelf life left on the goal day.",
         "runs": r["runs"],

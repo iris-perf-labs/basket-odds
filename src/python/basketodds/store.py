@@ -119,11 +119,11 @@ def run_and_store(execute, run_id, as_of_h, horizon_h, runs, option_runs, seed, 
         others = "; ".join("%s by %s" % (o["supplier"], iso(o["orderBy"])) for o in b["alternatives"])
         execute("INSERT INTO BasketOdds_Data.BuyLine (oddsRun, partId, lineNo, needDay, arriveBy, coversTo, units, "
                 "unitsTypical, unitsLate, supplierId, orderBy, leadDaysP90, alternatives, unitCost, value, "
-                "expiredUnits) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "expiredUnits, capacityPerWeek, unitsBeyondCapacity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 run_id, b["part"], line_no[b["part"]], to_horolog(b["needDay"]), to_horolog(b["arriveBy"]),
                 to_horolog(b["coversTo"]), b["units"], b["unitsTypical"], b["unitsLate"], b["supplier"],
                 to_horolog(b["orderBy"]), b["leadP90"], others[:500], b["unitCost"], b["value"],
-                b["expiredMean"])
+                b["expiredMean"], b.get("capacity"), b.get("beyondCapacity", 0))
     for c in bp["cuts"]:
         execute("INSERT INTO BasketOdds_Data.BuyCut (oddsRun, orderLineRef, supplierId, partId, units, plannedDay, "
                 "cutUnits, keepUnits, expiredMean, value) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

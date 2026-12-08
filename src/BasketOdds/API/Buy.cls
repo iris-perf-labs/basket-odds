@@ -22,7 +22,7 @@ ClassMethod Report(item As %String = "") As %DynamicObject
     set buys = []
     set rs = ##class(BasketOdds.API.SQL).Run("SELECT b.partId, p.name, b.lineNo, b.needDay, b.arriveBy, b.coversTo, "
         _ "b.units, b.unitsTypical, b.unitsLate, b.supplierId, b.orderBy, b.leadDaysP90, b.alternatives, b.unitCost, "
-        _ "b.value, b.expiredUnits FROM BasketOdds_Data.BuyLine b LEFT JOIN SC_Data.Product p ON p.uid = b.partId "
+        _ "b.value, b.expiredUnits, b.capacityPerWeek, b.unitsBeyondCapacity FROM BasketOdds_Data.BuyLine b LEFT JOIN SC_Data.Product p ON p.uid = b.partId "
         _ "WHERE b.oddsRun = ? ORDER BY b.orderBy, b.partId, b.lineNo", runId)
     while rs.%Next() {
         if rs.supplierId = "" {
@@ -32,6 +32,7 @@ ClassMethod Report(item As %String = "") As %DynamicObject
                 _ " from " _ rs.supplierId _ ": " _ $fnumber(rs.units, ",", 0) _ " units, to arrive by "
                 _ $zdate(rs.arriveBy, 3) _ " (90% of its past deliveries took " _ rs.leadDaysP90 _ " days or less)."
             set:rs.unitsLate>0 action = action _ " " _ $fnumber(rs.unitsLate, ",", 0) _ " units were due earlier and ship late."
+            set:rs.unitsBeyondCapacity>0 action = action _ " " _ $fnumber(rs.unitsBeyondCapacity, ",", 0) _ " more units are needed than any supplier in time has taken in a week: find another source."
         }
         do buys.%Push({
             "item": (rs.partId), "itemName": (rs.name), "purchase": (+rs.lineNo),
@@ -41,6 +42,7 @@ ClassMethod Report(item As %String = "") As %DynamicObject
             "supplier": (rs.supplierId), "orderBy": ($select(rs.orderBy = "": "", 1: $zdate(rs.orderBy, 3))),
             "leadDaysP90": (rs.leadDaysP90), "alsoInTime": (rs.alternatives),
             "unitCost": (+rs.unitCost), "value": (+rs.value), "expiredUnitsChecked": (+rs.expiredUnits),
+            "capacityPerWeek": ($select(rs.capacityPerWeek = "": "", 1: +rs.capacityPerWeek)), "unitsBeyondCapacity": (+rs.unitsBeyondCapacity),
             "action": (action)
         })
     }

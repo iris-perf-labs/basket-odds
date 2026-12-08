@@ -138,6 +138,11 @@ ClassMethod Glossary() As %DynamicObject
     do g.%Set("planOnTime", {"meaning": "Demand plan baskets ready by the end of their week.", "how": "Average over the simulated futures."})
     do g.%Set("severity", {"meaning": "Severity of the SCO issue: 1 is the most severe.", "how": "Set by Basket Odds when it opens the issue: 2 for large effects, 3 otherwise."})
     do g.%Set("shippedUnits", {"meaning": "Units of this purchase order line already shipped by the supplier.", "how": "Sum of shipped quantity of SCO supply shipment lines for the line."})
+    do g.%Set("capacityPerWeek", {"meaning": "Units of this part the supplier has shown it can take in one week.", "how": "Most units of the part ordered from the supplier in one week (Monday to Sunday) in SCO purchase orders. SCO has no capacity field; a purchase above it is split with the next supplier in time."})
+    do g.%Set("unitsBeyondCapacity", {"meaning": "Units needed that no supplier in time has shown it can take in a week: not bought.", "how": "Need of the purchase minus the weekly capacity of each supplier still in time, in order of the latest order day."})
+    do g.%Set("storesNeedDays", {"meaning": "Shelf life a lot must still have on the goal day to ship to a store, in days.", "how": "Store rule of the contest data: 21 days."})
+    do g.%Set("shelfLeftIfFast", {"meaning": "Shelf life the purchased lot still has on the goal day if it comes fast, in days: the oldest it can be by then.", "how": "Order day plus the lead of the fastest 1 in 10 past deliveries, plus the fresh life of the part, minus the goal day."})
+    do g.%Set("shelfLeftIfSlow", {"meaning": "Shelf life the purchased lot still has on the goal day if it comes slow, in days.", "how": "Order day plus the lead that 9 in 10 past deliveries did not exceed, plus the fresh life of the part, minus the goal day."})
     quit g
 }
 
