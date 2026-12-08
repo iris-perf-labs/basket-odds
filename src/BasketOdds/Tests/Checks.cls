@@ -1,0 +1,61 @@
+/// %UnitTest wrapper over the checks the installer runs, so they can be run again at any time
+/// from the standard IRIS test manager: scripts/unit-tests.sh, or in a terminal
+/// do ##class(%UnitTest.Manager).DebugRunTestCase("", "BasketOdds.Tests.Checks")
+/// Each check compares what the engine stored with SQL written apart from it; the ones that
+/// write (actions, goals) roll back their own transaction.
+Class BasketOdds.Tests.Checks Extends %UnitTest.TestCase
+{
+
+Method TestKPIs()
+{
+    do $$$AssertStatusOK(##class(BasketOdds.Setup.KPIs).Check(), "KPIs match SQL")
+}
+
+Method TestLots()
+{
+    do $$$AssertStatusOK(##class(BasketOdds.Setup.LotsCheck).Run(), "next lot picking")
+}
+
+Method TestHumidity()
+{
+    do $$$AssertStatusOK(##class(BasketOdds.Setup.HumidityCheck).Run(), "humidity spells and actions")
+}
+
+Method TestOdds()
+{
+    do $$$AssertStatusOK(##class(BasketOdds.Setup.OddsCheck).Run(), "latest simulation run and buy plan")
+}
+
+Method TestBacktest()
+{
+    do $$$AssertStatusOK(##class(BasketOdds.Setup.BacktestCheck).Run(), "backtest and calibration")
+}
+
+Method TestDataHealth()
+{
+    do $$$AssertStatusOK(##class(BasketOdds.Setup.DataHealthCheck).Run(), "data health rules")
+}
+
+Method TestActions()
+{
+    do $$$AssertStatusOK(##class(BasketOdds.Setup.ActionsCheck).Run(), "actions end to end, rolled back")
+}
+
+Method TestGoals()
+{
+    do $$$AssertStatusOK(##class(BasketOdds.Setup.GoalsCheck).Run(), "saved goals, rolled back")
+}
+
+/// A query that fails must throw, never come back as an empty result.
+Method TestFailedQueryThrows()
+{
+    set thrown = 0
+    try {
+        do ##class(BasketOdds.API.SQL).Run("SELECT x FROM BasketOdds_Data.NoSuchTable")
+    } catch ex {
+        set thrown = 1
+    }
+    do $$$AssertTrue(thrown, "a failed query throws")
+}
+
+}

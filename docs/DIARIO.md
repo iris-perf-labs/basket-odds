@@ -940,3 +940,16 @@ na porta ele fica esperando e desiste depois de 5 minutos.
 
 Tropeco: o script saiu com fim de linha do Windows e o shell nao leu. O repositorio ja normaliza
 para LF no git; o arquivo local foi corrigido.
+
+## Etapa 9, parte 4: o container fica healthy so com a API respondendo, e %UnitTest
+
+Build do zero com o healthcheck novo: o container chega a "healthy" e o smoke test da OK. Teste
+negativo do healthcheck: o mesmo comando com a senha errada termina com erro (401), entao o container
+nao se diria saudavel com a API recusando.
+
+As conferencias que o instalador roda agora tambem rodam pelo gerenciador de testes do IRIS
+(%UnitTest), a qualquer momento: scripts/unit-tests.sh, uma linha por teste. Nove testes: KPIs,
+lotes, umidade, simulacao e plano de compras, backtest, saude dos dados, acoes, metas, e um que
+garante que uma consulta com erro gera erro em vez de lista vazia. Os que gravam desfazem a propria
+transacao. Teste negativo: somar 100 unidades a uma compra sugerida faz o teste da simulacao falhar
+(8 de 9 passam); desfeito, os 9 passam. Junto com os 40 testes do motor em Python.
