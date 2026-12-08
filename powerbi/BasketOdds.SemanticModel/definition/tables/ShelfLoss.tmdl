@@ -1,0 +1,85 @@
+table ShelfLoss
+	lineageTag: a9bcaaa1-2bea-5ec2-ab43-6bcc8818641d
+
+	measure 'Expired value' = SUM ( ShelfLoss[ExpiredValue] )
+		formatString: $#,0
+		lineageTag: fac0a871-fae9-5a3c-8543-6d0b9aedb109
+
+	measure 'Under 21 days value' = SUM ( ShelfLoss[Under21Value] )
+		formatString: $#,0
+		lineageTag: 5342827a-9aaf-5e9e-a9e2-37bea19a4ddf
+
+	measure 'Expiring unused value' = SUM ( ShelfLoss[ExpiresUnusedValue] )
+		formatString: $#,0
+		lineageTag: 2d3e91ad-af21-5f35-8d27-b63c77b46168
+
+	column Item
+		dataType: string
+		lineageTag: fc512801-5def-5c63-a089-8aed6bebb049
+		summarizeBy: none
+		sourceColumn: Item
+
+	column UnitCost
+		dataType: double
+		formatString: $#,0.00
+		lineageTag: 2059fd3c-11f3-52c6-b2cb-08c37c0b8fc4
+		summarizeBy: none
+		sourceColumn: UnitCost
+
+	column ExpiredUnits
+		dataType: int64
+		formatString: #,0
+		lineageTag: 15695907-aaa2-5295-8742-b0de5bfc97b9
+		summarizeBy: sum
+		sourceColumn: ExpiredUnits
+
+	column ExpiredValue
+		dataType: double
+		formatString: $#,0
+		lineageTag: a1a6e55f-db9d-5afd-96d0-69102f811f37
+		summarizeBy: sum
+		sourceColumn: ExpiredValue
+
+	column Under21Units
+		dataType: int64
+		formatString: #,0
+		lineageTag: fc86a064-a3a4-5d48-9190-20f53b4dd3a9
+		summarizeBy: sum
+		sourceColumn: Under21Units
+
+	column Under21Value
+		dataType: double
+		formatString: $#,0
+		lineageTag: d92050b7-54b3-5cb4-9845-792acfd57d5a
+		summarizeBy: sum
+		sourceColumn: Under21Value
+
+	column UsableUnits
+		dataType: int64
+		formatString: #,0
+		lineageTag: 932bb837-9715-5149-b866-1c12e43aed41
+		summarizeBy: sum
+		sourceColumn: UsableUnits
+
+	column ExpiresUnusedUnits
+		dataType: double
+		formatString: #,0
+		lineageTag: 88f2a3da-f0f1-5dec-bad6-34a03b9f5c93
+		summarizeBy: sum
+		sourceColumn: ExpiresUnusedUnits
+
+	column ExpiresUnusedValue
+		dataType: double
+		formatString: $#,0
+		lineageTag: 01904213-169c-5d2c-be2b-640b787eea5c
+		summarizeBy: sum
+		sourceColumn: ExpiresUnusedValue
+
+	partition ShelfLoss = m
+		mode: import
+		source =
+				let
+				    Source = Odbc.Query("driver={InterSystems IRIS ODBC35};server=" & IrisServer & ";port=" & IrisPort & ";database=SC",
+				        "SELECT * FROM BasketOdds_BI.ShelfLoss")
+				in
+				    Source

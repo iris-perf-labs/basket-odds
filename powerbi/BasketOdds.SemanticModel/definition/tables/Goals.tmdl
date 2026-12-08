@@ -1,0 +1,70 @@
+table Goals
+	lineageTag: 719535ba-7aa3-5c84-a6f0-7025ed5304a3
+
+	column GoalId
+		dataType: string
+		lineageTag: 0aab6ff7-6717-53cd-8579-15e6c1a48d2b
+		summarizeBy: none
+		sourceColumn: GoalId
+
+	column Basket
+		dataType: string
+		lineageTag: ccff7523-1384-5765-85a6-80cb2604466b
+		summarizeBy: none
+		sourceColumn: Basket
+
+	column Baskets
+		dataType: int64
+		formatString: #,0
+		lineageTag: 90da9cbf-79f4-5ffa-8a44-751dd6ac612b
+		summarizeBy: sum
+		sourceColumn: Baskets
+
+	column Due
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: a119255f-db79-5024-b68f-80225d4f5840
+		summarizeBy: none
+		sourceColumn: Due
+
+	column Status
+		dataType: string
+		lineageTag: 6b17cabf-4ea4-573d-92f9-ce6c164c6e9c
+		summarizeBy: none
+		sourceColumn: Status
+
+	column Chance
+		dataType: double
+		formatString: 0%
+		lineageTag: db28a030-7dc8-50df-bbaf-a923d90e6496
+		summarizeBy: none
+		sourceColumn: Chance
+
+	column CountOn
+		dataType: int64
+		formatString: #,0
+		lineageTag: 437877c6-0140-5eba-9789-7fccd2b584f3
+		summarizeBy: sum
+		sourceColumn: CountOn
+
+	column CheckedAsOf
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: fb56ded9-aeb4-585c-ac3c-6622a5a9ddcd
+		summarizeBy: none
+		sourceColumn: CheckedAsOf
+
+	column Note
+		dataType: string
+		lineageTag: b27fbc66-371b-5d53-87e2-90484fc04db1
+		summarizeBy: none
+		sourceColumn: Note
+
+	partition Goals = m
+		mode: import
+		source =
+				let
+				    Source = Odbc.Query("driver={InterSystems IRIS ODBC35};server=" & IrisServer & ";port=" & IrisPort & ";database=SC",
+				        "SELECT * FROM BasketOdds_BI.Goals")
+				in
+				    Source

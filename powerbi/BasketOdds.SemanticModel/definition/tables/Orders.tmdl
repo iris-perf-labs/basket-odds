@@ -1,0 +1,99 @@
+table Orders
+	lineageTag: 608592db-6792-54aa-b2ce-9294862e88a3
+
+	measure 'Open orders' = COUNTROWS ( Orders )
+		formatString: #,0
+		lineageTag: 78c623c2-9172-5e05-bd40-ad75f41b7290
+
+	measure 'Orders expected on time' = SUM ( Orders[ChanceOnTime] )
+		formatString: #,0.0
+		lineageTag: 7af960d6-6e7d-586f-9592-48b6c83893fe
+
+	measure 'Orders already late' = CALCULATE ( COUNTROWS ( Orders ), Orders[AlreadyLate] = TRUE () )
+		formatString: #,0
+		lineageTag: 8aaa66e5-8b69-5e58-a8a0-9c13053caac9
+
+	measure 'Baskets in open orders' = SUM ( Orders[Baskets] )
+		formatString: #,0
+		lineageTag: 95ee7ce6-6ee7-51ca-a70d-bf14e3db67a0
+
+	column OrderId
+		dataType: string
+		lineageTag: f51a7c3d-8e91-579e-8c6c-38772d063b95
+		summarizeBy: none
+		sourceColumn: OrderId
+
+	column Customer
+		dataType: string
+		lineageTag: 134d55fc-a5b9-5bbb-a85b-ee32f06b0138
+		summarizeBy: none
+		sourceColumn: Customer
+
+	column CommittedShip
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: 96a592c8-d6b9-5f88-bc4d-527034911a43
+		summarizeBy: none
+		sourceColumn: CommittedShip
+
+	column Baskets
+		dataType: int64
+		formatString: #,0
+		lineageTag: 0db3cc72-fea6-5b7f-9ded-f0b470470114
+		summarizeBy: sum
+		sourceColumn: Baskets
+
+	column AlreadyLate
+		dataType: boolean
+		lineageTag: 23a34336-8640-5c28-87bc-1f99a7c44fce
+		summarizeBy: none
+		sourceColumn: AlreadyLate
+
+	column ChanceOnTime
+		dataType: double
+		formatString: 0%
+		lineageTag: 6d4ca6e2-fb0c-509e-9514-a93f0a70f2f0
+		summarizeBy: none
+		sourceColumn: ChanceOnTime
+
+	column ChanceBand
+		dataType: string
+		lineageTag: 0d9ead2c-7c4e-5ebe-9379-32eb8a6f3d1d
+		summarizeBy: none
+		sourceColumn: ChanceBand
+
+	column LikelyShip
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: f87a9db1-a37f-57e0-a08d-ae3f7efd2718
+		summarizeBy: none
+		sourceColumn: LikelyShip
+
+	column ShipBy90
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: 504e86f6-0437-5096-91df-f861e3ad3c43
+		summarizeBy: none
+		sourceColumn: ShipBy90
+
+	column HeldBy
+		dataType: string
+		lineageTag: fb4b5fd7-92ca-585e-bf4b-dc702a753c5c
+		summarizeBy: none
+		sourceColumn: HeldBy
+
+	column HeldByShare
+		dataType: double
+		formatString: 0%
+		lineageTag: 1005e084-aef9-5ac0-baca-270ca39939cc
+		summarizeBy: none
+		sourceColumn: HeldByShare
+
+	partition Orders = m
+		mode: import
+		source =
+				let
+				    Source = Odbc.Query("driver={InterSystems IRIS ODBC35};server=" & IrisServer & ";port=" & IrisPort & ";database=SC",
+				        "SELECT * FROM BasketOdds_BI.Orders")
+				in
+				    Source

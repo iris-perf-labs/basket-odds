@@ -1,0 +1,161 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
+  "name": "buy",
+  "position": {
+    "x": 20,
+    "y": 150,
+    "z": 0,
+    "width": 1240,
+    "height": 250
+  },
+  "visual": {
+    "visualType": "tableEx",
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "BuyPlan"
+                    }
+                  },
+                  "Property": "Part"
+                }
+              },
+              "queryRef": "BuyPlan.Part",
+              "nativeQueryRef": "Part"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "BuyPlan"
+                    }
+                  },
+                  "Property": "Supplier"
+                }
+              },
+              "queryRef": "BuyPlan.Supplier",
+              "nativeQueryRef": "Supplier"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "BuyPlan"
+                    }
+                  },
+                  "Property": "OrderBy"
+                }
+              },
+              "queryRef": "BuyPlan.OrderBy",
+              "nativeQueryRef": "OrderBy"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "BuyPlan"
+                    }
+                  },
+                  "Property": "ArriveBy"
+                }
+              },
+              "queryRef": "BuyPlan.ArriveBy",
+              "nativeQueryRef": "ArriveBy"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "BuyPlan"
+                    }
+                  },
+                  "Property": "Units"
+                }
+              },
+              "queryRef": "BuyPlan.Units",
+              "nativeQueryRef": "Units"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "BuyPlan"
+                    }
+                  },
+                  "Property": "OrderValue"
+                }
+              },
+              "queryRef": "BuyPlan.OrderValue",
+              "nativeQueryRef": "OrderValue"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "BuyPlan"
+                    }
+                  },
+                  "Property": "CoversTo"
+                }
+              },
+              "queryRef": "BuyPlan.CoversTo",
+              "nativeQueryRef": "CoversTo"
+            }
+          ]
+        }
+      },
+      "sortDefinition": {
+        "sort": [
+          {
+            "field": {
+              "Column": {
+                "Expression": {
+                  "SourceRef": {
+                    "Entity": "BuyPlan"
+                  }
+                },
+                "Property": "OrderBy"
+              }
+            },
+            "direction": "Ascending"
+          }
+        ],
+        "isDefaultSort": false
+      }
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'What to buy, from whom and by when'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  }
+}

@@ -84,7 +84,7 @@ SCO issue analysis of every issue Basket Odds raises.
 ## Other ways in
 
 - IPM, into the SC namespace of an SCO you already run: [docs/IPM.md](docs/IPM.md)
-- Power BI, through six read-only SQL views: [docs/POWERBI.md](docs/POWERBI.md)
+- Power BI: a four-page report (`powerbi/BasketOdds.pbix`, with its source as a Power BI project) on six read-only SQL views: [docs/POWERBI.md](docs/POWERBI.md)
 
 ## Bonus
 
@@ -93,7 +93,7 @@ SCO issue analysis of every issue Basket Odds raises.
 | Docker | one `docker compose up`, healthcheck that calls the API |
 | Embedded Python | the simulation, backtest and goal planner run inside IRIS |
 | IPM | `module.xml`, verified on a clean SCO |
-| BI visualization | six SQL views for Power BI, see docs/POWERBI.md |
+| BI visualization | Power BI report `powerbi/BasketOdds.pbix` (this week, demand plan, buy and cut, shelf life) on six read-only SQL views; its numbers match the API. Source in TMDL and PBIR, written by `scripts/make-powerbi.py`. See docs/POWERBI.md |
 | Own dataset | "storm week": a winter storm at the warehouse as input data (weather in the pipeline's CSV, one humidity sensor per zone, 21 delayed supply shipments in SCO columns), switched on and off with `sh scripts/scenario.sh storm-week` or `base`; zones with a sensor use the reading, and `/status` shows how far the estimate is from each sensor. See [data/scenarios/storm-week/README.md](data/scenarios/storm-week/README.md) |
 | Community Idea DPI-I-978, audit trail at the field level | every change to a purchase or a goal is kept field by field (old value, new value, who, when), also changes made by SQL; the rows cannot be edited or deleted, and the detail of an action or goal lists them as `fieldHistory` |
 | Community Idea DPI-I-767, interactive API documentation | `/openapi.json` describes every route in OpenAPI 3, built from the real route map; the page `/basketodds/api-docs/index.html` signs in and runs each route with its example, and every field of the answer shows its meaning. A check fails the build if a route is missing from the description or the description lists a route that does not exist |

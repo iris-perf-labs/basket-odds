@@ -1,0 +1,101 @@
+table BuyPlan
+	lineageTag: 4367de37-ea67-5867-ad30-a2161405b957
+
+	measure 'Purchases to place' = COUNTROWS ( BuyPlan )
+		formatString: #,0
+		lineageTag: 13e2c068-c600-5fdc-ab9b-27696c1ca28e
+
+	measure 'Purchase value' = SUM ( BuyPlan[OrderValue] )
+		formatString: $#,0
+		lineageTag: 3120cd87-7f2d-51cc-beb0-379004604db9
+
+	column Part
+		dataType: string
+		lineageTag: 331c9a39-5a7c-51a9-b50b-be8c37de92b2
+		summarizeBy: none
+		sourceColumn: Part
+
+	column Supplier
+		dataType: string
+		lineageTag: 07790a00-c191-5636-b8b4-2d61bfc67492
+		summarizeBy: none
+		sourceColumn: Supplier
+
+	column Purchase
+		dataType: int64
+		formatString: 0
+		lineageTag: 225c1be5-e9af-5cc2-ade5-b3646bc3dd60
+		summarizeBy: none
+		sourceColumn: Purchase
+
+	column OrderBy
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: 2e78b6c4-a5d4-5518-9939-78c9efffddd1
+		summarizeBy: none
+		sourceColumn: OrderBy
+
+	column ArriveBy
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: 518458cd-350a-5142-b50a-71d9011eab63
+		summarizeBy: none
+		sourceColumn: ArriveBy
+
+	column NeededFrom
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: f75b96a4-0ecf-5382-afee-b93dbfc14c5a
+		summarizeBy: none
+		sourceColumn: NeededFrom
+
+	column CoversTo
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: 3df7b0a6-8a80-5dfa-913e-ce900fd80eb8
+		summarizeBy: none
+		sourceColumn: CoversTo
+
+	column Units
+		dataType: int64
+		formatString: #,0
+		lineageTag: de8ad75c-5e4d-590a-a274-2151d7c3e922
+		summarizeBy: sum
+		sourceColumn: Units
+
+	column UnitsTypical
+		dataType: int64
+		formatString: #,0
+		lineageTag: de01e1d9-abaf-5bbb-a9bd-f079de0841d3
+		summarizeBy: sum
+		sourceColumn: UnitsTypical
+
+	column LeadDays90
+		dataType: int64
+		formatString: 0
+		lineageTag: d963007b-36a1-5d5d-b22b-7140f0389996
+		summarizeBy: none
+		sourceColumn: LeadDays90
+
+	column UnitCost
+		dataType: double
+		formatString: $#,0.00
+		lineageTag: 4b63085d-13af-5344-b4f7-76ae672ad292
+		summarizeBy: none
+		sourceColumn: UnitCost
+
+	column OrderValue
+		dataType: double
+		formatString: $#,0
+		lineageTag: cf51bb6e-7b3f-52f0-8852-59da0a1e89e3
+		summarizeBy: sum
+		sourceColumn: OrderValue
+
+	partition BuyPlan = m
+		mode: import
+		source =
+				let
+				    Source = Odbc.Query("driver={InterSystems IRIS ODBC35};server=" & IrisServer & ";port=" & IrisPort & ";database=SC",
+				        "SELECT * FROM BasketOdds_BI.BuyPlan")
+				in
+				    Source

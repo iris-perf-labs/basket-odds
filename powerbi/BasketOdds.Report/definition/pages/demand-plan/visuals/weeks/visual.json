@@ -1,0 +1,105 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
+  "name": "weeks",
+  "position": {
+    "x": 20,
+    "y": 150,
+    "z": 0,
+    "width": 820,
+    "height": 550
+  },
+  "visual": {
+    "visualType": "columnChart",
+    "query": {
+      "queryState": {
+        "Category": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "PlanWeeks"
+                    }
+                  },
+                  "Property": "WeekStart"
+                }
+              },
+              "queryRef": "PlanWeeks.WeekStart",
+              "nativeQueryRef": "WeekStart"
+            }
+          ]
+        },
+        "Y": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "PlanWeeks"
+                    }
+                  },
+                  "Property": "Plan on time"
+                }
+              },
+              "queryRef": "PlanWeeks.Plan on time",
+              "nativeQueryRef": "Plan on time"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "PlanWeeks"
+                    }
+                  },
+                  "Property": "Plan late"
+                }
+              },
+              "queryRef": "PlanWeeks.Plan late",
+              "nativeQueryRef": "Plan late"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "PlanWeeks"
+                    }
+                  },
+                  "Property": "Plan with no parts"
+                }
+              },
+              "queryRef": "PlanWeeks.Plan with no parts",
+              "nativeQueryRef": "Plan with no parts"
+            }
+          ]
+        }
+      }
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Demand plan by week: on time, late, no parts'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  }
+}

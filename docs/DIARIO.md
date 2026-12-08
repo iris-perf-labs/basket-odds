@@ -1336,3 +1336,30 @@ sensor agora sai de um metodo so (SensorRow), e a conferencia usa esse formato m
 Limites conferidos com o container rodando sob eles: numa rodada completa das odds o pico foi 436 MB
 de memoria e 1,1 CPU, longe dos 4 GB e 2 CPUs; nenhum processo morto por falta de memoria. Build do
 zero com todas as conferencias, smoke 54 ok e 19 testes de unidade ok (TestAnalysis novo).
+
+## Etapa 9, parte 16 - relatorio do Power BI
+
+O bonus de BI tinha as seis views de leitura, mas nenhum relatorio pronto. Agora tem:
+powerbi/BasketOdds.pbix, quatro paginas para a Sam:
+- This week: pedidos abertos, quantos devem sair no prazo, quantos ja atrasaram, parte do plano no
+  prazo e estoque que vence sem uso; cestas por faixa de chance; os pedidos com menor chance e a
+  peca que os segura.
+- Demand plan: cestas por semana no prazo, atrasadas e sem pecas, com filtro por cesta; a peca que
+  falta por cesta e semana.
+- Buy and cut: compras a fazer e linhas de compra a cortar.
+- Shelf life: valor vencido, com menos de 21 dias e que vai vencer sem uso, por item.
+
+Decisoes:
+- O relatorio tambem fica como projeto do Power BI (.pbip): modelo em TMDL e paginas em PBIR, texto
+  que da para ler num diff. Um script (scripts/make-powerbi.py) escreve o projeto a partir de uma
+  lista de tabelas, medidas e visuais; o .pbix sai de abrir o projeto e salvar.
+- Cada tabela e um SELECT * de uma view pelo driver ODBC do IRIS, com servidor e porta como
+  parametros. Nenhuma regra mora no relatorio: tudo continua no IRIS, onde a API e os testes conferem.
+- O usuario e o viewer, que so le. O arquivo guarda os dados do ultimo refresh, nunca a senha.
+- Os cartoes mostram o valor inteiro ($885,010), nao a unidade que o idioma de quem abre escolheria.
+
+Conferencia: os cartoes batem com a API na mesma rodada (504 pedidos abertos, 308,9 esperados no
+prazo, 82 ja atrasados, 51,1% do plano no prazo, 4817,2 de 9425 cestas, $885,010 vencendo sem uso;
+6 compras e 25 linhas a cortar). Teste negativo: pelo ODBC o viewer nao consegue apagar nem
+alterar nada nas views.
+

@@ -1,0 +1,78 @@
+table PlanWeeks
+	lineageTag: d14dd46f-943f-52a3-b1d8-deb8e01344fa
+
+	measure 'Plan baskets' = SUM ( PlanWeeks[Planned] )
+		formatString: #,0
+		lineageTag: 88c1eade-fef2-5fed-83b5-fc246dc96cad
+
+	measure 'Plan on time' = SUM ( PlanWeeks[OnTime] )
+		formatString: #,0
+		lineageTag: a5eb8038-9308-574c-b90e-79296375304c
+
+	measure 'Plan late' = SUM ( PlanWeeks[Late] )
+		formatString: #,0
+		lineageTag: fd78a5dd-47c1-58cf-864b-1d5ed673fa4e
+
+	measure 'Plan with no parts' = SUM ( PlanWeeks[NoParts] )
+		formatString: #,0
+		lineageTag: 274915d8-fc26-50a8-8fab-972877dd0316
+
+	measure 'Plan on time share' = DIVIDE ( [Plan on time], [Plan baskets] )
+		formatString: 0.0%
+		lineageTag: 9f629621-b44e-5b05-ace1-94cb4fba823f
+
+	column Basket
+		dataType: string
+		lineageTag: 92cdf94b-3d7b-59cf-9122-29f0bfd6feb2
+		summarizeBy: none
+		sourceColumn: Basket
+
+	column WeekStart
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: b501f0e3-2c70-5eb6-9854-c51cdab6529c
+		summarizeBy: none
+		sourceColumn: WeekStart
+
+	column Planned
+		dataType: int64
+		formatString: #,0
+		lineageTag: f051bd32-5236-5cb8-9631-a98642e29598
+		summarizeBy: sum
+		sourceColumn: Planned
+
+	column OnTime
+		dataType: double
+		formatString: #,0
+		lineageTag: decacf14-8310-5dd6-8a0b-90cd67e51dbd
+		summarizeBy: sum
+		sourceColumn: OnTime
+
+	column Late
+		dataType: double
+		formatString: #,0
+		lineageTag: f68b667b-80ed-535a-8202-0d020158c73d
+		summarizeBy: sum
+		sourceColumn: Late
+
+	column NoParts
+		dataType: double
+		formatString: #,0
+		lineageTag: 70bdeccd-12b1-52f3-8949-6fa6d40839e2
+		summarizeBy: sum
+		sourceColumn: NoParts
+
+	column ShortPart
+		dataType: string
+		lineageTag: e754ff4d-f23a-5748-965c-c8363b0f5882
+		summarizeBy: none
+		sourceColumn: ShortPart
+
+	partition PlanWeeks = m
+		mode: import
+		source =
+				let
+				    Source = Odbc.Query("driver={InterSystems IRIS ODBC35};server=" & IrisServer & ";port=" & IrisPort & ";database=SC",
+				        "SELECT * FROM BasketOdds_BI.PlanWeeks")
+				in
+				    Source

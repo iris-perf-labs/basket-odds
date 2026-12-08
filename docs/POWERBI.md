@@ -29,8 +29,25 @@ same numbers as the API (`BasketOdds.Setup.BICheck`).
 ## The report
 
 `powerbi/BasketOdds.pbix` answers one question for Sam: what to do this week so the baskets ship.
+Open it, then Transform data, Edit parameters if IRIS is not on `127.0.0.1:1972`
+(`IrisServer`, `IrisPort`), and Refresh. Power BI asks once for the ODBC user and password:
+`viewer` and `BO_DEMO_PASSWORD`. The file keeps the data of the last refresh, never the password.
 
-- Orders at risk: count by band, and the list of "At risk" and "Unlikely" orders with what holds them.
-- Demand plan by week: on time, late and no parts, per basket.
-- Buy plan: purchases on a timeline from order by to arrives by, with value.
-- Shelf life: where the money expires.
+| Page | What it shows |
+|---|---|
+| This week | open orders, orders expected on time, orders already late, plan on time share, stock expiring unused; baskets by chance band; the orders least likely to ship and the part that holds them |
+| Demand plan | baskets per week on time, late and with no parts, filtered by basket; the part that runs short per basket and week |
+| Buy and cut | purchases to place (part, supplier, order by, arrives by, value) and open purchase lines to cut |
+| Shelf life | value expired, under 21 days and expiring unused, per item |
+
+The cards read the same numbers as the API on the same run (504 open orders, 308.9 expected on
+time, 51.1% of the plan on time, $885,010 expiring unused on the demo data).
+
+### Source of the report
+
+The report is also kept as a Power BI project (`powerbi/BasketOdds.pbip`): the model in TMDL
+and the pages in PBIR, plain text a reviewer can read in a diff. `scripts/make-powerbi.py` writes
+that project from one list of tables, measures and visuals; open the `.pbip` in Power BI Desktop
+and save as `.pbix` to rebuild the file. The tables load with `Odbc.Query` and the InterSystems
+IRIS ODBC driver, one `SELECT * FROM BasketOdds_BI.<view>` each, so the report holds no logic of
+its own: every rule stays in IRIS, where the API and the tests check it.

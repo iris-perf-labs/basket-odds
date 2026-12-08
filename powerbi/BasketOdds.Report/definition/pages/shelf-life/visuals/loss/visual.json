@@ -1,0 +1,123 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
+  "name": "loss",
+  "position": {
+    "x": 20,
+    "y": 150,
+    "z": 0,
+    "width": 1240,
+    "height": 550
+  },
+  "visual": {
+    "visualType": "clusteredBarChart",
+    "query": {
+      "queryState": {
+        "Category": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "ShelfLoss"
+                    }
+                  },
+                  "Property": "Item"
+                }
+              },
+              "queryRef": "ShelfLoss.Item",
+              "nativeQueryRef": "Item"
+            }
+          ]
+        },
+        "Y": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "ShelfLoss"
+                    }
+                  },
+                  "Property": "Expired value"
+                }
+              },
+              "queryRef": "ShelfLoss.Expired value",
+              "nativeQueryRef": "Expired value"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "ShelfLoss"
+                    }
+                  },
+                  "Property": "Under 21 days value"
+                }
+              },
+              "queryRef": "ShelfLoss.Under 21 days value",
+              "nativeQueryRef": "Under 21 days value"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "ShelfLoss"
+                    }
+                  },
+                  "Property": "Expiring unused value"
+                }
+              },
+              "queryRef": "ShelfLoss.Expiring unused value",
+              "nativeQueryRef": "Expiring unused value"
+            }
+          ]
+        }
+      },
+      "sortDefinition": {
+        "sort": [
+          {
+            "field": {
+              "Measure": {
+                "Expression": {
+                  "SourceRef": {
+                    "Entity": "ShelfLoss"
+                  }
+                },
+                "Property": "Expiring unused value"
+              }
+            },
+            "direction": "Descending"
+          }
+        ],
+        "isDefaultSort": false
+      }
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Where the money expires, by item'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  }
+}

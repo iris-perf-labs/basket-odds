@@ -1,0 +1,5 @@
+expression IrisServer = "127.0.0.1" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: 780347de-d9c6-55b2-a543-0fc4ed1991a9
+
+expression IrisPort = "1972" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: 730f5736-1c5b-53d9-8c30-9807a61b431e

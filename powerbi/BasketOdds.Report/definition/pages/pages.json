@@ -1,0 +1,10 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/pagesMetadata/1.0.0/schema.json",
+  "pageOrder": [
+    "this-week",
+    "demand-plan",
+    "buy-and-cut",
+    "shelf-life"
+  ],
+  "activePageName": "this-week"
+}

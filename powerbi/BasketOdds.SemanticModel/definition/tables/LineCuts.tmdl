@@ -1,0 +1,72 @@
+table LineCuts
+	lineageTag: 47563764-d227-53b4-a18f-e6a110ce6ad0
+
+	measure 'Lines to cut' = COUNTROWS ( LineCuts )
+		formatString: #,0
+		lineageTag: baf14c41-d7f3-5444-a001-918f9f5a1e01
+
+	measure 'Value cut' = SUM ( LineCuts[CutValue] )
+		formatString: $#,0
+		lineageTag: 6e7593ed-1ca9-5203-af8e-ec803555e01e
+
+	column Part
+		dataType: string
+		lineageTag: b5ee72bf-592d-5ddf-af2d-3cba5fa2428c
+		summarizeBy: none
+		sourceColumn: Part
+
+	column Supplier
+		dataType: string
+		lineageTag: 4dffa7a7-cdb1-512c-9da4-6824aa8f8edb
+		summarizeBy: none
+		sourceColumn: Supplier
+
+	column OrderLine
+		dataType: string
+		lineageTag: fab8ce21-db6a-5ec9-85c9-7f644ea84b50
+		summarizeBy: none
+		sourceColumn: OrderLine
+
+	column Ships
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: d73dfcd6-ddef-5f8b-9a71-9798e059a4ac
+		summarizeBy: none
+		sourceColumn: Ships
+
+	column OnLine
+		dataType: int64
+		formatString: #,0
+		lineageTag: 09f77b4e-8792-5af2-bc7a-878c3b6ab74a
+		summarizeBy: sum
+		sourceColumn: OnLine
+
+	column Cut
+		dataType: int64
+		formatString: #,0
+		lineageTag: d36fe6e7-4928-50e8-9152-b094edb31b9e
+		summarizeBy: sum
+		sourceColumn: Cut
+
+	column Keep
+		dataType: int64
+		formatString: #,0
+		lineageTag: 77cc8274-e15e-545f-8a2d-fad2078a47e9
+		summarizeBy: sum
+		sourceColumn: Keep
+
+	column CutValue
+		dataType: double
+		formatString: $#,0
+		lineageTag: f8093102-f3cc-5a7c-a872-87a70bdf0a92
+		summarizeBy: sum
+		sourceColumn: CutValue
+
+	partition LineCuts = m
+		mode: import
+		source =
+				let
+				    Source = Odbc.Query("driver={InterSystems IRIS ODBC35};server=" & IrisServer & ";port=" & IrisPort & ";database=SC",
+				        "SELECT * FROM BasketOdds_BI.LineCuts")
+				in
+				    Source

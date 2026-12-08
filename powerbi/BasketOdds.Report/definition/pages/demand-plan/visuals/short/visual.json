@@ -1,0 +1,87 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
+  "name": "short",
+  "position": {
+    "x": 860,
+    "y": 430,
+    "z": 0,
+    "width": 400,
+    "height": 270
+  },
+  "visual": {
+    "visualType": "tableEx",
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "PlanWeeks"
+                    }
+                  },
+                  "Property": "Basket"
+                }
+              },
+              "queryRef": "PlanWeeks.Basket",
+              "nativeQueryRef": "Basket"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "PlanWeeks"
+                    }
+                  },
+                  "Property": "WeekStart"
+                }
+              },
+              "queryRef": "PlanWeeks.WeekStart",
+              "nativeQueryRef": "WeekStart"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "PlanWeeks"
+                    }
+                  },
+                  "Property": "ShortPart"
+                }
+              },
+              "queryRef": "PlanWeeks.ShortPart",
+              "nativeQueryRef": "ShortPart"
+            }
+          ]
+        }
+      }
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Part that runs short, by basket and week'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  }
+}

@@ -1,0 +1,161 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
+  "name": "cuts",
+  "position": {
+    "x": 20,
+    "y": 420,
+    "z": 0,
+    "width": 1240,
+    "height": 280
+  },
+  "visual": {
+    "visualType": "tableEx",
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "LineCuts"
+                    }
+                  },
+                  "Property": "Part"
+                }
+              },
+              "queryRef": "LineCuts.Part",
+              "nativeQueryRef": "Part"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "LineCuts"
+                    }
+                  },
+                  "Property": "Supplier"
+                }
+              },
+              "queryRef": "LineCuts.Supplier",
+              "nativeQueryRef": "Supplier"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "LineCuts"
+                    }
+                  },
+                  "Property": "Ships"
+                }
+              },
+              "queryRef": "LineCuts.Ships",
+              "nativeQueryRef": "Ships"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "LineCuts"
+                    }
+                  },
+                  "Property": "OnLine"
+                }
+              },
+              "queryRef": "LineCuts.OnLine",
+              "nativeQueryRef": "OnLine"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "LineCuts"
+                    }
+                  },
+                  "Property": "Cut"
+                }
+              },
+              "queryRef": "LineCuts.Cut",
+              "nativeQueryRef": "Cut"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "LineCuts"
+                    }
+                  },
+                  "Property": "Keep"
+                }
+              },
+              "queryRef": "LineCuts.Keep",
+              "nativeQueryRef": "Keep"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "LineCuts"
+                    }
+                  },
+                  "Property": "CutValue"
+                }
+              },
+              "queryRef": "LineCuts.CutValue",
+              "nativeQueryRef": "CutValue"
+            }
+          ]
+        }
+      },
+      "sortDefinition": {
+        "sort": [
+          {
+            "field": {
+              "Column": {
+                "Expression": {
+                  "SourceRef": {
+                    "Entity": "LineCuts"
+                  }
+                },
+                "Property": "CutValue"
+              }
+            },
+            "direction": "Descending"
+          }
+        ],
+        "isDefaultSort": false
+      }
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Open purchase lines to reduce: these units would expire before any basket uses them'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  }
+}

@@ -1,0 +1,14 @@
+model Model
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	sourceQueryCulture: en-US
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull
+
+ref table Orders
+ref table PlanWeeks
+ref table BuyPlan
+ref table LineCuts
+ref table ShelfLoss
+ref table Goals

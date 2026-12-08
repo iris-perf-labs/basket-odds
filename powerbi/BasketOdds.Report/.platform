@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Report",
+    "displayName": "BasketOdds"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "56a6c07b-7bd3-5642-86cf-e7fffdbc7f69"
+  }
+}
