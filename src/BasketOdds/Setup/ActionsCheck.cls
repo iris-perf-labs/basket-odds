@@ -84,7 +84,7 @@ ClassMethod Run() As %Status
         set sc = ex.AsStatus()
         set:ex.%IsA("BasketOdds.API.Error") sc = $$$ERROR($$$GeneralError, ex.HttpStatus _ " " _ ex.Name)
     }
-    trollback
+    trollback 1  // only our level: an IPM install runs inside its own transaction
     if $$$ISOK(sc) && (errors '= "") {
         set sc = $$$ERROR($$$GeneralError, "Actions differ: " _ $listtostring(errors, "; "))
     }

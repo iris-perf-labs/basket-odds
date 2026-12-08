@@ -55,7 +55,7 @@ ClassMethod Fetch(mode As %String = "snapshot", Output source As %String, Output
 ClassMethod ReadSnapshot() As %DynamicObject
 {
     set file = ##class(%Stream.FileCharacter).%New()
-    $$$ThrowOnError(file.LinkToFile(..#SNAPSHOT))
+    $$$ThrowOnError(file.LinkToFile($get(^BasketOdds.Config("weatherSnapshot"), ..#SNAPSHOT)))
     quit ##class(%DynamicObject).%FromJSON(file)
 }
 

@@ -7,7 +7,7 @@ Class BasketOdds.Setup.Installer
 /// The install fails if the loaded data does not match.
 Parameter EXPECTED = "SupplyShipment:1777,SupplyShipmentLine:2786,PurchaseOrder:1510,PurchaseOrderLine:2974,SalesOrder:3620,SalesOrderLine:7161,SalesShipment:4204,ProductInventory:120,BOM:39,Supplier:6,Product:24,Customer:10,Location:17";
 
-ClassMethod Run(dataDir As %String) As %Status
+ClassMethod Run(dataDir As %String, fromPackage As %Boolean = 0) As %Status
 {
     set sc = $$$OK
     try {
@@ -18,7 +18,7 @@ ClassMethod Run(dataDir As %String) As %Status
         $$$ThrowOnError(##class(BasketOdds.Setup.KPIs).Register())
         $$$ThrowOnError(##class(BasketOdds.Setup.KPIs).Check())
         $$$ThrowOnError(..WebApp())
-        $$$ThrowOnError(..Users())
+        $$$ThrowOnError(..Users('fromPackage))
         $$$ThrowOnError(##class(BasketOdds.Setup.LotsCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Humidity.Assess).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.HumidityCheck).Run())
@@ -36,6 +36,37 @@ ClassMethod Run(dataDir As %String) As %Status
         set sc = ex.AsStatus()
         write "CHECK: FAILED ", $SYSTEM.Status.GetErrorText(sc), !
     }
+    quit sc
+}
+
+/// Install from the IPM package (module.xml), in the SC namespace of an SCO instance that
+/// already runs. root is the folder of the package. Paths that the Docker image fixes at
+/// /home/irisowner/app are pointed at root, the contest dataset is fetched and checked
+/// against data/SHA256SUMS, then the same steps as the image build run. The instance keeps
+/// its own passwords: only the Basket Odds roles are added, and the sam and viewer demo
+/// users only when BO_DEMO_PASSWORD is set in the environment of the instance.
+ClassMethod Package(root As %String) As %Status
+{
+    set sc = $$$OK, level = $tlevel
+    try {
+        if $namespace '= "SC" $$$ThrowStatus($$$ERROR($$$GeneralError, "Install Basket Odds in the SC namespace, not " _ $namespace))
+        set root = ##class(%File).NormalizeDirectory(root)
+        if '##class(%File).CreateDirectoryChain(root _ "inbox/weather/archive") $$$ThrowStatus($$$ERROR($$$GeneralError, "Cannot create " _ root _ "inbox/weather/archive"))
+        set url = "https://raw.githubusercontent.com/isc-chlangle/sc-developer-contest-setup/90f15b90705043aab2cd79092db925acc3604a62/dataset"
+        set rc = $zf(-100, "/SHELL", "sh", root _ "scripts/fetch-dataset.sh", url, root _ "data")
+        if rc '= 0 $$$ThrowStatus($$$ERROR($$$GeneralError, "Dataset download or checksum failed (exit " _ rc _ "), see scripts/fetch-dataset.sh"))
+        write "Dataset: files present and checked", !
+        set ^BasketOdds.Config("pythonPath") = root _ "src/python"
+        set ^BasketOdds.Config("weatherInbox") = root _ "inbox/weather/"
+        set ^BasketOdds.Config("weatherSnapshot") = root _ "data/weather/open-meteo-harrisburg.json"
+        $$$ThrowOnError(..Run(root _ "data/", 1))
+    } catch ex {
+        set sc = ex.AsStatus()
+        write "CHECK: FAILED ", $SYSTEM.Status.GetErrorText(sc), !
+    }
+    // IPM runs this inside its own transaction, and LOAD DATA commits as it loads, which ends
+    // it. Open the level again so IPM can close it; what was loaded is already committed.
+    while $tlevel < level { tstart }
     quit sc
 }
 
@@ -115,14 +146,22 @@ ClassMethod WebApp() As %Status
 /// Demo users and passwords. No default password survives the build: SuperUser, _SYSTEM and
 /// Admin get BO_ADMIN_PASSWORD; the demo users sam (planner, approves) and viewer (reads only)
 /// get BO_DEMO_PASSWORD. Both come from .env through the build, never from git.
-ClassMethod Users() As %Status
+/// From the IPM package (replaceDefaults = 0) the instance keeps its passwords; demo users
+/// are created only when BO_DEMO_PASSWORD is set.
+ClassMethod Users(replaceDefaults As %Boolean = 1) As %Status
 {
     set admin = $system.Util.GetEnviron("BO_ADMIN_PASSWORD")
     set demo = $system.Util.GetEnviron("BO_DEMO_PASSWORD")
-    if ($length(admin) < 8) || ($length(demo) < 8) {
+    if 'replaceDefaults {
+        set admin = ""
+        if demo = "" write "Users: no BO_DEMO_PASSWORD, demo users not created; sign in with your own account", !
+        if (demo '= "") && (($length(demo) < 8) || ($zconvert(demo, "L") [ "change-me")) {
+            quit $$$ERROR($$$GeneralError, "BO_DEMO_PASSWORD must have 8 characters or more and not be the one in .env.example")
+        }
+    } elseif ($length(admin) < 8) || ($length(demo) < 8) {
         quit $$$ERROR($$$GeneralError, "Set BO_ADMIN_PASSWORD and BO_DEMO_PASSWORD (8 characters or more) in .env, see .env.example")
     }
-    if (admin = demo) || ($zconvert(admin, "L") [ "change-me") || ($zconvert(demo, "L") [ "change-me") {
+    if replaceDefaults && ((admin = demo) || ($zconvert(admin, "L") [ "change-me") || ($zconvert(demo, "L") [ "change-me")) {
         quit $$$ERROR($$$GeneralError, "Use two different passwords of your own, not the ones in .env.example")
     }
 
@@ -134,12 +173,14 @@ ClassMethod Users() As %Status
         $$$ThrowOnError(##class(Security.Roles).Create("BasketOddsViewer", "Reads Basket Odds and writes only to its own tables", "%DB_SC:RW"))
     }
     for user = "SuperUser", "_SYSTEM", "Admin" {
+        quit:(admin = "")
         continue:'##class(Security.Users).Exists(user)
         kill props
         set props("Password") = admin, props("ChangePassword") = 0
         $$$ThrowOnError(##class(Security.Users).Modify(user, .props))
     }
     for user = $lb("sam", "BasketOddsViewer,BasketOddsApprover", "Sam, planner (approves)"), $lb("viewer", "BasketOddsViewer", "Reads only") {
+        quit:(demo = "")
         set name = $list(user, 1)
         if ##class(Security.Users).Exists(name) {
             kill props
@@ -156,7 +197,7 @@ ClassMethod Users() As %Status
         if rs.%SQLCODE < 0 quit
     }
     if rs.%SQLCODE < 0 quit $$$ERROR($$$GeneralError, "Grant failed: " _ rs.%Message)
-    write "Users: sam (approves), viewer (reads only); default passwords replaced", !
+    write "Users: roles ready", $select(demo '= "": "; sam (approves), viewer (reads only)", 1: ""), $select(admin '= "": "; default passwords replaced", 1: ""), !
     quit $$$OK
 }
 

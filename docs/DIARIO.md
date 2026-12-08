@@ -953,3 +953,30 @@ lotes, umidade, simulacao e plano de compras, backtest, saude dos dados, acoes, 
 garante que uma consulta com erro gera erro em vez de lista vazia. Os que gravam desfazem a propria
 transacao. Teste negativo: somar 100 unidades a uma compra sugerida faz o teste da simulacao falhar
 (8 de 9 passam); desfeito, os 9 passam. Junto com os 40 testes do motor em Python.
+
+## Etapa 9, parte 5: pacote IPM
+
+O caminho principal continua o Docker. O IPM e um segundo caminho, para quem ja tem um SCO rodando:
+module.xml carrega as classes no namespace SC, copia o motor Python, os scripts e o retrato do
+clima, e chama BasketOdds.Setup.Installer.Package. Esse metodo baixa a base do concurso no mesmo
+commit fixo do Docker, confere cada arquivo pelo SHA256SUMS, aponta os caminhos para a pasta do
+pacote e roda os mesmos passos e conferencias do build. Passo a passo em docs/IPM.md.
+
+Decisao: pela instalacao do pacote a instancia mantem as proprias senhas. Trocar a senha do
+SuperUser de um servidor que ja existe nao e papel de um pacote. So os papeis do app sao criados;
+os usuarios de demonstracao sam e viewer so quando BO_DEMO_PASSWORD existe no ambiente.
+
+Conferido num SCO Community limpo, sem nada do app: IPM instalado em %SYS e mapeado para SC (o IPM
+nao instala direto em SC nessa imagem, bug 33 do repositorio de bugs do SCO), depois zpm "load".
+Todas as fases com SUCCESS, CHECK: OK em cerca de 3 minutos, /status responde pronto, /shelf 200 e
+sem senha 401. Teste negativo: com um checksum adulterado a instalacao para com "Dataset download or
+checksum failed" antes de mexer na configuracao, e o app que ja estava instalado continua respondendo.
+
+Dois tropecos. Um postcondicional com espacos nao compilava (o build do Docker tambem pegou). E o
+IPM terminava com erro *NoTransaction depois do SUCCESS: ele roda a instalacao dentro de uma
+transacao, e nossas conferencias que desfazem o que gravam usavam TROLLBACK sem nivel, que desfaz a
+transacao de fora tambem. Passaram a usar TROLLBACK 1. Medindo o nivel depois de cada passo, todos o
+mantem; o LOAD DATA da carga da base confirma o que grava aos poucos e encerra a transacao do IPM, por
+isso o Package devolve o nivel que recebeu. Depois disso, nenhum erro do inicio ao fim.
+
+Build do zero do Docker com as mudancas: CHECK: OK.

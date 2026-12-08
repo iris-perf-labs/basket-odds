@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Export generator="Cache" version="25">
+  <Document name="basket-odds.ZPM">
+    <Module>
+      <Name>basket-odds</Name>
+      <Version>1.0.0</Version>
+      <Description>Basket Odds for InterSystems Supply Chain Orchestrator: the chance that each holiday basket ships on time, what to buy and when, and what expires first. Install in the SC namespace.</Description>
+      <Keywords>supply chain, sco, holiday, embedded python, monte carlo</Keywords>
+      <Packaging>module</Packaging>
+      <SourcesRoot>src</SourcesRoot>
+      <Resource Name="BasketOdds.PKG"/>
+      <FileCopy Name="src/python/" Target="${mgrdir}basket-odds/src/python/"/>
+      <FileCopy Name="scripts/" Target="${mgrdir}basket-odds/scripts/"/>
+      <FileCopy Name="data/" Target="${mgrdir}basket-odds/data/"/>
+      <Invoke Class="BasketOdds.Setup.Installer" Method="Package" Phase="Activate" When="After" CheckStatus="true">
+        <Arg>${mgrdir}basket-odds/</Arg>
+      </Invoke>
+      <SystemRequirements Interoperability="enabled"/>
+    </Module>
+  </Document>
+</Export>
