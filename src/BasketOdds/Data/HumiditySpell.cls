@@ -45,6 +45,9 @@ Property verification As %String(MAXLEN = 500);
 /// Business date of the assessment that found the spell.
 Property assessedAsOf As %Date;
 
+/// Hours of the spell that are sensor readings; the rest are estimates.
+Property measuredHours As %Integer;
+
 Index UidIndex On uid [ Unique ];
 
 }

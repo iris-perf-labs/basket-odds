@@ -36,8 +36,10 @@ ClassMethod Run(dataDir As %String, fromPackage As %Boolean = 0) As %Status
         $$$ThrowOnError(##class(BasketOdds.Setup.StockCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.ExplainCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.DocsCheck).Run())
+        $$$ThrowOnError(##class(BasketOdds.Setup.ScenarioCheck).Run(0))
         $$$ThrowOnError(##class(BasketOdds.Setup.GoalsCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.BICheck).Run())
+        $$$ThrowOnError(##class(BasketOdds.Setup.AnalysisCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.Dashboard).Create())
         $$$ThrowOnError(##class(BasketOdds.Setup.Dashboard).Check())
         $$$ThrowOnError(..DailyTask())
@@ -69,6 +71,7 @@ ClassMethod Package(root As %String) As %Status
         set ^BasketOdds.Config("pythonPath") = root _ "src/python"
         set ^BasketOdds.Config("weatherInbox") = root _ "inbox/weather/"
         set ^BasketOdds.Config("weatherSnapshot") = root _ "data/weather/open-meteo-harrisburg.json"
+        set ^BasketOdds.Config("scenarioDir") = root _ "data/scenarios/"
         $$$ThrowOnError(..Run(root _ "data/", 1))
     } catch ex {
         set sc = ex.AsStatus()

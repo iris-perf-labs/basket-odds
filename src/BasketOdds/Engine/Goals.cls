@@ -141,6 +141,7 @@ ClassMethod Issue(g As BasketOdds.Data.Goal, r As %DynamicObject, todo As %Strin
         "status": "open",
         "severity": ($select(r.chance < 0.5: 2, 1: 3)),
         "urgency": ($select(g.due - asOf <= 3: 1, g.due - asOf <= 10: 2, 1: 3)),
+        "processName": (##class(BasketOdds.SCO.AnalysisContext).#ITEM),
         "issueData": ($extract(data, 1, 512))
     }
 }

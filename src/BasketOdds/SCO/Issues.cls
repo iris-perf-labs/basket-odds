@@ -5,7 +5,9 @@ Class BasketOdds.SCO.Issues
 
 /// Creates the issue, or updates it if one with the same uid exists.
 /// An issue someone already closed stays closed: a re-run refreshes its
-/// text but does not reopen it.
+/// text but does not reopen it. When the numbers of an open issue that names
+/// an analysis process change, SCO is asked to analyse it again (SCO only
+/// analyses new issues by itself).
 ClassMethod Upsert(issue As %DynamicObject) As %Status
 {
     set sc = $$$OK
@@ -15,7 +17,9 @@ ClassMethod Upsert(issue As %DynamicObject) As %Status
         set api = "SC.Core.API.Data.IssueApiImpl"
         set %response = ##class(%CSP.Response).%New()
         set current = $classmethod(api, "GetIssueById", issue.uid, .code)
+        set changed = 0
         if $get(code) = 200 {
+            set changed = (current.description '= issue.description) || (current.issueData '= issue.issueData)
             if (current.status '= "") && (current.status '= "open") {
                 set issue.status = current.status
             }
@@ -31,6 +35,32 @@ ClassMethod Upsert(issue As %DynamicObject) As %Status
         if (status < 200) || (status >= 300) {
             set detail = $select($isobject($get(reply)): reply.%ToJSON(), 1: "")
             set sc = $$$ERROR($$$GeneralError, "Issue " _ issue.uid _ " not saved: " _ %response.Status _ " " _ detail)
+        } elseif changed && (issue.status = "open") && (issue.processName '= "") {
+            set sc = ..Analyse(issue.uid, issue.processName, 1)
+        }
+    } catch ex {
+        set sc = ex.AsStatus()
+    }
+    quit sc
+}
+
+/// Starts a new SCO analysis of an issue with the named process, through the
+/// same call as POST /api/SC/scbi/v1/runissueanalysis/{uid} {processName}.
+/// SCO refuses closed issues. With ifIdle, an analysis still running is left
+/// alone instead of being an error.
+ClassMethod Analyse(uid As %String, processName As %String, ifIdle As %Boolean = 0) As %Status
+{
+    set sc = $$$OK
+    new %response
+    try {
+        set %response = ##class(%CSP.Response).%New()
+        set reply = $classmethod("SC.Core.API.KPI.IssueApiImpl", "RunIssueAnalysis", uid, {"processName": (processName)}, .code)
+        set code = +$get(code, +%response.Status)
+        set running = $isobject($get(reply)) && (reply.Message [ "still running")
+        if ((code < 200) || (code >= 300)) && '(ifIdle && running) {
+            set msg = "Analysis of issue " _ uid _ " not started: " _ code _ " "
+                _ $select($isobject($get(reply)): $extract(reply.%ToJSON(), 1, 300), 1: $get(reply))
+            set sc = $$$ERROR($$$GeneralError, msg)
         }
     } catch ex {
         set sc = ex.AsStatus()

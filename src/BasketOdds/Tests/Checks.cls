@@ -71,6 +71,16 @@ Method TestDocs()
     do $$$AssertStatusOK(##class(BasketOdds.Setup.DocsCheck).Run(), "The API documentation lists every route and nothing else, and its page is served")
 }
 
+Method TestScenario()
+{
+    do $$$AssertStatusOK(##class(BasketOdds.Setup.ScenarioCheck).Run(1), "The storm week switches on and off and puts every value back")
+}
+
+Method TestAnalysis()
+{
+    do $$$AssertStatusOK(##class(BasketOdds.Setup.AnalysisCheck).Run(), "SCO analyses every Basket Odds issue through our process with the expected recommendation")
+}
+
 Method TestUndo()
 {
     do $$$AssertStatusOK(##class(BasketOdds.Setup.UndoCheck).Run(), "Undo writes a new record, reopens or cancels, and refuses what SCO already has")

@@ -50,6 +50,9 @@ ClassMethod Status() As %DynamicObject
         set answer.dataHealth = {"at": (healthAt), "rules": (+rules), "rulesWithFindings": (+failing), "rowsWithFindings": (+badRows)}
     }
     set answer.nextDailyRun = ..NextDaily()
+    // Which data the numbers stand on: the contest data, or our own storm week on top of it.
+    set answer.scenario = $select(##class(BasketOdds.Setup.Scenario).Current() = "": "contest data", 1: ##class(BasketOdds.Setup.Scenario).Current())
+    set answer.sensors = ##class(BasketOdds.Setup.Scenario).Sensors()
     if 'answer.ready {
         set answer.missing = $select('runId: "no simulation run yet", 1: "no data health check yet")
     }

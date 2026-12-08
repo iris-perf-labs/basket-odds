@@ -42,6 +42,7 @@ ClassMethod Run(Output runId As %Integer, rule As %String = "EDD") As %Status
             " expired, $", $fnumber(summary.shelfUnder21Value, ",", 0), " under 21 days, $",
             $fnumber(summary.shelfProjectedValue, ",", 0), " projected to expire unused by the horizon; ", summary.purchaseCuts, " purchase lines to review; buy plan: ",
             summary.buyLines, " purchases, ", summary.buyCuts, " lines to reduce; ", summary.seconds, " s", !
+        $$$ThrowOnError(##class(BasketOdds.Engine.LateShipments).Raise(runId))
     } catch ex {
         set sc = ex.AsStatus()
     }

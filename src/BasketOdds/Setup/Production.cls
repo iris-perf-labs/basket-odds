@@ -13,12 +13,13 @@ ClassMethod Install() As %Status
         set prod = ##class(Ens.Config.Production).%OpenId(..#PRODUCTION, , .sc)
         $$$ThrowOnError(sc)
         do ..Item(prod, "BasketOdds.DI.BP.WeatherProcess", "BasketOdds.DI.BP.WeatherProcess", "Weather Data Integration: map and save one hour", 4)
+        do ..Item(prod, ##class(BasketOdds.SCO.AnalysisContext).#ITEM, "BasketOdds.SCO.AnalysisProcess", "Issue analysis: one-line recommendation for the issues Basket Odds raises", 1)
         do ..Item(prod, "BasketOdds.DI.BS.WeatherFileService", "BasketOdds.DI.BS.WeatherFileService", "Weather Data Integration: read CSV files from the weather inbox", 1)
         $$$ThrowOnError(prod.%Save())
         if ##class(Ens.Director).IsProductionRunning() {
             $$$ThrowOnError(##class(Ens.Director).UpdateProduction(30))
         }
-        write "Production: weather pipeline registered on ", ..#PRODUCTION, !
+        write "Production: weather pipeline and issue analysis registered on ", ..#PRODUCTION, !
     } catch ex {
         set sc = ex.AsStatus()
     }

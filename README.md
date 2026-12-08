@@ -14,7 +14,9 @@ exploded into parts by the bill of materials. Out come numbers Sam can act on:
   missing part and the last day to order it.
 
 Every suggestion is measured before Sam acts ("+81 baskets on time"), approved by a person, written
-to an audit trail and opened as an SCO issue. A backtest checks the odds against what really
+to an audit trail and opened as an SCO issue. Late suppliers, goals at risk and humid spells are
+raised as SCO issues too, and SCO's own issue analysis runs them through a Basket Odds business
+process that leaves a one-line recommendation from the simulation on each one. A backtest checks the odds against what really
 happened, and a data health page shows which SCO rows the numbers rest on.
 
 ## Run it
@@ -48,6 +50,7 @@ the build.
 | Backtest of the odds | `src/BasketOdds/Engine/Backtest.cls`, `/backtest` |
 | Data health rules | `src/BasketOdds/Engine/Health.cls`, `/health` |
 | Approvals, undo, audit trail and SCO issues | `src/BasketOdds/Engine/Actions.cls`, `/actions`, `/actions/{uid}/undo` |
+| SCO issue analysis: the decision tree SCO runs on our issues | `src/BasketOdds/SCO/AnalysisProcess.cls` (BPL), `src/BasketOdds/SCO/AnalysisContext.cls` |
 | Who is signed in and what they may do, the run behind the numbers, the "?" of every number | `src/BasketOdds/API/Session.cls`, `src/BasketOdds/API/Explain.cls`, `/me`, `/status`, `/explain` |
 | Stock coverage per part: on hand, on the way, last day covered | `src/BasketOdds/API/Stock.cls`, `/stock` |
 | Change a suggested purchase or plan your own, measured before saving | `src/python/basketodds/whatif.py`, `/buy/preview` |
@@ -75,7 +78,8 @@ the build.
 - `pytest tests/python`: the engine outside IRIS.
 
 The build itself fails if a check fails: loaded row counts, KPI values recomputed by SQL, odds
-against their own run summary, backtest, data health, approvals, shaped purchases and goals.
+against their own run summary, backtest, data health, approvals, shaped purchases, goals and the
+SCO issue analysis of every issue Basket Odds raises.
 
 ## Other ways in
 
@@ -90,6 +94,7 @@ against their own run summary, backtest, data health, approvals, shaped purchase
 | Embedded Python | the simulation, backtest and goal planner run inside IRIS |
 | IPM | `module.xml`, verified on a clean SCO |
 | BI visualization | six SQL views for Power BI, see docs/POWERBI.md |
+| Own dataset | "storm week": a winter storm at the warehouse as input data (weather in the pipeline's CSV, one humidity sensor per zone, 21 delayed supply shipments in SCO columns), switched on and off with `sh scripts/scenario.sh storm-week` or `base`; zones with a sensor use the reading, and `/status` shows how far the estimate is from each sensor. See [data/scenarios/storm-week/README.md](data/scenarios/storm-week/README.md) |
 | Community Idea DPI-I-978, audit trail at the field level | every change to a purchase or a goal is kept field by field (old value, new value, who, when), also changes made by SQL; the rows cannot be edited or deleted, and the detail of an action or goal lists them as `fieldHistory` |
 | Community Idea DPI-I-767, interactive API documentation | `/openapi.json` describes every route in OpenAPI 3, built from the real route map; the page `/basketodds/api-docs/index.html` signs in and runs each route with its example, and every field of the answer shows its meaning. A check fails the build if a route is missing from the description or the description lists a route that does not exist |
 
@@ -103,6 +108,8 @@ the reason, and in the diary:
 - "Today" is Friday, December 11, 2026, the day of the data snapshot, set in one place
   (`BasketOdds.Config`).
 - A suggestion counts as on the way as soon as Sam approves it, so it is never suggested twice.
+- The container runs with hard limits (4 GB of memory, 2 CPUs, rotated logs) set in
+  `docker-compose.yml`.
 
 ## Credits
 

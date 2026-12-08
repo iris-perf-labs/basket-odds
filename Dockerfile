@@ -11,6 +11,7 @@ COPY --chown=irisowner:irisowner scripts scripts
 RUN sh scripts/fetch-dataset.sh "$DATASET_URL" data
 
 COPY --chown=irisowner:irisowner data/weather data/weather
+COPY --chown=irisowner:irisowner data/scenarios data/scenarios
 COPY --chown=irisowner:irisowner src src
 RUN mkdir -p inbox/weather/archive
 COPY --chown=irisowner:irisowner iris.script iris.script

@@ -89,10 +89,14 @@ ClassMethod Compute(pythonPath As %String) As %Integer [ Language = python ]
     weather = iris.sql.exec(
         "SELECT readingHour, temperature, dewPoint, windSpeed, precipitation, relativeHumidity "
         "FROM BasketOdds_Data.WeatherHour WHERE locationUid = 'LOC-WARE-001' ORDER BY readingHour")
+    readings = {}
+    for zone, hour, temp, rh in iris.sql.exec(
+            "SELECT zoneCode, readingHour, temperature, relativeHumidity FROM BasketOdds_Data.ZoneReading"):
+        readings[(zone, str(hour)[:19])] = (temp, rh)
     upsert = iris.sql.prepare(
         "INSERT OR UPDATE INTO BasketOdds_Data.ZoneHumidity "
-        "(zoneCode, readingHour, temperature, relativeHumidity, dewPoint, outdoorHumidity, outdoorTemperature) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)")
+        "(zoneCode, readingHour, temperature, relativeHumidity, dewPoint, outdoorHumidity, outdoorTemperature, "
+        "measured, estimatedHumidity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
     n = 0
     for hour, temp, dew, wind, rain, rh in weather:
         if temp is None or dew is None:
@@ -101,8 +105,15 @@ ClassMethod Compute(pythonPath As %String) As %Integer [ Language = python ]
                    "windSpeed": float(wind or 0), "precipitation": float(rain or 0)}
         for code, leak, setpoint in zones:
             c = zone_conditions(outdoor, leak, setpoint)
-            upsert.execute(code, hour, c["temperature"], c["relativeHumidity"], c["dewPoint"],
-                           None if rh is None else int(float(rh)), float(temp))
+            # A sensor reading of the zone for that hour wins over the estimate; the estimate is
+            # kept next to it so the two can be compared.
+            got = readings.get((code, str(hour)[:19]))
+            if got is not None and got[1] is not None:
+                t_in, rh_in, measured = float(got[0]), int(got[1]), 1
+            else:
+                t_in, rh_in, measured = c["temperature"], c["relativeHumidity"], 0
+            upsert.execute(code, hour, t_in, rh_in, c["dewPoint"],
+                           None if rh is None else int(float(rh)), float(temp), measured, c["relativeHumidity"])
             n += 1
     return n
 }

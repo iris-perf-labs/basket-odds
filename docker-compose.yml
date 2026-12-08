@@ -8,6 +8,17 @@ services:
     image: basket-odds:local
     container_name: basket-odds
     restart: unless-stopped
+    # Hard limits, so the app never takes the host down with it: the odds run
+    # peaks well below them (see docs/DIARIO.md, Etapa 9, parte 15).
+    mem_limit: 4g
+    memswap_limit: 4g
+    cpus: 2.0
+    pids_limit: 1024
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
       # Only for the healthcheck below, which calls the API as the read-only demo user.
       BO_DEMO_PASSWORD: ${BO_DEMO_PASSWORD}

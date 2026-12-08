@@ -1225,3 +1225,114 @@ GET /stock responde 200 com os campos explicados, POST /actions responde 403 e n
 politica de seguranca.
 O primeiro build do zero desta parte falhou: a classe da documentacao nao herda de nenhuma outra e
 usava um metodo que so existe nas classes de objeto. Passou a usar a funcao $classname().
+
+## Etapa 9, parte 14: dataset proprio, a semana de tempestade
+
+O bonus pede um dataset proprio usado como entrada. Decidimos (pressuposto do PLAN.md) por um
+cenario em cima dos dados do concurso, e nao um dataset novo do zero: assim tudo o que o app ja faz
+roda sobre ele. Fica em data/scenarios/storm-week, com README proprio:
+
+- weather.csv: a semana de 11 a 17/12 no mesmo CSV que o pipeline de clima le. Fora da tempestade
+  sao as horas da previsao gravada; de 14/12 12:00 a 16/12 06:00 passa uma tempestade de 42 horas
+  (umidade 88 a 98%, chuva ate 4 mm por hora, vento ate 52 km/h).
+- zone-readings.csv: um sensor de umidade por zona do armazem, de hora em hora, 501 leituras (o da
+  doca fica 3 horas sem sinal). E o furo anotado na etapa 4: o modelo de zonas nunca tinha sido
+  comparado com sensor.
+- supply-shipments.csv: as 21 entregas de fornecedor ainda na estrada com chegada prevista para 14,
+  15 ou 16/12 passam a chegar 2 dias depois (estradas fechadas), nas colunas do SCO.
+
+Os tres arquivos saem de scripts/make-storm-week.py com semente fixa. As leituras usam a mesma
+fisica da estimativa, mas com o predio como ele "e de verdade" (doca e perimetro deixam entrar mais
+ar de fora do que a nossa configuracao) e ruido de sensor. Resultado: a estimativa fica 2 a 4 pontos
+mais seca que os sensores na doca e no perimetro, e o app mostra essa diferenca.
+
+Liga e desliga: sh scripts/scenario.sh storm-week, e sh scripts/scenario.sh base para voltar.
+
+Decisoes:
+- Hora com leitura de sensor usa a leitura; a estimativa fica guardada ao lado para comparar. A issue
+  de umidade no SCO passa a dizer quantas horas foram medidas, e "estimated" so fica verdadeiro se
+  alguma hora do periodo foi estimada.
+- Tudo o que o cenario muda fica anotado antes (as chegadas previstas originais no SCO), entao
+  desligar devolve cada valor. Os arquivos sao conferidos antes de mudar qualquer coisa: zona que nao
+  existe, leitura repetida ou chegada prevista diferente da que esta no SCO recusam o cenario inteiro.
+- O tempo da tempestade passa pelo mesmo pipeline de Data Integration da previsao, sem atalho.
+- GET /status mostra em qual dado os numeros estao (scenario) e, por zona com sensor, leituras, vies,
+  erro medio e pico medido, cada um com o seu "?".
+
+Defeito achado no caminho: um periodo de umidade que a previsao nova deixava de mostrar continuava
+com a issue aberta no SCO para sempre, porque a avaliacao so criava e atualizava. Agora ela fecha
+como "no longer valid" o que nao aparece mais. Isso tambem vale para a atualizacao diaria do tempo.
+
+Conferencia nova no instalador (arquivos e teste negativo) e no %UnitTest (liga e desliga): os
+arquivos tem 168 horas, 501 leituras e 21 entregas; uma copia com uma zona inventada, uma leitura
+repetida e uma entrega com chegada errada e recusada com os tres motivos, sem mudar nada; um nome de
+cenario que nao existe e recusado. Ligando: 501 leituras, 501 zona-horas medidas e todas iguais a
+leitura, as 21 entregas com a chegada nova, a hora de 15/12 09:00 com 98% e 4 mm, periodos de umidade
+apoiados em leitura; ligar de novo nao muda nada. Desligando: as 21 chegadas de volta, nenhuma
+leitura, o tempo da previsao de volta e o mesmo numero de periodos de umidade de antes (9).
+Tres erros que a propria conferencia pegou na primeira rodada: temperatura "15.0" recusada porque o
+texto era comparado com o numero; status "Shipped" do SCO comparado com "SHIPPED" fora do SQL; e os
+campos novos da tabela de umidade colocados no meio dela, o que embaralhou a leitura das linhas antigas
+(passaram para o fim).
+
+## Etapa 9, parte 15 - analise de issue pelo caminho do SCO
+
+Por que: no webinar de abertura o time do SCO apresentou como valor do produto a sequencia KPI,
+issue, analise de issue (gravidade, urgencia, opcoes e uma recomendacao) e workflow. No Workbench
+1.1.0 a analise e um business process que recebe o objeto da issue e devolve uma recomendacao de uma
+linha, que a tela de issues do SCO mostra. O Basket Odds ja calculava a recomendacao (medida pela
+simulacao), mas so escrevia texto na issue. Agora entrega pelo caminho que o SCO espera.
+
+Como o SCO faz (lido no codigo do Workbench e conferido no SCO 1.7.3):
+- a issue tem o campo processName; uma tarefa do SCO, a cada minuto, cria a analise de toda issue
+  aberta com processName e sem analise;
+- a fila "Queue Issue Analysis" manda um IssueAnalysisRequest para o item da production com esse
+  nome; a fila anda uma analise a cada 30 segundos (CallInterval do proprio SCO, que nao mexemos);
+- o processo abre a linha de analise, grava recommendation (128), supportingData (512) e o status.
+
+O que entrou:
+- BasketOdds.SCO.AnalysisProcess, em BPL, com a arvore visivel no Portal. Tres problemas:
+  - fornecedor atrasado: o atraso poe cestas em risco? nao: acompanhar. sim: entregar no dia
+    previsto salva cestas? sim: "Ask SUP-0004 to deliver PART008 by 2026-12-23: +81 baskets on time
+    (121 at risk)"; nao: comprar pelo plano de compra;
+  - meta em risco: 90% ou mais: nenhuma acao; ainda da tempo de pedir: o que comprar e ate quando;
+    senao: reduzir a meta ou mudar a data;
+  - umidade: acima do limite de agir: proteger os lotes; senao: vigiar a zona.
+- Issue nova de fornecedor atrasado (BasketOdds.Engine.LateShipments): cada entrega medida pela
+  rodada como causa de cestas atrasadas vira uma issue no SCO, sobre a linha do pedido de compra ou o
+  envio em transito. Fecha sozinha quando a rodada nova deixa de medir risco.
+- As issues de meta, umidade e fornecedor atrasado levam processName. As de acoes aprovadas nao: nelas
+  a decisao ja foi tomada por uma pessoa.
+- Quando a rodada diaria muda os numeros de uma issue aberta, o app pede ao SCO uma analise nova (o
+  SCO so analisa sozinho issue nova). Se ja houver uma rodando, espera a proxima.
+
+Decisoes:
+- As perguntas da arvore leem so tabelas (a rodada mais nova), entao o mesmo calculo serve para a
+  conferencia.
+- Mesmas regras dos processos do Workbench para o 1.7.3: abrir a linha que o roteador criou, nunca
+  atribuir issueId, salvar so a analise e marcar o status final no proprio processo. Erro vira analise
+  "failed" com o motivo, sem derrubar a fila.
+- O container passou a ter limite de memoria (4 GB, sem swap extra), de CPU (2), de processos (1024)
+  e de log (3 arquivos de 10 MB) no docker-compose.yml: o app nao pode levar a maquina junto.
+
+Conferencia nova no instalador e no %UnitTest (AnalysisCheck):
+- o processo, a fila e o roteador do SCO estao na production e ligados;
+- toda issue aberta que aponta para o processo tem analise completa, e a recomendacao e igual a que
+  regras escritas a parte (sem usar a arvore) esperam dos mesmos numeros; o caminho gravado tambem;
+- teste negativo: uma issue de meta sem meta por tras termina em analise "failed" com "Goal ... not
+  found", e a issue e a analise de teste sao apagadas. (Uma issue sobre um registro que nao existe
+  nem chega a ser criada: o proprio SCO responde 404.)
+Resultado: 9 issues analisadas pelo SCO (5 fornecedor atrasado, 4 umidade), todas como esperado.
+
+Tropecos: macro do ObjectScript quebrada em duas linhas nao compila (montar a mensagem antes); e os
+atrasos que custam cestas sao quase todos de linhas de pedido ainda nao enviadas, nao de envios em
+transito, entao a issue cobre os dois.
+
+Defeito da parte 14 que so o build do zero pegou: os campos dos sensores (readings, bias,
+meanAbsError, peakMeasured) tem "?" no glossario, mas fora do cenario storm-week o /status nao traz
+nenhum sensor, e a conferencia do glossario acusou "explicado mas nenhuma resposta tem". A linha de
+sensor agora sai de um metodo so (SensorRow), e a conferencia usa esse formato mesmo sem cenario ligado.
+
+Limites conferidos com o container rodando sob eles: numa rodada completa das odds o pico foi 436 MB
+de memoria e 1,1 CPU, longe dos 4 GB e 2 CPUs; nenhum processo morto por falta de memoria. Build do
+zero com todas as conferencias, smoke 54 ok e 19 testes de unidade ok (TestAnalysis novo).

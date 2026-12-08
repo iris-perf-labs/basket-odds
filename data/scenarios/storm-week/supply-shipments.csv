@@ -1,0 +1,22 @@
+ID,SupplierId,Status,ETA,StormETA,Reason
+f4d42743-8302-4e8e-b8ee-ae50ae402518,SUP-0003,Shipped,2026-12-14 09:00:00,2026-12-16 09:00:00,Roads closed by the storm
+134ab82d-db77-45ec-9a0f-82aed5a5c664,SUP-0003,Shipped,2026-12-16 09:00:00,2026-12-18 09:00:00,Roads closed by the storm
+822ba292-11dc-4e01-a12c-ea9845c23082,SUP-0003,Shipped,2026-12-15 09:00:00,2026-12-17 09:00:00,Roads closed by the storm
+26bf8cbf-13f4-4a16-b39c-dccc47304b4d,SUP-0002,Shipped,2026-12-15 09:00:00,2026-12-17 09:00:00,Roads closed by the storm
+83cec37e-62fb-4075-854b-37ca435dac44,SUP-0002,Shipped,2026-12-14 09:00:00,2026-12-16 09:00:00,Roads closed by the storm
+4015d555-7e23-4e12-9a31-11c7856e7381,SUP-0001,Shipped,2026-12-14 09:00:00,2026-12-16 09:00:00,Roads closed by the storm
+33c6541d-2dec-482a-91db-e9a2901f1ccd,SUP-0005,Shipped,2026-12-16 09:00:00,2026-12-18 09:00:00,Roads closed by the storm
+ff18ade3-4575-47bd-93af-0d4ec7e3e3c4,SUP-0006,Shipped,2026-12-15 09:00:00,2026-12-17 09:00:00,Roads closed by the storm
+36e86923-ca13-47e2-ae82-f5d4acee8d44,SUP-0006,Shipped,2026-12-16 09:00:00,2026-12-18 09:00:00,Roads closed by the storm
+51c8e409-2eed-41fb-8d49-3b019809dd0e,SUP-0004,Shipped,2026-12-14 09:00:00,2026-12-16 09:00:00,Roads closed by the storm
+7fb4a071-7102-4b65-8403-5f6a0772981a,SUP-0005,Shipped,2026-12-14 09:00:00,2026-12-16 09:00:00,Roads closed by the storm
+deb80f67-33ec-4ed7-ad3d-f3abb1e9ebde,SUP-0005,Shipped,2026-12-16 09:00:00,2026-12-18 09:00:00,Roads closed by the storm
+de01bd98-7ebd-4d01-9973-51ddff3ed347,SUP-0002,Shipped,2026-12-16 09:00:00,2026-12-18 09:00:00,Roads closed by the storm
+1c3f92d6-a4a1-4a0a-bd3e-2e4d4ad13e32,SUP-0003,Shipped,2026-12-14 09:00:00,2026-12-16 09:00:00,Roads closed by the storm
+16e41dfe-ba95-45be-bf62-c17d0a4a62e5,SUP-0002,Shipped,2026-12-15 09:00:00,2026-12-17 09:00:00,Roads closed by the storm
+50e26d01-40e8-457a-a37e-1acb5f0f3b70,SUP-0001,Shipped,2026-12-15 09:00:00,2026-12-17 09:00:00,Roads closed by the storm
+70a70c59-a128-498b-b322-008e583038dc,SUP-0006,Shipped,2026-12-15 09:00:00,2026-12-17 09:00:00,Roads closed by the storm
+e9fc26e0-1454-4aef-b7c4-52c38d87b373,SUP-0004,Shipped,2026-12-16 09:00:00,2026-12-18 09:00:00,Roads closed by the storm
+9a07807f-88d4-45db-b56d-d406f500c891,SUP-0004,Shipped,2026-12-15 09:00:00,2026-12-17 09:00:00,Roads closed by the storm
+e1c0c46b-129c-417b-9ebd-78c1ff1ae020,SUP-0002,Shipped,2026-12-14 09:00:00,2026-12-16 09:00:00,Roads closed by the storm
+99571a54-2447-4517-bc51-04cd31d803c3,SUP-0003,Shipped,2026-12-15 09:00:00,2026-12-17 09:00:00,Roads closed by the storm
