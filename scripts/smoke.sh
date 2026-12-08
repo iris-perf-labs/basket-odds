@@ -50,6 +50,8 @@ check "preview needs whole units"     400 -u "$V" "$BASE/buy/preview?item=PART00
 check "preview of a non-part is 404"  404 -u "$V" "$BASE/buy/preview?item=PROD001&supplier=SUP-0001&units=5"
 check "stock of a non-part is 404"    404 -u "$V" "$BASE/stock?item=PROD001"
 check "unknown field has no ? text"   404 -u "$V" "$BASE/explain?field=noSuchField"
+check "viewer cannot undo"            403 -u "$V" -H "$J" -d '{"note":"x"}' "$BASE/actions/BO-NONE-00000/undo"
+check "undo of no action is a 404"    404 -u "sam:$BO_DEMO_PASSWORD" -H "$J" -d '{"note":"x"}' "$BASE/actions/BO-NONE-00000/undo"
 
 # Roles: the screen hides the approve buttons from what /me says.
 for pair in "viewer:false" "sam:true"; do

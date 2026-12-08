@@ -16,21 +16,24 @@ ClassMethod List() As %DynamicObject
             set ref = rs.partId _ "|" _ rs.lineNo
             do sug.buy.%Push({"ref": (ref), "item": (rs.partId), "supplier": (rs.supplierId), "units": (+rs.units),
                 "orderBy": ($select(rs.orderBy = "": "", 1: $zdate(rs.orderBy, 3))), "arriveBy": ($zdate(rs.arriveBy, 3)),
-                "value": (+rs.value), "decided": (##class(BasketOdds.Engine.Actions).OpenFor("buy", ref, runId))})
+                "value": (+rs.value), "decided": (##class(BasketOdds.Engine.Actions).OpenFor("buy", ref, runId)),
+                "rejected": (##class(BasketOdds.Engine.Actions).RejectedFor("buy", ref, runId))})
         }
         set rs = ##class(BasketOdds.API.SQL).Run("SELECT orderLineRef, supplierId, partId, units, cutUnits, keepUnits, value "
             _ "FROM BasketOdds_Data.BuyCut WHERE oddsRun = ? ORDER BY value DESC", runId)
         while rs.%Next() {
             do sug.reduce.%Push({"ref": (rs.orderLineRef), "item": (rs.partId), "supplier": (rs.supplierId), "units": (+rs.units),
                 "reduceBy": (+rs.cutUnits), "keep": (+rs.keepUnits), "value": (+rs.value),
-                "decided": (##class(BasketOdds.Engine.Actions).OpenFor("reduce", rs.orderLineRef, ""))})
+                "decided": (##class(BasketOdds.Engine.Actions).OpenFor("reduce", rs.orderLineRef, "")),
+                "rejected": (##class(BasketOdds.Engine.Actions).RejectedFor("reduce", rs.orderLineRef, ""))})
         }
         set rs = ##class(BasketOdds.API.SQL).Run("SELECT deliveryKind, deliveryRef, supplierId, partId, units, gainBaskets, gainOrders "
             _ "FROM BasketOdds_Data.ExpediteOption WHERE oddsRun = ? ORDER BY rank", runId)
         while rs.%Next() {
             do sug.expedite.%Push({"ref": (rs.deliveryRef), "kind": (rs.deliveryKind), "item": (rs.partId), "supplier": (rs.supplierId),
                 "units": (+rs.units), "gainBaskets": (+rs.gainBaskets), "gainOrders": (+rs.gainOrders),
-                "decided": (##class(BasketOdds.Engine.Actions).OpenFor("expedite", rs.deliveryKind _ "|" _ rs.deliveryRef, ""))})
+                "decided": (##class(BasketOdds.Engine.Actions).OpenFor("expedite", rs.deliveryKind _ "|" _ rs.deliveryRef, "")),
+                "rejected": (##class(BasketOdds.Engine.Actions).RejectedFor("expedite", rs.deliveryKind _ "|" _ rs.deliveryRef, ""))})
         }
     }
     set rs = ##class(BasketOdds.API.SQL).Run("SELECT uid, productId, quantity, expirationDate FROM SC_Data.ProductInventory "
@@ -39,7 +42,8 @@ ClassMethod List() As %DynamicObject
         set day = ##class(BasketOdds.Cube.Fn).Day(rs.expirationDate)
         continue:(day="")||(day>=asOf)
         do sug.discard.%Push({"ref": (rs.uid), "item": (rs.productId), "units": (+rs.quantity), "expired": ($zdate(day, 3)),
-            "decided": (##class(BasketOdds.Engine.Actions).OpenFor("discard", rs.uid, ""))})
+            "decided": (##class(BasketOdds.Engine.Actions).OpenFor("discard", rs.uid, "")),
+            "rejected": (##class(BasketOdds.Engine.Actions).RejectedFor("discard", rs.uid, ""))})
     }
     set tracked = []
     set rs = ##class(BasketOdds.API.SQL).Run("SELECT uid FROM BasketOdds_Data.Action ORDER BY ID DESC")
@@ -49,7 +53,7 @@ ClassMethod List() As %DynamicObject
     quit {
         "asOf": ($zdate(asOf, 3)),
         "oddsRun": (runId),
-        "howItWorks": "Approve or reject a suggestion with POST /actions {kind, ref, decision, note}. A buy can be approved with other units, supplier or orderBy, and a purchase the run did not suggest with ref new plus item, supplier, units, orderBy; try either first with GET /buy/preview. An approved buy counts as a delivery on the way in the next runs, so it is not suggested again; once SCO has a purchase order line for it, that line counts instead. Each approved action opens an SCO issue with the same uid, closed with the result when SCO shows it done.",
+        "howItWorks": "Approve or reject a suggestion with POST /actions {kind, ref, decision, note}. A buy can be approved with other units, supplier or orderBy, and a purchase the run did not suggest with ref new plus item, supplier, units, orderBy; try either first with GET /buy/preview. Undo with POST /actions/{uid}/undo {note}: an approved action is cancelled, a rejected one withdrawn; nothing is deleted. An approved buy counts as a delivery on the way in the next runs, so it is not suggested again; once SCO has a purchase order line for it, that line counts instead. Each approved action opens an SCO issue with the same uid, closed with the result when SCO shows it done.",
         "suggestions": (sug),
         "decided": (tracked)
     }
@@ -88,6 +92,12 @@ ClassMethod Decide(body As %DynamicObject) As %DynamicObject
         do ##class(%SYS.System).WriteToConsoleLog("Basket Odds decide: " _ $SYSTEM.Status.GetErrorText(sc))
         throw ##class(BasketOdds.API.Error).New(500, "The decision was not saved")
     }
+    quit ..One(action.uid)
+}
+
+ClassMethod Undo(uid As %String, body As %DynamicObject) As %DynamicObject
+{
+    set action = ##class(BasketOdds.Engine.Actions).Undo(uid, body.note)
     quit ..One(action.uid)
 }
 

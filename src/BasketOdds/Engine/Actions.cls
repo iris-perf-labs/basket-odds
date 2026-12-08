@@ -125,6 +125,59 @@ ClassMethod Cancel(uid As %String, note As %String) As BasketOdds.Data.Action
     quit action
 }
 
+/// Undoes a decision with a new audit row, never by deleting: an approved
+/// action is cancelled (its SCO issue closed as no longer valid) and a rejected
+/// one is withdrawn, so the suggestion is open again. What SCO already shows
+/// (ordered, arrived, done) cannot be undone here: the answer says where.
+ClassMethod Undo(uid As %String, note As %String) As BasketOdds.Data.Action
+{
+    if '$SYSTEM.Security.Check(..#RESOURCE, "USE") {
+        throw ##class(BasketOdds.API.Error).New(403, "Undoing needs the " _ ..#RESOURCE _ " resource")
+    }
+    set note = $zstrip(note, "<>W")
+    if note = "" {
+        throw ##class(BasketOdds.API.Error).New(400, "note must say why it is undone")
+    }
+    if $length(note) > 400 {
+        throw ##class(BasketOdds.API.Error).New(400, "note is limited to 400 characters")
+    }
+    set action = ##class(BasketOdds.Data.Action).UidIndexOpen(uid)
+    if '$isobject(action) {
+        throw ##class(BasketOdds.API.Error).New(404, "No action " _ uid)
+    }
+    if action.status = "approved" {
+        quit ..Cancel(uid, note)
+    }
+    if action.status = "rejected" {
+        if (action.kind = "buy") && (..OpenFor(action.kind, action.ref, action.oddsRun) '= "") {
+            throw ##class(BasketOdds.API.Error).New(409, "The same suggestion was approved since as " _ ..OpenFor(action.kind, action.ref, action.oddsRun))
+        }
+        tstart
+        set sc = ..Move(action, "withdrawn", "Rejection withdrawn: " _ note, $username)
+        if $$$ISERR(sc) {
+            trollback 1
+            $$$ThrowStatus(sc)
+        }
+        tcommit
+        quit action
+    }
+    set why = $case(action.status,
+        "ordered": "SCO already has purchase order line " _ action.poLineRef _ " for it: change or cancel that line in SCO, and Basket Odds follows.",
+        "arrived": "it already arrived in SCO.",
+        "done": "SCO already shows it done.",
+        : "it was already " _ action.status _ ".")
+    throw ##class(BasketOdds.API.Error).New(409, uid _ " cannot be undone: " _ why)
+}
+
+/// uid of the newest rejection still standing for a suggestion, or "".
+ClassMethod RejectedFor(kind As %String, ref As %String, oddsRun As %String) As %String
+{
+    set sql = "SELECT TOP 1 uid FROM BasketOdds_Data.Action WHERE kind = ? AND ref = ? AND status = 'rejected'"
+    set:oddsRun'="" sql = sql _ " AND oddsRun = " _ +oddsRun
+    set rs = ##class(%SQL.Statement).%ExecDirect(, sql _ " ORDER BY ID DESC", kind, ref)
+    quit $select(rs.%Next(): rs.uid, 1: "")
+}
+
 /// Looks at SCO and moves every open action that SCO shows done. Returns the
 /// number of actions moved.
 ClassMethod Reconcile() As %Integer

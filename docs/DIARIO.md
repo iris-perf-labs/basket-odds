@@ -1128,3 +1128,31 @@ conferencia precisa apontar esse campo.
 
 Login na tela: a API ja usa senha (HTTP Basic) e nunca acesso anonimo. A tela de login de verdade
 entra com a interface, seguindo o prototipo v3 aprovado; por enquanto /me e o que ela vai consultar.
+
+## Etapa 9, parte 11: desfazer uma decisao sem apagar nada
+
+O Sam erra, ou o fornecedor liga de volta. Ate aqui so dava para cancelar uma acao aprovada. Agora
+POST /actions/{uid}/undo {note} desfaz uma decisao gravando um registro novo, nunca apagando:
+
+- aprovada vira cancelada e o issue do SCO fecha como "noLongerValid"; a compra deixa de contar
+  como a caminho e o plano volta a sugerir as unidades;
+- rejeitada vira "withdrawn" (rejeicao retirada) e a sugestao volta a ficar aberta.
+
+A lista de sugestoes passou a mostrar a rejeicao que esta valendo (campo rejected), porque antes uma
+sugestao rejeitada aparecia como se ninguem tivesse olhado, e desfazer nao teria efeito visivel.
+
+Decisoes:
+- O que o SCO ja mostra nao se desfaz aqui. Pedida (ha linha de pedido no SCO), chegou ou feita
+  respondem 409 dizendo onde mudar: "change or cancel that line in SCO, and Basket Odds follows".
+  O Basket Odds nunca escreve pedido no SCO, entao tambem nao apaga.
+- Desfazer pede uma nota, como rejeitar, e entra na auditoria com usuario e data.
+- Retirar uma rejeicao de compra e recusado se a mesma sugestao ja foi aprovada depois.
+- POST /actions/{uid}/cancel continua para quem ja usa; undo cobre os dois casos.
+
+Conferencia nova no instalador e no %UnitTest (transacao desfeita no fim): rejeitar uma reducao a
+mostra rejeitada na lista; desfazer a deixa "withdrawn", aberta de novo e com 2 linhas de auditoria;
+aprovar uma compra e desfazer deixa a acao cancelada, o issue do SCO fechado como noLongerValid e o
+plano sugerindo de novo as mesmas 10.653 unidades de PART008; as duas acoes continuam gravadas.
+Testes negativos: desfazer duas vezes (409), sem nota (400), acao que nao existe (404) e compra que o
+SCO ja pediu (409 com o motivo), os 4 recusados. Na primeira rodada a propria conferencia errou ao ler
+a nota com MAX, que devolve o texto em maiusculas; passou a ler a linha direto.

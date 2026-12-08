@@ -26,6 +26,7 @@ XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
   <Route Url="/actions" Method="POST" Call="Decide"/>
   <Route Url="/actions/:uid" Method="GET" Call="Action"/>
   <Route Url="/actions/:uid/cancel" Method="POST" Call="Cancel"/>
+  <Route Url="/actions/:uid/undo" Method="POST" Call="Undo"/>
   <Route Url="/goals" Method="GET" Call="Goals"/>
   <Route Url="/goals" Method="POST" Call="SaveGoal"/>
   <Route Url="/goals/:uid" Method="GET" Call="OneGoal"/>
@@ -231,6 +232,17 @@ ClassMethod Decide() As %Status
         set answer = ##class(BasketOdds.API.Actions).Decide(..Body())
         set %response.Status = "201 Created"
         write answer.%ToJSON()
+    } catch ex {
+        do ..Fail(ex)
+    }
+    quit $$$OK
+}
+
+/// POST /actions/:uid/undo {"note": "..."}
+ClassMethod Undo(uid As %String) As %Status
+{
+    try {
+        write ##class(BasketOdds.API.Actions).Undo(uid, ..Body()).%ToJSON()
     } catch ex {
         do ..Fail(ex)
     }

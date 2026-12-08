@@ -8,6 +8,8 @@
 ///   discard   approved -> done (the lot is gone from the SCO stock)
 ///   humidity  done when someone closes the SCO issue with the check result
 ///   any       rejected (not approved, with the reason) or cancelled
+///   undo      approved -> cancelled, rejected -> withdrawn (the suggestion is
+///             open again); always a new audit row, nothing is deleted
 Class BasketOdds.Data.Action Extends %Persistent
 {
 
@@ -15,7 +17,7 @@ Property uid As %String(MAXLEN = 40) [ Required ];
 
 Property kind As %String(MAXLEN = 12, VALUELIST = ",buy,reduce,expedite,discard,humidity") [ Required ];
 
-Property status As %String(MAXLEN = 12, VALUELIST = ",approved,rejected,ordered,arrived,done,cancelled") [ Required ];
+Property status As %String(MAXLEN = 12, VALUELIST = ",approved,rejected,ordered,arrived,done,cancelled,withdrawn") [ Required ];
 
 /// What it acts on: purchase order line uid (reduce), delivery ref (expedite),
 /// lot uid (discard), spell uid (humidity), part|purchase number (buy).

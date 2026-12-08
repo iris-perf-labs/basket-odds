@@ -66,6 +66,11 @@ Method TestExplain()
     do $$$AssertStatusOK(##class(BasketOdds.Setup.ExplainCheck).Run(), "Every number in the API answers has an explanation")
 }
 
+Method TestUndo()
+{
+    do $$$AssertStatusOK(##class(BasketOdds.Setup.UndoCheck).Run(), "Undo writes a new record, reopens or cancels, and refuses what SCO already has")
+}
+
 Method TestDashboard()
 {
     do $$$AssertStatusOK(##class(BasketOdds.Setup.Dashboard).Check(), "Dashboard pivots run and late orders match SQL and the run")
