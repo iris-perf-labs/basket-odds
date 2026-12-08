@@ -40,6 +40,13 @@ Property arriveBy As %Date;
 
 Property value As %Numeric(SCALE = 2);
 
+/// buy: suggested (as the run proposed it), adjusted (quantity, supplier or
+/// order day changed by the planner) or planned (not suggested by the run).
+Property origin As %String(MAXLEN = 12, VALUELIST = ",suggested,adjusted,planned");
+
+/// adjusted: the suggestion as the run proposed it, "units|supplier|orderBy".
+Property suggested As %String(MAXLEN = 120);
+
 /// The measured effect shown when it was approved.
 Property effect As %String(MAXLEN = 500);
 

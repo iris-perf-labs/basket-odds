@@ -49,7 +49,7 @@ ClassMethod List() As %DynamicObject
     quit {
         "asOf": ($zdate(asOf, 3)),
         "oddsRun": (runId),
-        "howItWorks": "Approve or reject a suggestion with POST /actions {kind, ref, decision, note}. An approved buy counts as a delivery on the way in the next runs, so it is not suggested again; once SCO has a purchase order line for it, that line counts instead. Each approved action opens an SCO issue with the same uid, closed with the result when SCO shows it done.",
+        "howItWorks": "Approve or reject a suggestion with POST /actions {kind, ref, decision, note}. A buy can be approved with other units, supplier or orderBy, and a purchase the run did not suggest with ref new plus item, supplier, units, orderBy; try either first with GET /buy/preview. An approved buy counts as a delivery on the way in the next runs, so it is not suggested again; once SCO has a purchase order line for it, that line counts instead. Each approved action opens an SCO issue with the same uid, closed with the result when SCO shows it done.",
         "suggestions": (sug),
         "decided": (tracked)
     }
@@ -62,7 +62,8 @@ ClassMethod One(uid As %String, withEvents As %Boolean = 1) As %DynamicObject
         throw ##class(BasketOdds.API.Error).New(404, "No action " _ uid)
     }
     set o = {"uid": (a.uid), "kind": (a.kind), "status": (a.status), "ref": (a.ref), "item": (a.partId),
-        "supplier": (a.supplierId), "units": (a.units), "keep": (a.keepUnits),
+        "supplier": (a.supplierId), "units": (a.units), "keep": (a.keepUnits), "origin": (a.origin),
+        "suggested": ($select(a.suggested = "": "", 1: {"units": (+$piece(a.suggested, "|")), "supplier": ($piece(a.suggested, "|", 2)), "orderBy": ($piece(a.suggested, "|", 3))})),
         "orderBy": ($select(a.orderBy = "": "", 1: $zdate(a.orderBy, 3))),
         "arriveBy": ($select(a.arriveBy = "": "", 1: $zdate(a.arriveBy, 3))), "value": (+a.value),
         "effect": (a.effect), "note": (a.note), "decidedBy": (a.decidedBy), "decidedAt": (a.decidedAt),
@@ -81,7 +82,8 @@ ClassMethod One(uid As %String, withEvents As %Boolean = 1) As %DynamicObject
 ClassMethod Decide(body As %DynamicObject) As %DynamicObject
 {
     do ##class(BasketOdds.Engine.Actions).Reconcile()
-    set sc = ##class(BasketOdds.Engine.Actions).Decide(body.kind, body.ref, body.decision, body.note, .action)
+    set change = {"units": (body.units), "supplier": (body.supplier), "orderBy": (body.orderBy), "item": (body.item)}
+    set sc = ##class(BasketOdds.Engine.Actions).Decide(body.kind, body.ref, body.decision, body.note, .action, change)
     if $$$ISERR(sc) {
         do ##class(%SYS.System).WriteToConsoleLog("Basket Odds decide: " _ $SYSTEM.Status.GetErrorText(sc))
         throw ##class(BasketOdds.API.Error).New(500, "The decision was not saved")

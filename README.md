@@ -45,6 +45,7 @@ the build.
 | Backtest of the odds | `src/BasketOdds/Engine/Backtest.cls`, `/backtest` |
 | Data health rules | `src/BasketOdds/Engine/Health.cls`, `/health` |
 | Approvals, audit trail and SCO issues | `src/BasketOdds/Engine/Actions.cls`, `/actions` |
+| Change a suggested purchase or plan your own, measured before saving | `src/python/basketodds/whatif.py`, `/buy/preview` |
 | Build diary, in Portuguese (every decision and why) | `docs/DIARIO.md` |
 
 ## The four contest tasks
@@ -63,12 +64,12 @@ the build.
 
 ## Tests
 
-- `sh scripts/smoke.sh`: 21 checks against the running app, reads and refusals.
+- `sh scripts/smoke.sh`: 25 checks against the running app, reads and refusals.
 - `sh scripts/unit-tests.sh`: the installer checks as IRIS `%UnitTest`, one line per test.
 - `pytest tests/python`: the engine outside IRIS.
 
 The build itself fails if a check fails: loaded row counts, KPI values recomputed by SQL, odds
-against their own run summary, backtest, data health, approvals and goals.
+against their own run summary, backtest, data health, approvals, shaped purchases and goals.
 
 ## Other ways in
 

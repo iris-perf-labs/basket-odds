@@ -1031,3 +1031,47 @@ falhou com "open orders cube 0 sql 504", como devia.
 
 Um tropeco repetido: postcondicional com espaco fora dos parenteses nao compila. Build do zero:
 CHECK: OK, smoke OK, 11 testes do IRIS passando.
+
+## Etapa 9, parte 8: ajustar a compra sugerida e planejar uma compra livre
+
+Ate aqui o planejador so podia aprovar ou rejeitar a compra exatamente como a simulacao sugeria.
+Agora ele pode mudar quantidade, fornecedor ou dia do pedido de uma compra sugerida, e tambem
+planejar uma compra que a simulacao nao sugeriu. Os dois caminhos sao medidos antes de gravar.
+
+GET /buy/preview?item=&supplier=&units=&orderBy= roda a mesma simulacao da rodada, com as mesmas
+sementes, com e sem a compra. "Sem" e o que o SCO tem mais as decisoes ja aprovadas aqui, entao a
+resposta e o efeito dessa compra por cima do que ja foi decidido: pedidos e cestas no prazo, perda
+por validade, quantas unidades da propria compra vencem sem uso e o dia em que chega em 9 de 10
+futuros. Leva cerca de 7 segundos.
+
+POST /actions aceita units, supplier e orderBy numa compra sugerida (origem "adjusted") e ref "new"
+com item, supplier, units e orderBy para uma compra livre (origem "planned"). A acao guarda o que
+foi sugerido, a linha de auditoria diz o que mudou ("units 5367 -> 2683") e o efeito medido vai
+junto, como texto, para o registro e para o issue do SCO. Aprovada, ela conta como a caminho nas
+proximas rodadas, igual a uma sugerida, e vira "pedida" quando aparece a linha de pedido no SCO.
+Nada e escrito nas tabelas de pedido do SCO.
+
+Decisoes:
+- Fornecedor que nunca entregou a peca pode ser escolhido. O prazo dele vem dos outros
+  fornecedores da peca, e a resposta diz isso. Uma sugestao sem fornecedor conhecido pode ser
+  aprovada quando o planejador indica um.
+- Dia do pedido ja vencido na sugestao conta como hoje, igual a tela do plano de compras.
+- Compra livre so pode ser aprovada; rejeitar algo que ninguem sugeriu nao faz sentido.
+- Limite de 100.000 unidades por compra, e so pecas usadas em alguma receita (BOM).
+
+Achado ao conferir: comprar mais nem sempre da mais cestas no prazo. PART008 de SUP-0001: 4.000
+unidades dao +2.215 cestas no prazo e as 5.367 sugeridas dao +1.455, embora a falta da peca caia
+sempre. As semanas do plano que ja passaram do prazo continuam sendo montadas, atrasadas, e
+consomem pecas compartilhadas que serviriam cestas ainda no prazo. Mantive a regra atual, porque
+muda-la altera todos os numeros ja conferidos; ficou como pergunta em aberto. A primeira versao da
+conferencia supunha que metade das unidades nunca ganha mais, e falhou exatamente por isso; ela
+passou a conferir o que vale sempre: com menos unidades a peca falta em mais cestas.
+
+Conferencia nova no instalador e no %UnitTest (dentro de uma transacao desfeita no fim): a previa
+da primeira compra sugerida mede ganho; duas previas tem a mesma base; aprovar com metade das
+unidades grava "adjusted" com a sugestao guardada, a auditoria com a mudanca, o issue do SCO com a
+origem e o plano de compras passa a sugerir menos (10.653 -> 7.970); uma compra livre grava
+"planned". Testes negativos: zero unidades (400), fornecedor inexistente (404), peca fora das
+receitas (404), dia depois do horizonte (400), rejeitar compra livre (400) e mudar quantidade de
+uma reducao (400), os 6 recusados. Depois de rodar, nenhuma acao e nenhum issue ficam gravados.
+Quatro testes novos em pytest e quatro verificacoes novas no smoke.

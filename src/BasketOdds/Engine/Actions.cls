@@ -19,7 +19,11 @@ Parameter OPEN = ",approved,ordered,";
 /// newest odds run. kind: buy (ref "PART008|1"), reduce (purchase order line
 /// uid), expedite (delivery ref), discard (expired lot uid), humidity (spell
 /// uid; approve = close its issue with the check result in the note).
-ClassMethod Decide(kind As %String, ref As %String, decision As %String, note As %String, Output action As BasketOdds.Data.Action) As %Status
+/// change (buy only): {units, supplier, orderBy} to approve a suggested
+/// purchase with another quantity, supplier or order day, or, with ref "new"
+/// and item, a purchase the run did not suggest. Both are measured in the
+/// simulation before they are saved, and the measured effect is kept.
+ClassMethod Decide(kind As %String, ref As %String, decision As %String, note As %String, Output action As BasketOdds.Data.Action, change As %DynamicObject = "") As %Status
 {
     set sc = $$$OK, started = 0
     try {
@@ -39,12 +43,34 @@ ClassMethod Decide(kind As %String, ref As %String, decision As %String, note As
         if $length(note) > 500 {
             throw ##class(BasketOdds.API.Error).New(400, "note is limited to 500 characters")
         }
-        set action = ..FromSuggestion(kind, ref)
+        set shaped = $isobject(change) && ((change.units '= "") || (change.supplier '= "") || (change.orderBy '= "") || (change.item '= ""))
+        if (kind '= "buy") && shaped {
+            throw ##class(BasketOdds.API.Error).New(400, "units, supplier, orderBy and item can only change a buy")
+        }
+        if (ref = "new") && (kind '= "buy") {
+            throw ##class(BasketOdds.API.Error).New(400, "ref new is only for a buy")
+        }
+        if (ref = "new") && (decision '= "approve") {
+            throw ##class(BasketOdds.API.Error).New(400, "A purchase the run did not suggest can only be approved")
+        }
+        if ref = "new" {
+            set action = ..Planned(change)
+        } else {
+            // A suggested purchase without a known supplier can be approved once
+            // the planner names one.
+            set action = ..FromSuggestion(kind, ref, shaped && (change.supplier '= ""))
+            if shaped && (decision = "approve") {
+                do ..Adjust(action, change)
+            } elseif kind = "buy" {
+                set action.origin = "suggested"
+            }
+        }
         set dup = ..OpenFor(action.kind, action.ref, $select(kind = "buy": action.oddsRun, 1: ""))
         if dup '= "" {
             throw ##class(BasketOdds.API.Error).New(409, "Already decided as " _ dup)
         }
         set action.uid = ..NewUid(kind)
+        set:action.origin="planned" action.ref = action.partId _ "|new|" _ action.uid
         set action.status = $case(decision, "reject": "rejected", : $select(kind = "humidity": "done", 1: "approved"))
         set action.note = note
         set action.decidedBy = $username
@@ -54,7 +80,7 @@ ClassMethod Decide(kind As %String, ref As %String, decision As %String, note As
         tstart
         set started = 1
         $$$ThrowOnError(action.%Save())
-        $$$ThrowOnError(..Event(action, "", action.status, note, $username))
+        $$$ThrowOnError(..Event(action, "", action.status, ..ChangeNote(action, note), $username))
         if action.status = "approved" {
             set action.issueUid = action.uid
             $$$ThrowOnError(action.%Save())
@@ -177,7 +203,7 @@ ClassMethod ReconcileOne(action As BasketOdds.Data.Action) As %Status
 
 /// Builds an action from a suggestion of the newest odds run (or SCO data
 /// for discard and humidity). Throws 404 when there is no such suggestion.
-ClassMethod FromSuggestion(kind As %String, ref As %String) As BasketOdds.Data.Action
+ClassMethod FromSuggestion(kind As %String, ref As %String, supplierGiven As %Boolean = 0) As BasketOdds.Data.Action
 {
     set runId = ##class(BasketOdds.Engine.Odds).LatestRun()
     set asOf = ##class(BasketOdds.Config).AsOf()
@@ -189,7 +215,7 @@ ClassMethod FromSuggestion(kind As %String, ref As %String) As BasketOdds.Data.A
         &sql(SELECT supplierId, units, orderBy, arriveBy, value INTO :sup, :units, :by, :arrive, :value
              FROM BasketOdds_Data.BuyLine WHERE oddsRun = :runId AND partId = :part AND lineNo = :line)
         if SQLCODE = 0 {
-            if sup = "" {
+            if (sup = "") && 'supplierGiven {
                 throw ##class(BasketOdds.API.Error).New(409, "No supplier has delivered " _ part _ " before: find a source first")
             }
             set found = 1, a.supplierId = sup, a.partId = part, a.units = units, a.orderBy = by, a.arriveBy = arrive
@@ -231,6 +257,63 @@ ClassMethod FromSuggestion(kind As %String, ref As %String) As BasketOdds.Data.A
         throw ##class(BasketOdds.API.Error).New(404, "No " _ kind _ " suggestion " _ ref _ " in the newest run")
     }
     quit a
+}
+
+/// A purchase the run did not suggest: item, supplier, units, orderBy.
+ClassMethod Planned(change As %DynamicObject) As BasketOdds.Data.Action
+{
+    if '$isobject(change) {
+        throw ##class(BasketOdds.API.Error).New(400, "A new purchase needs item, supplier and units")
+    }
+    set item = $zconvert($zstrip(change.item, "<>W"), "U"), supplier = $zstrip(change.supplier, "<>W")
+    set day = ##class(BasketOdds.Engine.Purchase).Validate(item, supplier, change.units, $zstrip(change.orderBy, "<>W"))
+    set a = ##class(BasketOdds.Data.Action).%New()
+    set a.kind = "buy", a.origin = "planned", a.oddsRun = ##class(BasketOdds.Engine.Odds).LatestRun()
+    set a.partId = item, a.supplierId = supplier, a.units = +change.units, a.orderBy = day
+    do ..Measured(a)
+    quit a
+}
+
+/// A suggested purchase with another quantity, supplier or order day. What
+/// the run suggested is kept in suggested, and the change in the audit trail.
+ClassMethod Adjust(a As BasketOdds.Data.Action, change As %DynamicObject)
+{
+    set units = $select(change.units '= "": change.units, 1: a.units)
+    set supplier = $select(change.supplier '= "": $zstrip(change.supplier, "<>W"), 1: a.supplierId)
+    // An order-by day already past means "order today", as the buy plan shows it.
+    set asOf = ##class(BasketOdds.Config).AsOf()
+    set sugDay = $select(a.orderBy = "": asOf, a.orderBy < asOf: asOf, 1: a.orderBy)
+    set orderBy = $select(change.orderBy '= "": change.orderBy, 1: $zdate(sugDay, 3))
+    set day = ##class(BasketOdds.Engine.Purchase).Validate(a.partId, supplier, units, orderBy)
+    if (+units = a.units) && (supplier = a.supplierId) && (day = sugDay) {
+        set a.origin = "suggested"
+        quit
+    }
+    set a.suggested = a.units _ "|" _ a.supplierId _ "|" _ $select(a.orderBy = "": "", 1: $zdate(a.orderBy, 3))
+    set a.origin = "adjusted", a.units = +units, a.supplierId = supplier, a.orderBy = day
+    do ..Measured(a)
+}
+
+/// Measures a shaped purchase in the simulation: effect, value, arrival day.
+ClassMethod Measured(a As BasketOdds.Data.Action)
+{
+    set p = ##class(BasketOdds.Engine.Purchase).Measure(a.partId, a.supplierId, a.units, a.orderBy)
+    set a.effect = p.effect, a.value = p.value
+    set a.arriveBy = $zdateh(p.arriveBy90, 3)
+}
+
+/// The audit note of the first event: what the planner changed, then the note.
+ClassMethod ChangeNote(a As BasketOdds.Data.Action, note As %String) As %String
+{
+    if a.origin = "planned" {
+        quit $extract("Not suggested by the run: " _ a.units _ " units of " _ a.partId _ " from " _ a.supplierId _ ", order by " _ $zdate(a.orderBy, 3) _ "." _ $select(note = "": "", 1: " " _ note), 1, 500)
+    }
+    quit:a.origin'="adjusted" note
+    set was = $listfromstring(a.suggested, "|"), changes = ""
+    set:$list(was, 1)'=a.units changes = changes _ $listbuild("units " _ $list(was, 1) _ " -> " _ a.units)
+    set:$list(was, 2)'=a.supplierId changes = changes _ $listbuild("supplier " _ $list(was, 2) _ " -> " _ a.supplierId)
+    set:$list(was, 3)'=$zdate(a.orderBy, 3) changes = changes _ $listbuild("order by " _ $select($list(was, 3) = "": "none", 1: $list(was, 3)) _ " -> " _ $zdate(a.orderBy, 3))
+    quit $extract("Adjusted: " _ $listtostring(changes, ", ") _ "." _ $select(note = "": "", 1: " " _ note), 1, 500)
 }
 
 /// The measured effect of the whole buy plan of a run, in one sentence.
@@ -308,7 +391,7 @@ ClassMethod Issue(a As BasketOdds.Data.Action) As %DynamicObject
         set text = "Discard expired lot of " _ a.partId _ " (" _ $fnumber(a.units, ",", 0) _ " units) and take it out of stock"
         set due = asOf
     }
-    set data = {"action": (a.kind), "part": (a.partId), "supplier": (a.supplierId), "units": (a.units),
+    set data = {"action": (a.kind), "origin": (a.origin), "part": (a.partId), "supplier": (a.supplierId), "units": (a.units),
         "keep": (a.keepUnits), "orderBy": ($select(a.orderBy = "": "", 1: $zdate(a.orderBy, 3))),
         "arriveBy": ($select(a.arriveBy = "": "", 1: $zdate(a.arriveBy, 3))), "value": (+a.value),
         "approvedBy": (a.decidedBy), "ref": ($extract(a.ref, 1, 80)), "record": "BasketOdds_Data.Action"}.%ToJSON()
