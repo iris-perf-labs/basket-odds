@@ -56,7 +56,10 @@ the build.
 3. **Humidity**: the Open-Meteo forecast for Harrisburg, PA comes in through an SCO Data
    Integration pipeline (a snapshot keeps it offline), is estimated per warehouse zone, feeds a
    Business KPI and opens one SCO issue per humid spell.
-4. **Dashboard**: SCO KPIs plus the Basket Odds page.
+4. **Dashboard**: a "Basket Odds" dashboard in the SCO analytics User Portal, built by the
+   installer: late store orders, supplier on-time, shelf life, revenue by product and zone
+   humidity, plus the `LateStoreOrders` KPI. Details and a Workbench layout:
+   [docs/DASHBOARD.md](docs/DASHBOARD.md).
 
 ## Tests
 

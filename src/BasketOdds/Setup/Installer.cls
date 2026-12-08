@@ -31,6 +31,8 @@ ClassMethod Run(dataDir As %String, fromPackage As %Boolean = 0) As %Status
         $$$ThrowOnError(##class(BasketOdds.Setup.ActionsCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.GoalsCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.BICheck).Run())
+        $$$ThrowOnError(##class(BasketOdds.Setup.Dashboard).Create())
+        $$$ThrowOnError(##class(BasketOdds.Setup.Dashboard).Check())
         $$$ThrowOnError(..DailyTask())
         write "CHECK: OK", !
     } catch ex {
@@ -170,8 +172,15 @@ ClassMethod Users(replaceDefaults As %Boolean = 1) As %Status
     set $namespace = "%SYS"
     // Reading needs the data database and SQL read on SC_Data; the app writes only to its own
     // schema (goals, actions, runs). Approving adds the BasketOdds_Approve resource.
+    // The Basket Odds dashboard lives in the User Portal of /csp/sc: that web app asks for
+    // %Ens_Portal and the portal for %DeepSee_Portal, both use only, no edit.
+    set resources = "%DB_SC:RW,%DeepSee_Portal:U,%Ens_Portal:U"
     if '##class(Security.Roles).Exists("BasketOddsViewer") {
-        $$$ThrowOnError(##class(Security.Roles).Create("BasketOddsViewer", "Reads Basket Odds and writes only to its own tables", "%DB_SC:RW"))
+        $$$ThrowOnError(##class(Security.Roles).Create("BasketOddsViewer", "Reads Basket Odds and writes only to its own tables", resources))
+    } else {
+        kill props
+        set props("Resources") = resources
+        $$$ThrowOnError(##class(Security.Roles).Modify("BasketOddsViewer", .props))
     }
     for user = "SuperUser", "_SYSTEM", "Admin" {
         quit:(admin = "")

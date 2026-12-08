@@ -1,0 +1,64 @@
+{
+  "config": {
+    "schemaVersion": 1,
+    "tiles": [
+      {
+        "id": "late-orders",
+        "kind": "chart",
+        "title": "Store orders already late, by customer",
+        "layout": { "w": 2, "h": 1 },
+        "selection": { "source": "kpi", "kpi": "LateStoreOrders", "expandDimension": "customer", "chartType": "bar" }
+      },
+      {
+        "id": "open-orders",
+        "kind": "table",
+        "title": "Open store orders by ship timing",
+        "layout": { "w": 1, "h": 1 },
+        "selection": {
+          "source": "cube",
+          "cube": "BOSalesOrders",
+          "measures": ["%COUNT", "baskets", "value"],
+          "dimensions": [
+            { "name": "timing", "role": "category", "level": "status" },
+            { "name": "open", "role": "filter", "level": "isOpen", "member": "Yes" }
+          ]
+        }
+      },
+      {
+        "id": "supplier-on-time",
+        "kind": "chart",
+        "title": "Supplier on-time vs committed date",
+        "layout": { "w": 2, "h": 1 },
+        "selection": { "source": "kpi", "kpi": "SupplierOnTimeCommitted", "expandDimension": "supplier", "chartType": "bar" }
+      },
+      {
+        "id": "shelf-life",
+        "kind": "chart",
+        "title": "Stock that cannot ship to a store",
+        "layout": { "w": 1, "h": 1 },
+        "selection": { "source": "kpi", "kpi": "StockNotStoreReady", "expandDimension": "shelf", "chartType": "pie" }
+      },
+      {
+        "id": "revenue",
+        "kind": "chart",
+        "title": "Revenue by product",
+        "layout": { "w": 2, "h": 1 },
+        "selection": {
+          "source": "cube",
+          "cube": "SalesOrderLineCube",
+          "measures": ["lineValue"],
+          "dimensions": [{ "name": "productFamily", "role": "category", "level": "productName" }],
+          "topN": 10,
+          "chartType": "bar"
+        }
+      },
+      {
+        "id": "humidity",
+        "kind": "chart",
+        "title": "Critical humidity hours by zone, next 7 days",
+        "layout": { "w": 1, "h": 1 },
+        "selection": { "source": "kpi", "kpi": "HumidityCriticalHours", "expandDimension": "zone", "chartType": "bar" }
+      }
+    ]
+  }
+}

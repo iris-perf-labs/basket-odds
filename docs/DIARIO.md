@@ -998,3 +998,36 @@ OK, 10 testes do IRIS passando.
 
 Falta o arquivo do relatorio (.pbix), que precisa do Power BI Desktop; anotado como pergunta em
 aberto. Tambem entrou o primeiro rascunho do README em ingles.
+
+## Etapa 9, parte 7: dashboard nativo no SCO (tarefa 4)
+
+A tarefa 4 pede um dashboard dentro do SCO. Ate aqui a resposta era "KPIs do SCO mais a pagina do
+Basket Odds", o que deixava o jurado sem uma tela nativa para abrir. Agora o instalador cria o
+dashboard "Basket Odds" no User Portal de analytics do SCO (IRIS BI), pasta "Basket Odds", com seis
+widgets: pedidos de loja ja atrasados por cliente, pedidos abertos por prazo (atrasado, vence na
+semana, depois), entrega no prazo por fornecedor, estoque por validade, receita por produto e horas
+de umidade por zona nos proximos 7 dias.
+
+Decisao: um cubo proprio de pedidos, BOSalesOrders. O SalesOrderCube do SCO decide atraso pelo
+relogio real, entao o numero muda de um dia para o outro e nao bate com a data de negocio da base.
+O cubo novo usa a mesma regra da simulacao: status Open ou PartialShip e pelo menos uma linha com
+cestas ainda por enviar. So o status nao basta: pela SQL sem descontar o que ja foi enviado dariam
+93 atrasados, e a rodada tem 82. O mesmo cubo alimenta um KPI novo do SCO, LateStoreOrders.
+A receita por produto usa o SalesOrderLineCube do proprio SCO, que nao depende de data.
+
+Decisao: os usuarios de demonstracao (sam e viewer) abrem o dashboard. O portal fica na aplicacao
+web /csp/sc, que pede %Ens_Portal, e o User Portal pede %DeepSee_Portal; os dois entraram no papel
+de leitura so para uso, sem %DeepSee_PortalEdit, entao eles veem mas nao alteram.
+
+Para quem usa o SCO Workbench, docs/workbench-dashboard.json traz os mesmos quadros no formato do
+layout do Workbench, sobre os KPIs e os cubos. Esse arquivo nao foi testado num Workbench rodando.
+
+Conferencia nova no instalador e no %UnitTest: cada widget aponta para um pivot salvo, cada consulta
+roda e devolve linhas, e pedidos abertos e atrasados no cubo batem com uma contagem SQL escrita a
+parte e com a ultima rodada (504 e 82). Teste negativo: um widget apontando para um pivot que nao
+existe e uma contagem de atrasados deslocada precisam ser apontados, senao a conferencia falha; ela
+apontou os 3 problemas. Antes disso, com o cubo vazio por um erro de compilacao, a mesma conferencia
+falhou com "open orders cube 0 sql 504", como devia.
+
+Um tropeco repetido: postcondicional com espaco fora dos parenteses nao compila. Build do zero:
+CHECK: OK, smoke OK, 11 testes do IRIS passando.

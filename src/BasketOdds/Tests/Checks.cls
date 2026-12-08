@@ -51,6 +51,11 @@ Method TestBIViews()
     do $$$AssertStatusOK(##class(BasketOdds.Setup.BICheck).Run(), "BI views match the tables they read")
 }
 
+Method TestDashboard()
+{
+    do $$$AssertStatusOK(##class(BasketOdds.Setup.Dashboard).Check(), "Dashboard pivots run and late orders match SQL and the run")
+}
+
 /// A query that fails must throw, never come back as an empty result.
 Method TestFailedQueryThrows()
 {

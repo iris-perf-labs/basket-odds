@@ -83,11 +83,35 @@ ClassMethod Definitions() As %DynamicArray
             ]
         }
     })
+    // Task 4, store orders already past the committed ship day. Lower is better:
+    // watch from 1 late order, warn from 25.
+    do list.%Push({
+        "name": "LateStoreOrders",
+        "label": "Store orders already late",
+        "description": "Open store orders whose committed ship day is before the business date. Same rule as the odds run.",
+        "type": "DeepSee",
+        "baseObject": "SalesOrder",
+        "status": "active",
+        "watchingThreshold": 1,
+        "warningThreshold": 25,
+        "issueKpi": false,
+        "deepseeKpiSpec": {
+            "namespace": "SC",
+            "cube": "BOSalesOrders",
+            "kpiMeasure": "%COUNT",
+            "valueType": "raw",
+            "kpiConditions": ["[timing].[H1].[status].&[Late]"],
+            "baseConditions": [],
+            "kpiDimensions": [
+                {"name": "customer", "label": "Customer", "cubeDimension": "[customer].[H1].[name]"}
+            ]
+        }
+    })
     quit list
 }
 
 /// Cubes behind the KPIs, built in this order.
-Parameter CUBES = "BOSupplierDelivery,BOZoneHumidity,BOShelfLife";
+Parameter CUBES = "BOSupplierDelivery,BOZoneHumidity,BOShelfLife,BOSalesOrders";
 
 /// Builds the cube and creates or updates every KPI.
 ClassMethod Register() As %Status

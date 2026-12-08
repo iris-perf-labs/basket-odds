@@ -54,6 +54,56 @@ ClassMethod Shelf(expiration As %String) As %String
     quit $select(day < asOf: "Expired", day <= (asOf + 21): "Under21Days", 1: "StoreReady")
 }
 
+/// Where a store order stands on the business date, same rule as the odds run:
+/// an order is open while its status is Open or PartialShip and some line still
+/// has baskets left to ship.
+///   Shipped      nothing left to ship (or the order is closed)
+///   Late         open and the committed ship day has passed
+///   DueThisWeek  open and due within 7 days of the business date
+///   Later        open and due after that
+///   NoDate       open without a committed ship date
+ClassMethod OrderTiming(uid As %String, status As %String, committed As %String) As %String
+{
+    quit:'..IsOpen(uid, status) "Shipped"
+    set day = ..Day(committed)
+    quit:day="" "NoDate"
+    set asOf = ##class(BasketOdds.Config).AsOf()
+    quit $select(day < asOf: "Late", day <= (asOf + 7): "DueThisWeek", 1: "Later")
+}
+
+/// Baskets still to ship on an open order, 0 for a shipped or closed one.
+ClassMethod OpenBaskets(uid As %String, status As %String) As %Integer
+{
+    quit:'..IsOpen(uid, status) 0
+    quit ..OpenUnits(uid)
+}
+
+ClassMethod IsOpen(uid As %String, status As %String) As %Boolean
+{
+    set status = $zconvert(status, "U")
+    quit:(status'="OPEN")&&(status'="PARTIALSHIP") 0
+    quit ..OpenUnits(uid) > 0
+}
+
+/// Units ordered minus units shipped, summed over the lines that still have
+/// something left (a line shipped in excess does not cancel another line).
+ClassMethod OpenUnits(uid As %String) As %Integer
+{
+    set left = 0
+    &sql(DECLARE lines CURSOR FOR
+         SELECT l.quantity - ISNULL((SELECT SUM(s.quantityShipped) FROM SC_Data.SalesShipmentLine s
+                WHERE s.salesOrderLineId = l.uid), 0)
+         INTO :rest FROM SC_Data.SalesOrderLine l WHERE l.salesOrderId = :uid)
+    &sql(OPEN lines)
+    for {
+        &sql(FETCH lines)
+        quit:SQLCODE'=0
+        set:rest>0 left = left + rest
+    }
+    &sql(CLOSE lines)
+    quit left
+}
+
 /// Calendar day of a timestamp ("YYYY-MM-DD hh:mm:ss"), or empty.
 ClassMethod Day(timestamp As %String) As %Date
 {
