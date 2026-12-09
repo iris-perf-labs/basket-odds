@@ -27,11 +27,12 @@ ClassMethod List() As %DynamicObject
                 "decided": (##class(BasketOdds.Engine.Actions).OpenFor("reduce", rs.orderLineRef, "")),
                 "rejected": (##class(BasketOdds.Engine.Actions).RejectedFor("reduce", rs.orderLineRef, ""))})
         }
-        set rs = ##class(BasketOdds.API.SQL).Run("SELECT deliveryKind, deliveryRef, supplierId, partId, units, gainBaskets, gainOrders "
+        set rs = ##class(BasketOdds.API.SQL).Run("SELECT deliveryKind, deliveryRef, supplierId, partId, units, gainBaskets, gainOrders, plannedDay "
             _ "FROM BasketOdds_Data.ExpediteOption WHERE oddsRun = ? ORDER BY rank", runId)
         while rs.%Next() {
             do sug.expedite.%Push({"ref": (rs.deliveryRef), "kind": (rs.deliveryKind), "item": (rs.partId), "supplier": (rs.supplierId),
                 "units": (+rs.units), "gainBaskets": (+rs.gainBaskets), "gainOrders": (+rs.gainOrders),
+                "plannedDay": ($select(rs.plannedDay = "": "", 1: $zdate(rs.plannedDay, 3))),
                 "decided": (##class(BasketOdds.Engine.Actions).OpenFor("expedite", rs.deliveryKind _ "|" _ rs.deliveryRef, "")),
                 "rejected": (##class(BasketOdds.Engine.Actions).RejectedFor("expedite", rs.deliveryKind _ "|" _ rs.deliveryRef, ""))})
         }

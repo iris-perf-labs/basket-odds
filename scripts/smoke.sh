@@ -85,6 +85,19 @@ check "board needs a password"        401 "$BASE/board"
 check "board for the app"             200 -u "$V" "$BASE/board"
 check "simulator table for the app"   200 -u "$V" "$BASE/reach"
 check "what-if with a purchase"      200 -u "$V" "$BASE/goal?product=PROD003&baskets=1500&by=2026-12-23&quick=1"
+check "pick list for a quantity"      200 -u "$V" "$BASE/lots/next?item=PART004&qty=500"
+check "pick quantity must be whole"   400 -u "$V" "$BASE/lots/next?item=PART004&qty=0"
+
+# What Sam needs to act: deliveries with the committed day, lots with their zone, the
+# next lot with where it sits, and a rush with the day it was planned.
+has() { # name, route, pattern
+    if curl -s -m 60 -u "$V" "$BASE/$2" | grep -q "$3"; then echo "ok    $1"; else echo "FAIL  $1"; FAILS=$((FAILS + 1)); fi
+}
+has "board lists late deliveries"     "board" '"inbound":\[{"shipment":"[^"]*","supplier":"[^"]*","status":"[^"]*","eta":[^,]*,"committed":"[0-9-]*","requested":[^,]*,"daysLate":[1-9]'
+has "board lots carry their zone"     "board" '"zone":"\(DOCK\|PERIM\|CORE\)","slot":"'
+has "next lot says where it sits"     "lots/next?item=PART004&qty=500" '"zoneName":"[A-Z][a-z]'
+has "pick list covers the quantity"   "lots/next?item=PART004&qty=500" '"take":[0-9]'
+has "rush says its planned day"       "actions" '"plannedDay":"20[0-9-]*"'
 
 # Field-level audit: an action's detail lists every field change, when there is one.
 uid=$(curl -s -m 30 -u "$V" "$BASE/actions" | grep -o '"uid":"BO-[A-Z]*-[0-9]*"' | head -1 | cut -d'"' -f4)

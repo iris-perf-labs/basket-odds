@@ -49,6 +49,32 @@ ClassMethod Run() As %Status
         if '$isobject(part004) || (part004.lotId '= "7c6c1fec-05e8-4c04-864c-c1be8d6d942e") {
             set errors = errors _ $listbuild("PART004 should be lot 7c6c1fec (expires 2027-01-04)")
         }
+        if $isobject(part004) && (part004.zone = "") {
+            set errors = errors _ $listbuild("PART004 lot has no zone: the team would not know where to look")
+        }
+        // Picking with qty: one unit comes from the next lot; the whole first
+        // lot plus one unit needs a second lot; the pick never exceeds a lot.
+        if $isobject(part004) {
+            set one = ##class(BasketOdds.API.Lots).Next("PART004", , , , 1)
+            if (one.pick.%Size() '= 1) || (one.pick.%Get(0).lotId '= part004.lotId) || (one.pick.%Get(0).take '= 1) || (one.notCovered '= 0) {
+                set errors = errors _ $listbuild("PART004 qty 1 should take 1 unit from lot 7c6c1fec")
+            }
+            set more = ##class(BasketOdds.API.Lots).Next("PART004", , , , part004.quantity + 1)
+            if (more.pick.%Size() < 2) && (more.notCovered '= 1) {
+                set errors = errors _ $listbuild("PART004 qty above the first lot should use a second lot or say what is not covered")
+            }
+            set iter = more.pick.%GetIterator()
+            while iter.%GetNext(, .p) {
+                set:p.take>p.quantity errors = errors _ $listbuild("PART004 pick takes " _ p.take _ " from a lot of " _ p.quantity)
+            }
+            // Negative test: a bad qty is refused.
+            try {
+                do ##class(BasketOdds.API.Lots).Next("PART004", , , , "0")
+                set errors = errors _ $listbuild("qty 0 was accepted")
+            } catch bad {
+                set:'bad.%IsA("BasketOdds.API.Error") errors = errors _ $listbuild("qty 0 failed with " _ bad.DisplayString())
+            }
+        }
         write "Lots check: usable ", $list(totals, 1), ", expired ", $list(totals, 2),
             ", too soon ", $list(totals, 3), " (as of ", $zdate(asOf, 3), ")", !
         if errors '= "" {

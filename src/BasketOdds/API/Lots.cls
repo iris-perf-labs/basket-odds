@@ -16,7 +16,7 @@ Class BasketOdds.API.Lots
 Parameter DEFAULTMINDAYS = 21;
 
 /// Returns the answer as JSON. Throws BasketOdds.API.Error for bad input.
-ClassMethod Next(item As %String, asOfText As %String = "", minDays As %String = "", location As %String = "") As %DynamicObject
+ClassMethod Next(item As %String, asOfText As %String = "", minDays As %String = "", location As %String = "", qty As %String = "") As %DynamicObject
 {
     set item = $zconvert($zstrip(item, "<>W"), "U")
     if item = "" {
@@ -37,6 +37,9 @@ ClassMethod Next(item As %String, asOfText As %String = "", minDays As %String =
     }
     set minDays = +minDays
     set cutoff = asOf + minDays
+    if (qty '= "") && ((qty '? 1.7N) || (+qty < 1)) {
+        throw ##class(BasketOdds.API.Error).New(400, "qty must be a whole number of units, 1 or more")
+    }
 
     set itemName = ..ItemName(item)
     if itemName = "" {
@@ -59,10 +62,15 @@ ClassMethod Next(item As %String, asOfText As %String = "", minDays As %String =
         set answer.location = location
     }
 
-    set sql = "SELECT uid, siteLocationId, quantity, quantityUom, expirationDate "
-        _ "FROM SC_Data.ProductInventory WHERE productId = ? "
-        _ $select(location '= "": "AND siteLocationId = ? ", 1: "")
-        _ "ORDER BY expirationDate, uid"
+    // The zone comes from our slotting (BasketOdds_Data.LotSlot): SCO only
+    // knows the site, and the team needs to know where in it to look.
+    set sql = "SELECT i.uid, i.siteLocationId, i.quantity, i.quantityUom, i.expirationDate, s.zoneCode, z.name AS zoneName "
+        _ "FROM SC_Data.ProductInventory i "
+        _ "LEFT JOIN BasketOdds_Data.LotSlot s ON s.lotUid = i.uid "
+        _ "LEFT JOIN BasketOdds_Data.Zone z ON z.code = s.zoneCode "
+        _ "WHERE i.productId = ? "
+        _ $select(location '= "": "AND i.siteLocationId = ? ", 1: "")
+        _ "ORDER BY i.expirationDate, i.uid"
     if location '= "" {
         set rs = ##class(BasketOdds.API.SQL).Run(sql, item, location)
     } else {
@@ -71,7 +79,7 @@ ClassMethod Next(item As %String, asOfText As %String = "", minDays As %String =
     if rs.%SQLCODE < 0 {
         throw ##class(%Exception.SQL).CreateFromSQLCODE(rs.%SQLCODE, rs.%Message)
     }
-    set lots = 0
+    set lots = 0, usable = []
     while rs.%Next() {
         set lots = lots + 1
         set day = ##class(BasketOdds.Cube.Fn).Day(rs.expirationDate)
@@ -80,7 +88,9 @@ ClassMethod Next(item As %String, asOfText As %String = "", minDays As %String =
             "location": (rs.siteLocationId),
             "quantity": (+rs.quantity),
             "unit": (rs.quantityUom),
-            "expirationDate": (rs.expirationDate)
+            "expirationDate": (rs.expirationDate),
+            "zone": (rs.zoneCode),
+            "zoneName": (rs.zoneName)
         }
         if day '= "" {
             set lot.daysLeft = day - asOf
@@ -95,14 +105,27 @@ ClassMethod Next(item As %String, asOfText As %String = "", minDays As %String =
             set lot.reason = "too soon to ship"
         } elseif answer.lot = "" {
             set answer.lot = lot
+            do usable.%Push(lot)
             continue
         } else {
             set answer.otherUsableLots = answer.otherUsableLots + 1
+            do usable.%Push(lot)
             continue
         }
         do answer.skipped.%Push(lot)
     }
     set answer.lotsChecked = lots
+    // With qty: the lots to pick, in the same order, until the units are covered.
+    if qty '= "" {
+        set left = +qty, pick = [], iter = usable.%GetIterator()
+        while (left > 0) && iter.%GetNext(, .u) {
+            set take = $select(u.quantity < left: u.quantity, 1: left)
+            do pick.%Push({"lotId": (u.lotId), "zone": (u.zone), "zoneName": (u.zoneName), "expirationDate": (u.expirationDate),
+                "daysLeft": (u.daysLeft), "quantity": (u.quantity), "take": (take)})
+            set left = left - take
+        }
+        set answer.asked = +qty, answer.pick = pick, answer.notCovered = left
+    }
     if answer.lot = "" {
         set answer.message = $select(
             (lots = 0) && ($extract(item, 1, 4) = "PROD"): item _ " is a finished basket and has no stock lots. Ask for one of its parts, for example PART004.",

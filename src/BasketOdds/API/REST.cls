@@ -68,7 +68,7 @@ ClassMethod OnPreDispatch(pUrl As %String, pMethod As %String, ByRef pContinue A
     quit $$$OK
 }
 
-/// GET /lots/next?item=PART004[&asOf=YYYY-MM-DD][&minDays=21][&location=LOC-WARE-001]
+/// GET /lots/next?item=PART004[&asOf=YYYY-MM-DD][&minDays=21][&location=LOC-WARE-001][&qty=500]
 ClassMethod NextLot() As %Status
 {
     try {
@@ -76,7 +76,8 @@ ClassMethod NextLot() As %Status
             $get(%request.Data("item", 1)),
             $get(%request.Data("asOf", 1)),
             $get(%request.Data("minDays", 1)),
-            $get(%request.Data("location", 1)))
+            $get(%request.Data("location", 1)),
+            $get(%request.Data("qty", 1)))
         write answer.%ToJSON()
     } catch ex {
         do ..Fail(ex)

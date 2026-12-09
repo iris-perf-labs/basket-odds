@@ -48,7 +48,8 @@ def board(query, as_of_h):
     names = {u: n for u, n in query("SELECT uid, name FROM SC_Data.Product")}
     products = sorted({p for (p,) in query("SELECT DISTINCT productId FROM SC_Data.BOM")})
     out["products"] = [{"id": p, "name": names.get(p, p)} for p in products]
-    out["parts"] = [{"id": p, "name": names.get(p, p)}
+    cats = {u: c or "" for u, c in query("SELECT uid, %EXACT(productCategory) FROM SC_Data.Product")}
+    out["parts"] = [{"id": p, "name": names.get(p, p), "category": cats.get(p, "")}
                     for (p,) in query("SELECT DISTINCT itemId FROM SC_Data.BOM ORDER BY itemId")]
     sup_names = {u: n for u, n in query("SELECT uid, name FROM SC_Data.Supplier")}
 
@@ -122,10 +123,36 @@ def board(query, as_of_h):
                    "shippedUnits": s[0], "shipmentStatus": s[1], "eta": s[2]})
     out["openPurchases"] = po
 
-    out["lots"] = [{"lot": u, "lotNumber": n, "item": p, "units": _f(q), "expires": _d(e), "status": st, "value": _f(v)}
-                   for u, n, p, q, e, st, v in query(
-                       "SELECT uid, lotNumber, productId, quantity, expirationDate, status, inventoryValue "
-                       "FROM SC_Data.ProductInventory WHERE quantity > 0 ORDER BY productId, expirationDate, uid")]
+    # Deliveries not received yet, with the day the supplier committed to: the
+    # list Sam calls suppliers from. daysLate counts from the committed day.
+    ship_lines = defaultdict(list)
+    for sid, poid, pol, pid, qty in query(
+            "SELECT l.supplyShipmentId, l.purchaseOrderId, l.purchaseOrderLineId, l.productId, l.quantityShipped "
+            "FROM SC_Data.SupplyShipmentLine l ORDER BY l.supplyShipmentId, l.lineNumber"):
+        ship_lines[sid].append({"po": poid or "", "line": pol or "", "item": pid, "units": _f(qty)})
+    inbound = []
+    for uid, sid, st, eta, com, req, act in query(
+            "SELECT uid, supplierId, status, CAST(estimatedTimeOfArrival AS DATE), CAST(committedTimeOfArrival AS DATE), "
+            "CAST(requestedTimeOfArrival AS DATE), CAST(actualTimeOfArrival AS DATE) FROM SC_Data.SupplyShipment "
+            "ORDER BY committedTimeOfArrival, uid"):
+        act = _d(act)
+        if act and act <= as_of:
+            continue
+        com, req, eta = _d(com), _d(req), _d(eta)
+        late = (datetime.date.fromisoformat(as_of) - datetime.date.fromisoformat(com)).days if com and com < as_of else 0
+        inbound.append({"shipment": uid, "supplier": sid, "status": st or "", "eta": eta, "committed": com,
+                        "requested": req, "daysLate": late, "lines": ship_lines.get(uid, [])})
+    out["inbound"] = inbound
+
+    # Where each lot sits: our slotting (BasketOdds_Data.LotSlot), default by
+    # category until a move is approved.
+    out["lots"] = [{"lot": u, "lotNumber": n, "item": p, "units": _f(q), "expires": _d(e), "status": st, "value": _f(v),
+                    "zone": z or "", "slot": r or ""}
+                   for u, n, p, q, e, st, v, z, r in query(
+                       "SELECT i.uid, i.lotNumber, i.productId, i.quantity, i.expirationDate, i.status, i.inventoryValue, "
+                       "s.zoneCode, s.reason FROM SC_Data.ProductInventory i "
+                       "LEFT JOIN BasketOdds_Data.LotSlot s ON s.lotUid = i.uid "
+                       "WHERE i.quantity > 0 ORDER BY i.productId, i.expirationDate, i.uid")]
 
     # Revenue by basket: shipped (closed orders) and still open, with the part at risk.
     p_on = {o: (lt, p) for o, lt, p in query(
@@ -174,9 +201,9 @@ def board(query, as_of_h):
     # rule that counted them (Humidity.Assess), lot by lot.
     for sp in out["spells"]:
         sp["exposedLots"] = [
-            {"lot": u, "lotNumber": n, "item": it, "units": _f(q), "expires": _d(e)[:10], "category": c}
-            for u, n, it, q, e, c in query(
-                "SELECT i.uid, i.lotNumber, i.productId, i.quantity, i.expirationDate, %EXACT(p.productCategory) "
+            {"lot": u, "lotNumber": n, "item": it, "units": _f(q), "expires": _d(e)[:10], "category": c, "slot": r or ""}
+            for u, n, it, q, e, c, r in query(
+                "SELECT i.uid, i.lotNumber, i.productId, i.quantity, i.expirationDate, %EXACT(p.productCategory), s.reason "
                 "FROM BasketOdds_Data.LotSlot s JOIN SC_Data.ProductInventory i ON i.uid = s.lotUid "
                 "JOIN SC_Data.Product p ON p.uid = i.productId "
                 "JOIN BasketOdds_Data.HumidityLimit l ON l.category = p.productCategory "

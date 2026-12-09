@@ -1549,3 +1549,54 @@ A loja saiu do painel do simulador e foi para a modal de prometer, junto com a n
 loja nao muda a chance: a fila vai pela data de embarque. Ela so existe porque o pedido de venda do
 SCO precisa de cliente e endereco de entrega. A checagem guardada vale para qualquer loja, entao trocar
 a loja na modal nao roda a simulacao de novo.
+
+## Etapa 10 - o Sam na segunda de manha
+
+Releitura do enunciado: o Sam e gerente do armazem, e a pergunta dos jurados e "would Sam use this on
+a Monday morning in December?". O app falava como planejador (chance de pedido, simulador de promessa
+no topo) e, pior, varias decisoes nao traziam o dado para agir. Passamos tela por tela perguntando "o
+Sam consegue fazer isso agora, sem abrir o SCO para descobrir o identificador?".
+
+O que faltava para agir, e o que mudou:
+
+- Pedir para o fornecedor adiantar: nao dizia de que pedido de compra falar nem que data cobrar. Agora
+  traz PO e linha, se ja esta no caminhao, a data combinada e a data esperada. A data combinada esta
+  na entrega (SupplyShipment), nao no pedido; por isso o /board ganhou a lista "inbound".
+- Reduzir linha de compra: agora com PO e linha.
+- Baixa de vencidos: agora com o lote e a zona.
+- Nao existia a lista do que esta atrasado agora, o problema 1 do enunciado. O /board ganhou
+  "inbound": toda entrega nao recebida, com a data combinada e os dias de atraso. Nos dados do
+  concurso sao 22 atrasadas (bate com o CSV) e 79 para os proximos 7 dias. Virou a tela Late
+  deliveries, com o que dizer na ligacao.
+- Mover lote na umidade nao era gravado: o "Mark checked" fechava a issue, mas a zona do lote nao
+  mudava, e no dia seguinte a mesma acao voltava. Agora, quando a acao do periodo e mover para o
+  nucleo, concluir grava os lotes no nucleo, com o uid da acao como motivo. A tela avisa quando a
+  zona de um lote ainda e a suposta pela categoria (o SCO so conhece o armazem, nao o rack).
+- Periodo de atencao (abaixo do limite de acao) mandava mover 50 lotes e 65 mil unidades, enquanto a
+  propria analise de issues do SCO dizia "watch". Agora a acao e conferir; mover fica so para o
+  periodo critico.
+- O titulo da umidade dizia sempre "Move", mesmo quando a acao era o desumidificador.
+- Na sexta, so entravam nas decisoes os periodos de ate 1 dia. O pior da semana (96% na doca, segunda
+  14h) ficava fora, e o Sam ia para o fim de semana sem decisao. Agora a janela vai ate o fim do
+  proximo dia util.
+- O cartao de cada zona usava o limite do biscoito; agora usa o limite mais baixo do que a zona guarda
+  (a doca guarda embalagem, que aguenta 85%).
+- Proximo lote: mostrava LOC-WARE-001, que e o armazem. Agora mostra a zona, e com qty devolve a lista
+  de lotes que cobre a quantidade a separar, na mesma ordem. A resposta da tarefa 2 sem qty nao muda.
+- Aprovar compra parecia comprar. O botao agora diz que o PO e lancado no SCO; o Basket Odds acha o
+  PO la na manha seguinte, como ja fazia. Nao criamos o PO daqui: a compra e do Sam, no sistema dele.
+- Pedido de loja atrasado: numero inteiro, se sai hoje, e as entregas que trazem a peca que falta.
+
+Tela e navegacao: a Today abre com uma linha por problema do enunciado (fornecedor atrasado, estoque
+vencendo, umidade, pedidos de loja), os KPIs da tarefa 4 com link para o dashboard do SCO, as decisoes
+agrupadas pelos mesmos problemas e a lista de entregas para cobrar. Saiu o simulador rapido. O menu
+segue as tarefas: Today, Suppliers (atrasos, KPI, compras), Stock and lots, Humidity, Store orders,
+Promise an order, Proof. O tour de 2 minutos passa pelas 4 tarefas. Trocamos jargao ("futures", "held
+by", "rush", "cut") por palavras de armazem.
+
+Conferencias: a checagem de umidade ganhou "periodo de atencao nunca manda mover" e o caminho inteiro
+do movimento, em transacao desfeita (decide como o Sam, a issue fecha, os lotes saem da zona e vao
+para o nucleo; um periodo de atencao nao move nada). A checagem de lotes confere a zona, a lista com
+qty (1 unidade vem do primeiro lote, acima dele entra um segundo, nunca tira mais do que o lote tem) e
+recusa qty 0. O glossario do "?" tem os numeros novos (daysLate, asked, take, notCovered). O smoke
+confere a lista de atrasados, a zona dos lotes, a lista de separacao e a data planejada do rush.

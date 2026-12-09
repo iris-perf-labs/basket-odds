@@ -94,6 +94,8 @@ ClassMethod Fields(Output fields)
     set answers("promise/harmed") = [{"baskets": 0, "chanceBefore": 0, "chanceAfter": 0}]
     set answers("goal") = ##class(BasketOdds.API.Goal).Report("PROD001", 100, ##class(BasketOdds.Config).AsOf() + 7)
     set answers("lots/next") = ##class(BasketOdds.API.Lots).Next(part)
+    // PART004 always has lots that can ship (the example of the contest Q&A), so the pick rows show.
+    set answers("lots/next/qty") = ##class(BasketOdds.API.Lots).Next("PART004", , , , 100000)
     set answers("board") = ##class(%DynamicObject).%FromJSON(##class(BasketOdds.API.Board).Report())
     set answers("reach") = ##class(%DynamicObject).%FromJSON(##class(BasketOdds.Engine.Reach).Latest())
     // A what-if that cannot be met without buying: its answer carries the purchase plan.

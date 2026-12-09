@@ -89,6 +89,9 @@ ClassMethod Decide(kind As %String, ref As %String, decision As %String, note As
             set action.issueUid = action.ref
             $$$ThrowOnError(action.%Save())
             $$$ThrowOnError(##class(BasketOdds.SCO.Issues).Close(action.ref, "Checked: " _ note, $username))
+            // A spell whose action is to move the stock: the lots now sit in
+            // the core, so the next run no longer counts them in the zone.
+            $$$ThrowOnError(..MoveLots(action.ref, action.uid))
         }
         tcommit
         set started = 0
@@ -102,6 +105,26 @@ ClassMethod Decide(kind As %String, ref As %String, decision As %String, note As
 }
 
 /// Cancels an approved action that SCO does not show yet.
+/// Moves to the core racks the lots a humid spell exposes, when the spell's
+/// corrective action is to move them there: the same rule that counted them
+/// (BasketOdds.Humidity.Assess, and the lot list of GET /board). The slot
+/// keeps the action uid as the reason, so a lot's place can always be traced.
+ClassMethod MoveLots(spellUid As %String, actionUid As %String) As %Status
+{
+    set spell = ##class(BasketOdds.Data.HumiditySpell).UidIndexOpen(spellUid)
+    quit:'$isobject(spell) $$$OK
+    quit:(spell.riskLevel '= "Critical")||(spell.zoneCode = "CORE")||($extract(spell.action, 1, 5) '= "Move ") $$$OK
+    set zone = spell.zoneCode, peak = spell.peakHumidity, asOf = ##class(BasketOdds.Config).AsOf()
+    set reason = "moved by " _ actionUid
+    &sql(UPDATE BasketOdds_Data.LotSlot SET zoneCode = 'CORE', reason = :reason
+         WHERE zoneCode = :zone AND lotUid IN (
+             SELECT i.uid FROM SC_Data.ProductInventory i
+             JOIN SC_Data.Product p ON p.uid = i.productId
+             JOIN BasketOdds_Data.HumidityLimit l ON l.category = p.productCategory
+             WHERE i.quantity > 0 AND CAST(i.expirationDate AS DATE) >= :asOf AND l.warnAbove < :peak))
+    quit $select(SQLCODE < 0: $$$ERROR($$$SQLError, SQLCODE, $get(%msg)), 1: $$$OK)
+}
+
 ClassMethod Cancel(uid As %String, note As %String) As BasketOdds.Data.Action
 {
     if '$SYSTEM.Security.Check(..#RESOURCE, "USE") {

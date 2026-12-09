@@ -101,10 +101,17 @@ ClassMethod Record(zone As %String, zoneName As %String, limits As %List, spell 
     }
     set categories = $listtostring(cats, ", ")
 
-    // Corrective action: if the core racks stay under the limit during the
-    // spell, moving the stock there is the cheapest fix; otherwise dry the zone.
+    // Corrective action. Under the action limit (a watch spell) nothing is
+    // moved: the stock is checked and the zone watched, as the SCO issue
+    // analysis recommends. Over it: if the core racks stay under the limit
+    // during the spell, moving the stock there is the cheapest fix; otherwise
+    // dry the zone.
     set coreMax = ..MaxHumidity("CORE", start, end)
-    if (zone '= "CORE") && (coreMax '= "") && (coreMax <= warn) {
+    if 'crit {
+        set action = "Check " _ lots _ " lots (" _ units _ " units) of " _ categories _ " in " _ zoneName
+            _ ": humidity reaches " _ peak _ "%, over the " _ warn _ "% watch limit and under the " _ critical
+            _ "% action limit. Nothing to move unless the forecast passes " _ critical _ "%."
+    } elseif (zone '= "CORE") && (coreMax '= "") && (coreMax <= warn) {
         set action = "Move " _ lots _ " lots (" _ units _ " units) of " _ categories _ " from " _ zoneName
             _ " to the core racks " _ $select(##class(BasketOdds.Cube.Fn).Day(start) = asOf && ($extract(start, 12, 16) = "00:00"): "now, the spell is already under way", 1: "before " _ ..Plain(start)) _ ". The core stays at or below " _ coreMax _ "% in this period."
     } else {
@@ -138,7 +145,7 @@ ClassMethod Record(zone As %String, zoneName As %String, limits As %List, spell 
         "to": (end),
         "lots": (lots),
         "units": (units),
-        "action": ($select(action [ "core racks": "move to core racks", 1: "dehumidify zone")),
+        "action": ($select('crit: "check lots", action [ "core racks": "move to core racks", 1: "dehumidify zone")),
         "owner": (..#OWNER),
         "record": "BasketOdds_Data.HumiditySpell",
         "estimated": (measured < hours),
