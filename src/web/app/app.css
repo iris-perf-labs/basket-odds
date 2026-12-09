@@ -230,10 +230,6 @@ tbody tr.click:hover td { background: var(--hover); }
 .answer { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px; align-items: center; padding: 18px 20px; }
 .answer h2 { margin: 8px 0 4px; font-size: 20px; line-height: 1.3; }
 .answer p { margin: 0; color: var(--ink2); }
-.safe { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 20px 16px; padding: 14px 16px; border-radius: 10px; background: var(--brand-soft); flex-wrap: wrap; }
-.safe span { font-size: 12.5px; color: var(--ink2); font-weight: 600; }
-.safe b { display: block; font-size: 26px; letter-spacing: -.02em; color: var(--ink); }
-.safe em { display: block; font-style: normal; font-size: 12.5px; color: var(--ink2); }
 .facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--line2); }
 .facts div { padding: 12px 20px; border-right: 1px solid var(--line2); }
 .facts div:last-child { border-right: 0; }
@@ -343,7 +339,8 @@ tbody tr.click:hover td { background: var(--hover); }
 .planline { border-top: 1px solid var(--line2); padding: 12px 18px; display: grid; gap: 8px; }
 .planline .po { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .planline .po > div { flex: 1; min-width: 220px; }
-.split { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--track); margin: 6px 0 2px; }
-.split b { display: block; height: 100%; }
 @media (max-width: 720px) { .plan3 { grid-template-columns: 1fr; } }
+.planline details { margin-top: 4px; font-size: 13px; }
+.planline summary { cursor: pointer; color: var(--brand); font-size: 12.5px; }
+.planline details .note { margin-top: 6px; }
 .facts2 { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; font-size: 13px; }

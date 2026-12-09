@@ -555,16 +555,15 @@ function renderSimulator() {
     <div class="grid g-sim">
       <section class="panel"><div class="ph"><h2>Your goal</h2></div><div class="pb ctl">
         <label class="field">Basket<select id="sp">${BASKETS.map(p => `<option value="${p}">${esc(prod(p))}</option>`).join("")}</select></label>
-        <label class="field">How many baskets<div class="row2"><input id="sqr" type="range" min="10" max="${Math.max(100, Math.ceil(maxQ * 1.5 / 100) * 100)}" step="10" aria-label="Baskets"><input id="sq" type="number" min="1" max="20000" step="10"></div><span class="note">Type any number up to 20,000; the slider grows with it.</span></label>
+        <label class="field">How many baskets<div class="row2"><input id="sqr" type="range" min="10" max="${Math.max(100, Math.ceil(maxQ * 1.5 / 100) * 100)}" step="10" aria-label="Baskets"><input id="sq" type="number" min="1" max="20000" step="10"></div><span class="note">Up to 20,000.</span></label>
         <label class="field">By<div class="row2"><input id="sdr" type="range" min="0" max="${R.days.length - 1}" step="1" aria-label="Day"><input id="sd" type="date" min="${R.asOf}" max="${R.horizon}"></div>
           <div class="presets">${[7, 12, 21, 35].map(n => addDays(R.asOf, n)).filter(d => d <= R.horizon).map(d => `<button data-d="${d}">${fd(d)}</button>`).join("")}</div></label>
         <label class="field">Note<input id="snote" type="text" maxlength="200" placeholder="Who asked, what for"></label>
         <button class="btn pri wide" id="ssave"${DIS}>Save as goal, check every morning</button>
-        <div class="note">A saved goal under 90% shows up in Today and opens an SCO issue with what to order.</div>
       </div></section>
       <div class="stackcol">
         <section class="panel" id="sans"></section>
-        <section class="panel"><div class="ph"><h2>Baskets you can build, day by day</h2><div class="legend"><span><i style="background:color-mix(in srgb, var(--s1) 22%, transparent)"></i>8 futures in 10</span><span><i class="ln" style="background:var(--s1)"></i>With what you have and what is coming (9 in 10)</span><span><i style="background:color-mix(in srgb, var(--good) 22%, transparent)"></i>Reachable by ordering today</span><span><i class="dash" style="border-color:var(--ink)"></i>Your goal</span></div></div><div class="pb"><div class="fig" id="sreach" style="height:300px"></div><div class="note">The line counts only the stock and the orders already placed: it rises as they arrive and falls as store orders and expiry take them. A purchase placed today lands at the dotted line: from there on any goal is reachable if you buy for it. Click a day to move the goal there.</div></div></section>
+        <section class="panel"><div class="ph"><h2>Baskets you can build, day by day</h2><div class="legend"><span><i style="background:color-mix(in srgb, var(--s1) 22%, transparent)"></i>8 futures in 10</span><span><i class="ln" style="background:var(--s1)"></i>Safe with stock and orders placed</span><span><i style="background:color-mix(in srgb, var(--good) 22%, transparent)"></i>Reachable if you buy</span><span><i class="dash" style="border-color:var(--ink)"></i>Your goal</span></div></div><div class="pb"><div class="fig" id="sreach" style="height:320px"></div><div class="note">Click a day to move the goal there.</div></div></section>
         <section class="panel"><div class="ph"><h2>What it takes</h2><span class="sub">Each part of the recipe on the goal day, after accepted store orders take theirs</span></div><div class="tw" id="sparts"></div></section>
       </div>
     </div>` : `<section class="panel" id="glist"></section>`);
@@ -572,11 +571,11 @@ function renderSimulator() {
   if (cur !== "sim") return goalList(main.querySelector("#glist"));
   const $ = s => main.querySelector(s);
   const sqrBase = Math.max(100, Math.ceil(maxQ * 1.5 / 100) * 100);
-  const sync = () => { $("#sqr").max = Math.max(sqrBase, Math.ceil(sim.qty * 1.25 / 100) * 100); $("#sp").value = sim.product; $("#sq").value = sim.qty; $("#sqr").value = sim.qty; $("#sd").value = sim.by; $("#sdr").value = dayIx(sim.by); };
-  const upd = () => { sync(); answer(); reach($("#sreach")); partsTable(); checkGoal(); };
+  const sync = drag => { if (!drag) $("#sqr").max = Math.min(20000, Math.max(sqrBase, Math.ceil(sim.qty * 1.25 / 100) * 100)); $("#sp").value = sim.product; $("#sq").value = sim.qty; $("#sqr").value = sim.qty; $("#sd").value = sim.by; $("#sdr").value = dayIx(sim.by); };
+  const upd = drag => { sync(drag); answer(); reach($("#sreach")); partsTable(); checkGoal(); };
   $("#sp").onchange = () => { sim.product = $("#sp").value; upd(); };
   $("#sq").oninput = () => { sim.qty = Math.min(20000, Math.max(1, Math.round(+$("#sq").value) || 1)); upd(); };
-  $("#sqr").oninput = () => { sim.qty = +$("#sqr").value; upd(); };
+  $("#sqr").oninput = () => { sim.qty = Math.min(20000, Math.max(1, +$("#sqr").value)); upd(true); };
   $("#sd").oninput = () => { if ($("#sd").value >= R.asOf && $("#sd").value <= R.horizon) { sim.by = $("#sd").value; upd(); } };
   $("#sdr").oninput = () => { sim.by = R.days[+$("#sdr").value]; upd(); };
   main.querySelectorAll("[data-d]").forEach(b => b.onclick = () => { sim.by = b.dataset.d; upd(); });
@@ -636,30 +635,20 @@ function answer() {
     : tooSoon ? `An order placed today arrives by ${arrives ? fd(arrives) : "no known day"}, after ${fd(sim.by)}.`
     : `Buy for ${n0(sim.qty - Math.min(safe, sim.qty))} more baskets and ${fd(sim.by)} works.`;
   const act = !need ? "Nothing to order for this goal." : tooSoon ? `The most you can promise for ${fd(sim.by)} is ${n0(safe)}.${r.later ? ` Or move the date: ${fd(r.later)} is safe without buying.` : arrives ? ` Or move the date to ${fd(arrives)} or later and buy for it.` : ""}`
-    : `${orders.length ? `Order by ${fd(lastDay)}` : "No order can arrive in time"}${plan.late.length ? `; ${plan.late.map(part).join(", ")} cannot arrive in time from any supplier` : ""}.${r.later ? ` Without buying, ${fd(r.later)} is the first safe day.` : ""}`;
+    : `${orders.length ? "" : "No order can arrive in time. "}${plan.late.length ? `${plan.late.map(part).join(", ")} cannot arrive in time from any supplier. ` : ""}${r.later ? `Without buying, ${fd(r.later)} is the first safe day.` : ""}`;
   const fromStock = Math.min(safe, sim.qty), fromBuy = Math.max(0, sim.qty - safe);
   const pending = plan && plan.from === "estimate";
   host.innerHTML = `<div class="answer">${ring(need && !tooSoon ? (wp == null ? null : wp) : r.chance, tone)}<div>${chip(tone, verdict, true)}<h2>${esc(line)}</h2><p>${esc(act)}</p></div></div>
-    <div class="pb" style="padding-top:0"><div class="split" role="img" aria-label="${n0(fromStock)} from stock, ${n0(fromBuy)} from a purchase"><b style="width:${fromStock / sim.qty * 100}%;background:var(--s1)"></b><b style="width:${fromBuy / sim.qty * 100}%;background:var(--good)"></b></div>
-      <div class="legend"><span><i style="background:var(--s1)"></i>${n0(fromStock)} from the stock and what is coming</span>${fromBuy ? `<span><i style="background:var(--good)"></i>${n0(fromBuy)} from what you buy</span>` : ""}</div></div>
     <div class="plan3">
-      <div><span>Without buying anything</span><b>${pct(r.chance)}</b><em>Safe: ${n0(safe)} baskets by ${fd(sim.by)}</em></div>
+      <div><span>Without buying anything</span><b>${pct(r.chance)}</b><em>Safe: ${n0(safe)} baskets${safe !== sim.qty && safe > 0 ? ` <button class="inl" id="useSafe">use it</button>` : ""}</em></div>
       <div><span>${need ? `Buying for ${n0(fromBuy)} baskets` : "Buying"}</span><b>${!need ? "-" : tooSoon ? "Too late" : wp == null ? `<span class="wait">${plan.from === "error" ? "Not checked" : "Checking"}</span>` : pct(wp)}</b><em>${!need ? "Not needed" : tooSoon ? `An order today arrives by ${arrives ? fd(arrives) : "-"}` : plan.from === "error" ? esc(plan.error) : wp == null ? "Simulating the purchase as a delivery" : `${n0(sum(orders, o => o.units))} units, ${usd(value)}`}</em></div>
       <div><span>Order by</span><b>${need && !tooSoon && lastDay ? fd(lastDay) : "-"}</b><em>${need && !tooSoon && firstOn ? (firstOn <= AS ? "Best day: today" : "Best day: " + fd(firstOn)) + (notBefore ? `, not before ${fd(notBefore)}` : "") : need && !tooSoon ? "No supplier in time" : "Nothing to order"}</em></div>
     </div>
-    ${plan && plan.over && plan.over.length ? `<div class="pb" style="padding-top:0">${explain(plan.over.map(x => `<b>${n0(x.units)} ${esc(part(x.part))}</b> more than any supplier in time has taken in a week. The plan buys what they can; the chance counts only that.`).join("<br>"))}</div>` : ""}
-    ${orders.length ? `<div class="planline"><h4 style="margin:0">The plan${pending ? ' <span class="wait">(estimate, the simulation is running)</span>' : ""}</h4>${orders.map((o, i) => `<div class="po"><div><b>Order ${n0(o.units)} ${esc(part(o.part))} from ${esc(sup(o.supplier))} ${o.orderOn <= AS ? "today" : "on " + fdw(o.orderOn)}</b>
-      <div class="note">${planWhy(o)}</div>${planFacts(o)}</div>
-      ${pending ? "" : `<button class="btn sm" data-po="${i}"${DIS}>Approve this purchase</button>`}</div>`).join("")}</div>` : ""}
-    <div class="safe"><div><span>Most you can safely promise by ${fd(sim.by)} without buying</span><b>${n0(safe)} ${esc(prod(sim.product))}</b><em>Reached in 9 of 10 futures, drawn from each supplier's delivery history and the stock you have.</em></div>${safe !== sim.qty ? `<button class="btn" id="useSafe">Set goal to ${n0(safe)}</button>` : chip("good", "Your goal")}</div>`;
+    ${plan && plan.over && plan.over.length ? `<div class="pb" style="padding-top:0">${explain(plan.over.map(x => `<b>${n0(x.units)} ${esc(part(x.part))}</b> beyond what the suppliers in time have taken in a week.`).join("<br>"))}</div>` : ""}
+    ${orders.length ? `<div class="planline"><h4 style="margin:0">What to order${pending ? ' <span class="wait">(estimate, checking)</span>' : ""}</h4>${orders.map(o => `<div class="po"><div><b>${n0(o.units)} ${esc(part(o.part))}</b> from ${esc(sup(o.supplier))}, order ${o.orderOn <= AS ? "today" : "on " + fd(o.orderOn)}${o.arriveFrom ? `, arrives ${fd(o.arriveFrom)} to ${fd(o.arriveBy90)}` : ""}
+      ${o.arriveFrom ? `<details><summary>Why this day, shelf life and humidity</summary><div class="note">${planWhy(o)}</div>${planFacts(o)}</details>` : ""}</div></div>`).join("")}<div class="note">Save it as a goal and it is checked every morning; while at risk it shows in Today with what to order.</div></div>` : ""}
+`;
   const use = host.querySelector("#useSafe"); if (use) use.onclick = () => { sim.qty = Math.max(1, safe); renderSimulator(); };
-  host.querySelectorAll("[data-po]").forEach(b => b.onclick = () => {
-    const o = orders[+b.dataset.po];
-    b.disabled = true;
-    toast("Measuring the purchase in the simulation before it is saved");
-    post("/actions", { kind: "buy", ref: "new", decision: "approve", item: o.part, units: o.units, supplier: o.supplier, orderBy: o.orderOn, note: `For the goal ${sim.qty} ${prod(sim.product)} by ${sim.by}` },
-      (app, a) => toast(`Purchase approved as ${a.uid}: it counts as on the way from the next run.`)).then(x => { if (!x) b.disabled = false; });
-  });
 }
 /* Why that day, how fresh it is on the goal day, and the dock humidity when it lands. */
 function planWhy(o) {

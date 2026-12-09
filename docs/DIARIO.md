@@ -1465,4 +1465,11 @@ Decisoes:
 Conferencias: testes novos para a validade no dia da meta, a umidade na chegada (com previsao e depois
 dela) e a divisao por capacidade na meta e na compra diaria; 53 testes passam. O glossario ganhou os
 campos novos (capacityPerWeek, unitsBeyondCapacity, shelfLeftIfFast, shelfLeftIfSlow, storesNeedDays).
-A regua de cestas do simulador agora cresce com o numero digitado, ate o limite da API (20.000).
+A regua de cestas do simulador cresce com o numero digitado, ate o limite da API (20.000); ao arrastar
+ela fica parada, para nao passar desse limite.
+
+Simulador mais enxuto: a resposta ficou em tres numeros (sem comprar, comprando, pedir ate) e uma linha
+por compra, com o porque do dia, a validade e a umidade recolhidos em "Why this day". Sairam o botao de
+aprovar compra direto do simulador e o bloco repetido da promessa segura; aprovar continua no Today e em
+Purchases, a partir da meta salva. Com isso o grafico aparece na primeira tela. Um calendario de
+planejamento foi testado e descartado: repetia a agenda do Today e a linha do tempo de compras.
