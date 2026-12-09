@@ -14,7 +14,7 @@ Class BasketOdds.SCO.AnalysisContext Extends SC.Core.BP.IssueContext
 /// Production item name, which is also the processName our issues carry.
 Parameter ITEM = "Basket Odds Issue Analysis";
 
-/// Which Basket Odds problem the issue is: supplier, goal, humidity or other.
+/// Which Basket Odds problem the issue is: supplier, order (a promised order at risk), humidity or other.
 Property kind As %String(MAXLEN = 16);
 
 /// Answer of the last question: yes or no.
@@ -67,15 +67,14 @@ ClassMethod Facts(trigger As %String, type As %String, impacted As %String, issu
             "planned": ($select(planned = "": "", 1: $zdate(planned, 3))), "part": (part), "units": (+units),
             "late": (+late), "gain": (+gain), "oddsRun": (run)}
     }
-    if trigger = "BasketOdds.Engine.Goals" {
-        set goal = ##class(BasketOdds.Data.Goal).UidIndexOpen(issueUid)
-        if '$isobject(goal) { $$$ThrowStatus($$$ERROR($$$GeneralError, "Goal " _ issueUid _ " not found")) }
-        set (todo, best, earliest, bottleneck) = ""
-        &sql(SELECT TOP 1 todo, mostWith90, earliestDayFor90, bottleneck INTO :todo, :best, :earliest, :bottleneck
-             FROM BasketOdds_Data.GoalCheck WHERE goalUid = :issueUid ORDER BY checkedAsOf DESC, ID DESC)
-        quit {"kind": "goal", "goal": (issueUid), "product": (goal.productId), "baskets": (goal.baskets),
-            "due": ($zdate(goal.due, 3)), "chance": (+goal.chance), "mostWith90": (best),
-            "earliestFor90": ($select(earliest = "": "", 1: $zdate(earliest, 3))), "bottleneck": (bottleneck), "todo": (todo)}
+    if trigger = "BasketOdds.Engine.Promises" {
+        set order = ##class(BasketOdds.Data.Promise).UidIndexOpen(issueUid)
+        if '$isobject(order) { $$$ThrowStatus($$$ERROR($$$GeneralError, "Promised order " _ issueUid _ " not found")) }
+        set todo = ""
+        &sql(SELECT TOP 1 todo INTO :todo FROM BasketOdds_Data.PromiseCheck WHERE promiseUid = :issueUid ORDER BY checkedAt DESC, ID DESC)
+        quit {"kind": "order", "order": (issueUid), "customer": (order.customerId), "product": (order.productId),
+            "baskets": (order.baskets), "due": ($zdate(order.due, 3)), "chance": (+order.chance),
+            "bottleneck": (order.blockingPart), "todo": (todo)}
     }
     if trigger = "BasketOdds.Humidity.Assess" {
         set spell = ##class(BasketOdds.Data.HumiditySpell).UidIndexOpen(issueUid)
@@ -122,8 +121,7 @@ ClassMethod Text(code As %String, f As %DynamicObject) As %String
         "keep": "On track: " _ $fnumber(f.chance * 100, "", 0) _ "% chance of " _ $fnumber(f.baskets, ",", 0)
             _ " baskets by " _ f.due _ ". No action.",
         "act": f.todo,
-        "lower": "Too late for " _ $fnumber(f.baskets, ",", 0) _ " by " _ f.due _ ": commit to " _ f.mostWith90
-            _ $select(f.earliestFor90 '= "": " or move the date to " _ f.earliestFor90, 1: "") _ ".",
+        "lower": f.todo,
         "protect": f.action,
         "watch": "Watch zone " _ f.zone _ ": peak " _ f.peak _ "% at " _ $extract(f.peakHour, 1, 16) _ ", check again at the next forecast.",
         : "Not raised by Basket Odds: review manually.")

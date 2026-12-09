@@ -204,7 +204,7 @@ ClassMethod Restore() As %Status
 }
 
 /// Humidity per zone, spells and their SCO issues, the humidity cube, and (unless told not to) the odds,
-/// the data health and the goals.
+/// the data health and the promised orders.
 ClassMethod Recompute(runOdds As %Boolean) As %Status
 {
     $$$QuitOnError(##class(BasketOdds.Humidity.Model).Run())
@@ -215,7 +215,7 @@ ClassMethod Recompute(runOdds As %Boolean) As %Status
     if runOdds {
         $$$QuitOnError(##class(BasketOdds.Engine.Odds).Run())
         $$$QuitOnError(##class(BasketOdds.Engine.Health).Run())
-        $$$QuitOnError(##class(BasketOdds.Engine.Goals).CheckAll())
+        $$$QuitOnError(##class(BasketOdds.Engine.Promises).CheckAll())
     }
     quit $$$OK
 }

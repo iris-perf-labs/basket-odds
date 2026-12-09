@@ -11,4 +11,4 @@ ref table PlanWeeks
 ref table BuyPlan
 ref table LineCuts
 ref table ShelfLoss
-ref table Goals
+ref table PromisedOrders

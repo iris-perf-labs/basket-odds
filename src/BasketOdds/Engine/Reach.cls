@@ -1,5 +1,5 @@
-/// The goal simulator's table, written at every odds run so the screen answers at once
-/// (src/python/basketodds/reach.py). The same futures as a goal check: accepted store
+/// The simulator's table, written at every odds run so the screen answers at once
+/// (src/python/basketodds/reach.py). The same futures as the what-if: accepted store
 /// orders first, the demand plan left out.
 Class BasketOdds.Engine.Reach
 {
@@ -21,7 +21,7 @@ ClassMethod Store(runId As %Integer) As %Status
         $$$ThrowOnError(row.body.Write(json))
         $$$ThrowOnError(row.%Save())
         set table = ##class(%DynamicObject).%FromJSON(json)
-        write "Goal simulator table: ", table.products.%Size(), " baskets x ", table.days.%Size(), " days, ",
+        write "Simulator table: ", table.products.%Size(), " baskets x ", table.days.%Size(), " days, ",
             ..#RUNS, " futures, ", $fnumber(row.seconds, "", 1), " s", !
     } catch ex {
         set sc = ex.AsStatus()
@@ -34,7 +34,7 @@ ClassMethod Latest() As %Stream.GlobalCharacter
 {
     &sql(SELECT TOP 1 ID INTO :id FROM BasketOdds_Data.Reach ORDER BY oddsRun DESC)
     if SQLCODE '= 0 {
-        throw ##class(BasketOdds.API.Error).New(503, "The goal simulator table is not ready yet: it is written by the next odds run.")
+        throw ##class(BasketOdds.API.Error).New(503, "The simulator table is not ready yet: it is written by the next odds run.")
     }
     quit ##class(BasketOdds.Data.Reach).%OpenId(id).body
 }

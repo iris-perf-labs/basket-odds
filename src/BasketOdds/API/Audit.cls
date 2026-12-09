@@ -1,4 +1,4 @@
-/// Field-level history of an action or a goal (BasketOdds.Data.FieldChange):
+/// Field-level history of an action or a promised order (BasketOdds.Data.FieldChange):
 /// every field that changed, from what to what, who and when.
 Class BasketOdds.API.Audit
 {

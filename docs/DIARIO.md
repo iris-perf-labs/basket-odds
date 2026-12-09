@@ -1498,3 +1498,54 @@ de cada pedido para de somar lotes quando ja ha o suficiente, e a simulacao de u
 meta, em vez de seguir ate o fim do horizonte. Os sorteios acontecem antes e depois do laco de dias,
 entao cada futuro tem a mesma sorte: o resultado ficou identico ao anterior (comparado para metas de
 12, 30 e 50 dias) e os 53 testes passam. Enquanto calcula, o simulador mostra um indicador de espera.
+
+## Etapa 9, parte 19 - metas viram pedidos prometidos
+
+Problema: uma meta salva era checada sozinha contra os pedidos aceitos, mas nao reservava nada. Duas
+metas do mesmo produto contavam o mesmo estoque, e a simulacao seguinte nao sabia que aquelas cestas
+ja tinham dono. Uma meta tambem nao existe no SCO: era uma tabela nossa.
+
+Decisao: a meta sai e entra o pedido prometido. O simulador continua como "e se", e o botao "Check and
+promise" faz a checagem no servidor antes de escrever qualquer coisa:
+- o pedido novo entra na fila pelo dia de embarque, pela mesma regra (EDD) de todo pedido de loja;
+- o motor roda os mesmos futuros com e sem ele. O pedido novo sorteia o atraso de manuseio numa
+  sequencia propria, entao os pedidos aceitos tem a mesma sorte nas duas rodadas e qualquer mudanca
+  neles e efeito do pedido novo. Conferido: um pedido de 1 cesta 45 dias a frente muda 0 dos 504
+  pedidos;
+- pode prometer se as pecas ficam prontas no dia em 9 de 10 futuros (com as compras que ele precisa,
+  aprovadas junto) e nenhum pedido aceito perde 5 pontos ou mais. A chance de tambem embarcar no dia
+  aparece ao lado, mas nao decide: a promessa nao muda o manuseio do armazem.
+
+Prometido, ele vira um pedido de venda do SCO (SalesOrder e SalesOrderLine, status OPEN, dataSource
+BasketOdds, mesmo uid). Nao e uma tabela paralela: a proxima promessa e a proxima rodada contam as
+pecas que ele leva, e o SCO o mostra como os outros. Cancelar poe o pedido como CANCELLED e libera as
+pecas. Toda manha o pedido e checado de novo (tirado e posto de volta na fila, para a resposta dizer
+tambem o que comprar); abaixo de 90% abre ou atualiza uma issue do SCO com o mesmo uid, e a analise de
+issues do SCO recomenda comprar ou mudar a data. Quando o SCO mostra o pedido embarcado, ele sai da
+checagem.
+
+Pressupostos: o valor do pedido usa o preco da linha de pedido de loja mais recente da cesta; o local
+de entrega e o do cadastro do cliente. Os dois ficam no pedido, para conferencia.
+
+Conferencias: checagem de instalacao em transacao desfeita no fim. Recusa um pedido impossivel e um
+que precisa de compra sem a compra (nada e escrito); promete um que cabe (pedido OPEN no SCO, lido pelo
+motor); promete um que precisa de compra, com a compra aprovada; cancelada a compra, a checagem diaria
+poe o pedido em risco com issue aberta; cancelar o pedido fecha a issue e o pedido. As aprovacoes
+mudam o que cabe, entao a checagem procura o tamanho que precisa de compra no dia em vez de fixar um
+numero. A view de BI Goals virou PromisedOrders, com a mesma tabela no Power BI. 7 testes novos do
+motor; o smoke ganhou a leitura da checagem e as recusas (viewer nao promete nem cancela, loja e pedido
+inexistentes dao 404).
+
+Velocidade da promessa: a checagem levava 3 a 4 s e prometer refazia tudo, mais uma simulacao por
+compra aprovada junto. Agora a resposta fica guardada por uma impressao digital dos dados (qualquer
+mudanca no SCO ou aprovacao aqui muda a impressao, entao nunca vale para dados velhos). A rodada sem o
+pedido novo e a mesma para qualquer checagem do dia e tambem fica guardada, e a rodada diaria ja a
+deixa pronta. Medido: checar de novo o mesmo pedido 0,6 s; outro pedido 2 a 2,4 s; prometer logo depois
+de checar 1,8 s (antes 4,2 s). As compras aprovadas com a promessa usam a medicao da propria checagem.
+As linhas do banco podem vir em outra ordem em outro processo; a impressao ordena as linhas, como o
+motor ja faz. Prometer e cancelar mostram um aviso de espera na modal.
+
+A loja saiu do painel do simulador e foi para a modal de prometer, junto com a nota (PO da loja). A
+loja nao muda a chance: a fila vai pela data de embarque. Ela so existe porque o pedido de venda do
+SCO precisa de cliente e endereco de entrega. A checagem guardada vale para qualquer loja, entao trocar
+a loja na modal nao roda a simulacao de novo.

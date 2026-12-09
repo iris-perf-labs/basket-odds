@@ -1,5 +1,5 @@
 /// Everything the app's screens read, in one answer (src/python/basketodds/board.py), and the
-/// goal simulator's table of the newest run (BasketOdds.Engine.Reach). Reads only.
+/// simulator's table of the newest run (BasketOdds.Engine.Reach). Reads only.
 Class BasketOdds.API.Board
 {
 

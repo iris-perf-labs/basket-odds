@@ -3,7 +3,7 @@
 /// Basket Odds issue gets a completed analysis, and each recommendation is the
 /// one the rules below expect from the same numbers. The rules here are written
 /// apart from the process tree on purpose, so a wrong branch shows up.
-/// Negative test: a goal issue whose goal does not exist (SCO itself refuses an
+/// Negative test: an order issue whose promised order does not exist (SCO itself refuses an
 /// issue about a record it does not have, so the product is real) must end in
 /// a failed analysis that says so, and leaves nothing behind.
 Class BasketOdds.Setup.AnalysisCheck
@@ -56,12 +56,12 @@ ClassMethod Run() As %Status
             }
         }
 
-        // Negative test: a goal issue with no goal behind it.
+        // Negative test: an order issue with no promised order behind it.
         do ..Negative(item)
 
         write "Issue analysis: ", n, " Basket Odds issues analysed by SCO through ", item, " (",
-            +$get(count("supplier")), " late supplier, ", +$get(count("goal")), " goal, ", +$get(count("humidity")),
-            " humidity), every recommendation as expected; a goal issue with no goal fails the analysis", !
+            +$get(count("supplier")), " late supplier, ", +$get(count("order")), " promised order, ", +$get(count("humidity")),
+            " humidity), every recommendation as expected; an order issue with no promised order fails the analysis", !
     } catch ex {
         set sc = ex.AsStatus()
         do ..Cleanup()
@@ -75,7 +75,7 @@ ClassMethod Expected(f As %DynamicObject) As %String
     if f.kind = "supplier" {
         quit $select(f.late < 1: "track", f.gain >= 1: "onTime", 1: "buyElsewhere")
     }
-    if f.kind = "goal" {
+    if f.kind = "order" {
         quit $select(f.chance >= 0.9: "keep", f.todo [ "Too late": "lower", 1: "act")
     }
     if f.kind = "humidity" {
@@ -131,8 +131,8 @@ ClassMethod Negative(item As %String)
 {
     do ..Cleanup()
     &sql(SELECT TOP 1 uid INTO :product FROM SC_Data.Product ORDER BY uid)
-    set issue = {"uid": (..#NEGATIVE), "description": "Basket Odds check: goal that does not exist",
-        "triggerType": "API", "triggerObjectId": "BasketOdds.Engine.Goals",
+    set issue = {"uid": (..#NEGATIVE), "description": "Basket Odds check: promised order that does not exist",
+        "triggerType": "API", "triggerObjectId": "BasketOdds.Engine.Promises",
         "impactedObjectType": "Product", "impactedObjectId": (product), "status": "open",
         "severity": 3, "urgency": 3}
     $$$ThrowOnError(##class(BasketOdds.SCO.Issues).Upsert(issue))
@@ -143,8 +143,8 @@ ClassMethod Negative(item As %String)
     set one(..#NEGATIVE) = $listbuild(id)
     $$$ThrowOnError(..WaitAll(.one, 180))
     set a = ..Latest(id)
-    if ($list(a, 1) '= ##class(SC.Core.Data.Internal.IssueAnalysis).#STATUSFAILED) || ($list(a, 3) '[ ("Goal " _ ..#NEGATIVE _ " not found")) {
-        $$$ThrowStatus($$$ERROR($$$GeneralError, "Negative test: analysis of a goal issue with no goal ended " _ $list(a, 1) _ ": " _ $list(a, 3)))
+    if ($list(a, 1) '= ##class(SC.Core.Data.Internal.IssueAnalysis).#STATUSFAILED) || ($list(a, 3) '[ ("Promised order " _ ..#NEGATIVE _ " not found")) {
+        $$$ThrowStatus($$$ERROR($$$GeneralError, "Negative test: analysis of an order issue with no promised order ended " _ $list(a, 1) _ ": " _ $list(a, 3)))
     }
     do ..Cleanup()
     &sql(SELECT COUNT(*) INTO :left FROM SC_Data.Issue WHERE uid = :neg)

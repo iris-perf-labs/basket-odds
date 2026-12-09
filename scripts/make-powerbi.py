@@ -44,10 +44,12 @@ TABLES = {
         ("ExpiredValue", "double", "$#,0"), ("Under21Units", "int64", "#,0"), ("Under21Value", "double", "$#,0"),
         ("UsableUnits", "int64", "#,0"), ("ExpiresUnusedUnits", "double", "#,0"), ("ExpiresUnusedValue", "double", "$#,0"),
     ],
-    "Goals": [
-        ("GoalId", "string", None), ("Basket", "string", None), ("Baskets", "int64", "#,0"), ("Due", "dateTime", "yyyy-mm-dd"),
-        ("Status", "string", None), ("Chance", "double", "0%"), ("CountOn", "int64", "#,0"),
-        ("CheckedAsOf", "dateTime", "yyyy-mm-dd"), ("Note", "string", None),
+    "PromisedOrders": [
+        ("OrderId", "string", None), ("Store", "string", None), ("Basket", "string", None), ("Baskets", "int64", "#,0"),
+        ("CommittedShip", "dateTime", "yyyy-mm-dd"), ("Status", "string", None), ("ChanceAtPromise", "double", "0%"),
+        ("Chance", "double", "0%"), ("ChanceShips", "double", "0%"), ("BlockingPart", "string", None),
+        ("OrderValue", "double", "$#,0"), ("Purchases", "string", None), ("CheckedAsOf", "dateTime", "yyyy-mm-dd"),
+        ("PromisedBy", "string", None), ("PromisedAt", "dateTime", "yyyy-mm-dd hh:nn"), ("Note", "string", None),
     ],
 }
 

@@ -13,7 +13,7 @@ ClassMethod Me() As %DynamicObject
     set answer = {
         "user": ($username),
         "role": (role),
-        "roleMeaning": ($select(canApprove: "Can approve, reject and cancel suggestions and save goals. Every decision is signed with this user in the audit trail.", 1: "Reads every screen; cannot approve, change or save anything.")),
+        "roleMeaning": ($select(canApprove: "Can approve, reject and cancel suggestions and promise store orders. Every decision is signed with this user in the audit trail.", 1: "Reads every screen; cannot approve, change or save anything.")),
         "canApprove": (canApprove),
         "canRead": 1
     }

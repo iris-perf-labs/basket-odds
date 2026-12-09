@@ -37,7 +37,7 @@ ClassMethod Run(dataDir As %String, fromPackage As %Boolean = 0) As %Status
         $$$ThrowOnError(##class(BasketOdds.Setup.ExplainCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.DocsCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.ScenarioCheck).Run(0))
-        $$$ThrowOnError(##class(BasketOdds.Setup.GoalsCheck).Run())
+        $$$ThrowOnError(##class(BasketOdds.Setup.PromisesCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.BICheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.AnalysisCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.Dashboard).Create())
@@ -119,7 +119,7 @@ ClassMethod DailyTask() As %Status
     set id = ##class(%SYS.Task).FindId(name)
     set task = $select(id '= "": ##class(%SYS.Task).%OpenId(id), 1: ##class(%SYS.Task).%New())
     set task.Name = name, task.NameSpace = "SC", task.TaskClass = "BasketOdds.Engine.Daily"
-    set task.Description = "Follow approved actions in SCO, run the odds and the buy plan, check data health and saved goals."
+    set task.Description = "Follow approved actions in SCO, run the odds and the buy plan, check data health and promised orders."
     set task.TimePeriod = 0, task.TimePeriodEvery = 1, task.DailyFrequency = 0, task.DailyStartTime = 6 * 3600
     set task.RunAsUser = "SuperUser"
     set sc = task.%Save()
@@ -223,7 +223,7 @@ ClassMethod Users(replaceDefaults As %Boolean = 1) As %Status
     new $namespace
     set $namespace = "%SYS"
     // Reading needs the data database and SQL read on SC_Data; the app writes only to its own
-    // schema (goals, actions, runs). Approving adds the BasketOdds_Approve resource.
+    // schema (promised orders, actions, runs). Approving adds the BasketOdds_Approve resource.
     // The Basket Odds dashboard lives in the User Portal of /csp/sc: that web app asks for
     // %Ens_Portal and the portal for %DeepSee_Portal, both use only, no edit.
     set resources = "%DB_SC:RW,%DeepSee_Portal:U,%Ens_Portal:U"

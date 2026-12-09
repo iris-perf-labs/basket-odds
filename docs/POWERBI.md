@@ -12,7 +12,7 @@ same numbers as the API (`BasketOdds.Setup.BICheck`).
 | `BasketOdds_BI.BuyPlan` | purchase to place | part, supplier, order by, arrives by, value |
 | `BasketOdds_BI.LineCuts` | open purchase line to cut | units that would expire before use |
 | `BasketOdds_BI.ShelfLoss` | item | value expired, under 21 days, expiring unused |
-| `BasketOdds_BI.Goals` | saved basket goal | chance and status from the morning check |
+| `BasketOdds_BI.PromisedOrders` | store order promised through Basket Odds | chance at the promise and at the morning check, status |
 
 ## Connect
 

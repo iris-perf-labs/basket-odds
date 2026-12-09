@@ -1,0 +1,115 @@
+table PromisedOrders
+	lineageTag: 7710e2b4-5777-518c-abce-b56a87fd00bd
+
+	column OrderId
+		dataType: string
+		lineageTag: 2a1e3733-58b5-55ac-ba74-35b824eef543
+		summarizeBy: none
+		sourceColumn: OrderId
+
+	column Store
+		dataType: string
+		lineageTag: 5d52c310-5a21-508d-b324-3c2316ad5a58
+		summarizeBy: none
+		sourceColumn: Store
+
+	column Basket
+		dataType: string
+		lineageTag: 895085a7-0cfe-51e9-b9a6-b0102d441bbf
+		summarizeBy: none
+		sourceColumn: Basket
+
+	column Baskets
+		dataType: int64
+		formatString: #,0
+		lineageTag: 74bf95ae-0fe2-5978-bf74-e07fd22d3d5a
+		summarizeBy: sum
+		sourceColumn: Baskets
+
+	column CommittedShip
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: 5002121d-dcb9-52c8-855c-f61055fe7919
+		summarizeBy: none
+		sourceColumn: CommittedShip
+
+	column Status
+		dataType: string
+		lineageTag: 384bcd68-0578-5c75-97c0-aacf169b1612
+		summarizeBy: none
+		sourceColumn: Status
+
+	column ChanceAtPromise
+		dataType: double
+		formatString: 0%
+		lineageTag: 093ae7af-8af6-56da-9336-6438bb44634f
+		summarizeBy: sum
+		sourceColumn: ChanceAtPromise
+
+	column Chance
+		dataType: double
+		formatString: 0%
+		lineageTag: 647971e9-cecd-5df6-a2f8-2f166f610745
+		summarizeBy: none
+		sourceColumn: Chance
+
+	column ChanceShips
+		dataType: double
+		formatString: 0%
+		lineageTag: 283c37ee-b0cd-53ec-852c-11091e8003ea
+		summarizeBy: sum
+		sourceColumn: ChanceShips
+
+	column BlockingPart
+		dataType: string
+		lineageTag: 864ccd28-a2c5-5b9a-9c66-51016b3a8963
+		summarizeBy: none
+		sourceColumn: BlockingPart
+
+	column OrderValue
+		dataType: double
+		formatString: $#,0
+		lineageTag: e4b3e482-4492-5687-8eef-083807d198bf
+		summarizeBy: sum
+		sourceColumn: OrderValue
+
+	column Purchases
+		dataType: string
+		lineageTag: 9dce2dfc-700b-5879-bcd6-567392dd4441
+		summarizeBy: none
+		sourceColumn: Purchases
+
+	column CheckedAsOf
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		lineageTag: d8914a00-9de9-5fec-bd14-ac66f5afd52a
+		summarizeBy: none
+		sourceColumn: CheckedAsOf
+
+	column PromisedBy
+		dataType: string
+		lineageTag: fe316b06-225a-515b-ab0d-87daaf51b493
+		summarizeBy: none
+		sourceColumn: PromisedBy
+
+	column PromisedAt
+		dataType: dateTime
+		formatString: yyyy-mm-dd hh:nn
+		lineageTag: a15779d4-8fd5-5af0-8397-a62218f23567
+		summarizeBy: none
+		sourceColumn: PromisedAt
+
+	column Note
+		dataType: string
+		lineageTag: 3edc5b81-ddf8-57b2-bea8-928e38e467d5
+		summarizeBy: none
+		sourceColumn: Note
+
+	partition PromisedOrders = m
+		mode: import
+		source =
+				let
+				    Source = Odbc.Query("driver={InterSystems IRIS ODBC35};server=" & IrisServer & ";port=" & IrisPort & ";database=SC",
+				        "SELECT * FROM BasketOdds_BI.PromisedOrders")
+				in
+				    Source

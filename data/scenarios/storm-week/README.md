@@ -56,6 +56,6 @@ gives the same files.
 - Zone-hours with a sensor reading use the reading instead of the estimate. The estimate is kept
   next to it, and each humidity issue in SCO says how many of its hours were measured.
 - Humidity spells the new weather no longer shows are closed in SCO as no longer valid.
-- The ETAs change in SCO, so the odds, the buy plan, the data health and the goals are rerun.
+- The ETAs change in SCO, so the odds, the buy plan, the data health and the promised orders are rerun.
 - Before anything changes, the three files are checked; a wrong zone, a repeated reading or an
   ETA that is not the one in SCO refuses the whole scenario and nothing changes.

@@ -111,9 +111,11 @@ def purchase_plan(snapshot, result, product, qty, due, runs=300, seed=20261211):
         if left > 0:
             over.append({"part": p["part"], "units": left})
     if not extra:
-        return {"orders": [], "tooLate": too_late, "overCapacity": over, "pReach": result["pReach"], "max90": result["max90"]}
+        return {"orders": [], "tooLate": too_late, "overCapacity": over, "pReach": result["pReach"], "max90": result["max90"],
+                "extra": []}
     after = goal(snapshot, product, qty, due, runs=runs, seed=seed, extra=extra)
-    return {"orders": orders, "tooLate": too_late, "overCapacity": over, "pReach": after["pReach"], "max90": after["max90"]}
+    return {"orders": orders, "tooLate": too_late, "overCapacity": over, "pReach": after["pReach"], "max90": after["max90"],
+            "extra": extra}
 
 
 def goal_report(snapshot, product, qty, due, runs=300, seed=20261211, quick=False):

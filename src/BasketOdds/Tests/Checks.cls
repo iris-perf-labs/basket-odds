@@ -2,7 +2,7 @@
 /// from the standard IRIS test manager: scripts/unit-tests.sh, or in a terminal
 /// do ##class(%UnitTest.Manager).DebugRunTestCase("", "BasketOdds.Tests.Checks")
 /// Each check compares what the engine stored with SQL written apart from it; the ones that
-/// write (actions, goals) roll back their own transaction.
+/// write (actions, promised orders) roll back their own transaction.
 Class BasketOdds.Tests.Checks Extends %UnitTest.TestCase
 {
 
@@ -41,9 +41,9 @@ Method TestActions()
     do $$$AssertStatusOK(##class(BasketOdds.Setup.ActionsCheck).Run(), "actions end to end, rolled back")
 }
 
-Method TestGoals()
+Method TestPromises()
 {
-    do $$$AssertStatusOK(##class(BasketOdds.Setup.GoalsCheck).Run(), "saved goals, rolled back")
+    do $$$AssertStatusOK(##class(BasketOdds.Setup.PromisesCheck).Run(), "promised orders, rolled back")
 }
 
 Method TestBIViews()

@@ -374,3 +374,7 @@ tbody tr.click:hover td { background: var(--hover); }
 .planline summary { cursor: pointer; color: var(--brand); font-size: 12.5px; }
 .planline details .note { margin-top: 6px; }
 .facts2 { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; font-size: 13px; }
+/* The promise check, while the server runs it. */
+.dwait { display: grid; justify-items: center; gap: 8px; padding: 40px 12px; text-align: center; color: var(--ink2); }
+.dwait b { color: var(--ink); }
+.dwait span { font-size: 13px; max-width: 340px; }

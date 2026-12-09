@@ -64,8 +64,6 @@ ClassMethod Fields(Output fields)
     &sql(SELECT TOP 1 partId, supplierId INTO :part, :sup FROM BasketOdds_Data.BuyLine WHERE oddsRun = :run AND supplierId IS NOT NULL)
     &sql(SELECT TOP 1 uid INTO :action FROM BasketOdds_Data.Action)
     set:SQLCODE'=0 action = ""
-    &sql(SELECT TOP 1 uid INTO :goal FROM BasketOdds_Data.Goal)
-    set:SQLCODE'=0 goal = ""
     set answers("status") = ##class(BasketOdds.API.Session).Status()
     set answers("me") = ##class(BasketOdds.API.Session).Me()
     set answers("shelf") = ##class(BasketOdds.API.Shelf).Report()
@@ -76,14 +74,30 @@ ClassMethod Fields(Output fields)
     set answers("health") = ##class(BasketOdds.API.Health).Report()
     set answers("actions") = ##class(BasketOdds.API.Actions).List()
     set:action'="" answers("actions/uid") = ##class(BasketOdds.API.Actions).One(action)
-    set answers("goals") = ##class(BasketOdds.API.Goals).List()
-    set:goal'="" answers("goals/uid") = ##class(BasketOdds.API.Goals).One(goal)
+    // A promised order, written and rolled back, so its answer counts on a fresh install too.
+    tstart
+    try {
+        set uid = ##class(BasketOdds.Engine.Promises).Create({"customer": "CUST001", "product": "PROD001", "baskets": 1,
+            "by": ($zdate(##class(BasketOdds.Config).AsOf() + 7, 3))}).uid
+        set answers("orders") = ##class(BasketOdds.API.Promises).List()
+        set answers("orders/uid") = ##class(BasketOdds.API.Promises).One(uid)
+    } catch ex {
+        trollback 1
+        throw ex
+    }
+    trollback 1
+    // A promise that needs purchases: its answer carries them.
+    set by = ##class(BasketOdds.Config).AsOf() + 12, need = ##class(BasketOdds.Setup.PromisesCheck).NeedsPurchase($zdate(by, 3))
+    if need = "" { $$$ThrowStatus($$$ERROR($$$GeneralError, "No PROD003 order needs purchases: the purchase fields cannot be checked")) }
+    set answers("promise") = ##class(BasketOdds.API.Promises).Check("CUST001", "PROD003", need, $zdate(by, 3))
+    // An accepted order a promise would hurt: none in the contest data, the row shape counts anyway.
+    set answers("promise/harmed") = [{"baskets": 0, "chanceBefore": 0, "chanceAfter": 0}]
     set answers("goal") = ##class(BasketOdds.API.Goal).Report("PROD001", 100, ##class(BasketOdds.Config).AsOf() + 7)
     set answers("lots/next") = ##class(BasketOdds.API.Lots).Next(part)
     set answers("board") = ##class(%DynamicObject).%FromJSON(##class(BasketOdds.API.Board).Report())
     set answers("reach") = ##class(%DynamicObject).%FromJSON(##class(BasketOdds.Engine.Reach).Latest())
-    // A goal that cannot be met without buying: its answer carries the purchase plan.
-    set answers("goal/purchase") = ##class(BasketOdds.API.Goal).Report("PROD003", 1500, ##class(BasketOdds.Config).AsOf() + 12)
+    // A what-if that cannot be met without buying: its answer carries the purchase plan.
+    set answers("goal/purchase") = ##class(BasketOdds.API.Goal).Report("PROD003", need, by)
     // /status lists sensors only while a scenario with sensors is on; the row shape counts anyway.
     set answers("status/sensors") = [(##class(BasketOdds.Setup.Scenario).SensorRow("ZONE", 0, 0, 0, 0))]
     set route = ""

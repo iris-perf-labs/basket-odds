@@ -1,12 +1,12 @@
 /// Field-level audit trail: one row per field that changed on an action or a
-/// goal, with the value before and after, who and when. Written by the SQL
-/// triggers of BasketOdds.Data.Action and BasketOdds.Data.Goal, so a change
+/// promised order, with the value before and after, who and when. Written by the SQL
+/// triggers of BasketOdds.Data.Action and BasketOdds.Data.Promise, so a change
 /// made through SQL is recorded the same way as one made by the app. Rows are
 /// never changed afterwards.
 Class BasketOdds.Data.FieldChange Extends %Persistent
 {
 
-/// Action or Goal.
+/// Action or Promise.
 Property record As %String(MAXLEN = 12) [ Required ];
 
 Property recordUid As %String(MAXLEN = 40) [ Required ];

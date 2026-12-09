@@ -36,12 +36,12 @@ ClassMethod Run() As %Status
         &sql(SELECT SUM(ExpiresUnusedValue) INTO :loss FROM BasketOdds_BI.ShelfLoss)
         set:$zabs(loss - run.shelfProjectedValue)>1 errors = errors _ $listbuild("shelf loss " _ loss _ " vs run " _ run.shelfProjectedValue)
 
-        &sql(SELECT COUNT(*) INTO :goals FROM BasketOdds_BI.Goals)
-        &sql(SELECT COUNT(*) INTO :goalRows FROM BasketOdds_Data.Goal)
-        set:goals'=goalRows errors = errors _ $listbuild("goals " _ goals _ " vs table " _ goalRows)
+        &sql(SELECT COUNT(*) INTO :promised FROM BasketOdds_BI.PromisedOrders)
+        &sql(SELECT COUNT(*) INTO :promiseRows FROM BasketOdds_Data.Promise)
+        set:promised'=promiseRows errors = errors _ $listbuild("promised orders " _ promised _ " vs table " _ promiseRows)
 
         write "BI check: ", orders, " orders (", $fnumber(onTime, "", 1), " expected on time, ", late, " late), ",
-            planned, " plan baskets, ", buys, " purchases, ", cuts, " line cuts, $", $fnumber(loss, ",", 0), " expiring unused, ", goals, " goals", !
+            planned, " plan baskets, ", buys, " purchases, ", cuts, " line cuts, $", $fnumber(loss, ",", 0), " expiring unused, ", promised, " promised orders", !
         if errors '= "" set sc = $$$ERROR($$$GeneralError, "BI views differ: " _ $listtostring(errors, "; "))
     } catch ex {
         set sc = ex.AsStatus()

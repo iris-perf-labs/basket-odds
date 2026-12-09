@@ -323,7 +323,14 @@ ClassMethod Planned(change As %DynamicObject) As BasketOdds.Data.Action
     set a = ##class(BasketOdds.Data.Action).%New()
     set a.kind = "buy", a.origin = "planned", a.oddsRun = ##class(BasketOdds.Engine.Odds).LatestRun()
     set a.partId = item, a.supplierId = supplier, a.units = +change.units, a.orderBy = day
-    do ..Measured(a)
+    // A purchase approved with a promised order was already measured by the promise check
+    // (BasketOdds.Engine.Promises); the REST layer never passes "measured".
+    if $isobject(change.measured) {
+        set a.effect = $extract(change.measured.effect, 1, 500), a.value = change.measured.value
+        set a.arriveBy = $zdateh(change.measured.arriveBy90, 3, , , , , , , "")
+    } else {
+        do ..Measured(a)
+    }
     quit a
 }
 

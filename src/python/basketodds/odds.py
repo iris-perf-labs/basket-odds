@@ -291,7 +291,9 @@ def run_once(prep, rng, overrides=None, watch_days=(), xrng=None, until=None):
     orders = {}
     for o in prep["orders"]:
         m = ready.get(o["id"])
-        h = rng.choice(prep["handling"])
+        # An order being tested (a promise) draws from its own stream, so every
+        # order already accepted keeps the same luck with or without it.
+        h = (prep["nrng"] if o.get("new") else rng).choice(prep["handling"])
         ship = None if m is None else max(m, o["committed"] + h)
         part, inbound_id = cause.get(o["id"], (blocked_on.get(o["id"]), None))
         late_parts = m is None or m > o["committed"]
@@ -334,6 +336,7 @@ def simulate(snapshot, runs=1000, seed=20261211, overrides=None, with_plan=True,
         prep["extra"] = sorted(changes.get("add", []), key=lambda i: i["id"])
     rng = random.Random(seed)
     xrng = random.Random(seed + 7919)
+    prep["nrng"] = random.Random(seed + 104729)
     inbound = {i["id"]: i for i in prep["inbound"] + prep.get("extra", [])}
     orders, chunks = prep["orders"], prep["plan"]
     stats = {o["id"]: {"parts": 0, "ontime": 0, "by": defaultdict(int), "ships": []} for o in orders}

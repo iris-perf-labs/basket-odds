@@ -1,5 +1,5 @@
 /// Issue analysis for the problems Basket Odds raises in SCO: late supplier,
-/// goal at risk, humidity. SCO's router sends one IssueAnalysisRequest per
+/// promised order at risk, humidity. SCO's router sends one IssueAnalysisRequest per
 /// analysis; the tree below asks its questions from the newest Basket Odds
 /// numbers and leaves a one-line recommendation on SCO's analysis row.
 /// Same shape as the SCO Workbench issue-analysis processes, so it shows as a
@@ -33,7 +33,7 @@ XData BPL [ XMLNamespace = "http://www.intersystems.com/bpl" ]
         </default>
       </switch>
     </case>
-    <case name='Goal at risk' condition='context.kind = "goal"'>
+    <case name='Promised order at risk' condition='context.kind = "order"'>
       <code name='Ask: 90% chance or more?'><![CDATA[ do context.Ask("onTrack") ]]></code>
       <switch name='On track?'>
         <case name='Yes' condition='context.answer = "yes"'>
@@ -46,7 +46,7 @@ XData BPL [ XMLNamespace = "http://www.intersystems.com/bpl" ]
               <code name='Recommend: what to buy and by when'><![CDATA[ do context.Recommend("act") ]]></code>
             </case>
             <default name='No'>
-              <code name='Recommend: lower the goal or move the date'><![CDATA[ do context.Recommend("lower") ]]></code>
+              <code name='Recommend: move the date or take fewer baskets'><![CDATA[ do context.Recommend("lower") ]]></code>
             </default>
           </switch>
         </default>

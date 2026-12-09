@@ -32,15 +32,19 @@ done
 V="viewer:$BO_DEMO_PASSWORD"
 J="Content-Type: application/json"
 check "status, ready"                 200 -u "$V" "$BASE/status"
-for route in "shelf" "buy?item=PART008" "backtest" "health" "actions" "goals" \
-             "lots/next?item=PART008" "goal?product=PROD001&baskets=100&by=2026-12-18"              "buy/preview?item=PART008&supplier=SUP-0001&units=500" "stock" "stock?item=PART008" "me" "explain" "explain?field=basketsOnTime"; do
+for route in "shelf" "buy?item=PART008" "backtest" "health" "actions" "orders" \
+             "lots/next?item=PART008" "goal?product=PROD001&baskets=100&by=2026-12-18" \
+             "promise?customer=CUST001&product=PROD001&baskets=10&by=2026-12-18" "buy/preview?item=PART008&supplier=SUP-0001&units=500" "stock" "stock?item=PART008" "me" "explain" "explain?field=basketsOnTime"; do
     check "read $route" 200 -u "$V" "$BASE/$route"
 done
 check "no password is refused"        401 "$BASE/status"
 check "wrong password is refused"     401 -u "viewer:wrong-password" "$BASE/status"
 check "default SYS password is gone"  401 -u "SuperUser:SYS" "$BASE/status"
 check "viewer cannot approve"         403 -u "$V" -H "$J" -d '{"kind":"discard","ref":"x","decision":"approve"}' "$BASE/actions"
-check "viewer cannot save a goal"     403 -u "$V" -H "$J" -d '{"product":"PROD001","baskets":5,"by":"2026-12-18"}' "$BASE/goals"
+check "viewer cannot promise"         403 -u "$V" -H "$J" -d '{"customer":"CUST001","product":"PROD001","baskets":5,"by":"2026-12-18"}' "$BASE/orders"
+check "promise to no store is a 404"  404 -u "$V" "$BASE/promise?customer=NOBODY&product=PROD001&baskets=5&by=2026-12-18"
+check "unknown order is a 404"        404 -u "$V" "$BASE/orders/BO-ORDER-00000"
+check "viewer cannot cancel an order" 403 -u "$V" -H "$J" -d '{"note":"x"}' "$BASE/orders/BO-ORDER-00000/cancel"
 check "form posts are refused"        415 -u "sam:$BO_DEMO_PASSWORD" -d 'kind=discard' "$BASE/actions"
 check "other origins are refused"     403 -u "sam:$BO_DEMO_PASSWORD" -H "$J" -H "Origin: https://elsewhere.example" -d '{}' "$BASE/actions"
 check "bad input gets a reason"       400 -u "sam:$BO_DEMO_PASSWORD" -H "$J" -d '{"kind":"nothing"}' "$BASE/actions"
@@ -79,8 +83,8 @@ check "app page without password"     200 "$APPURL/index.html"
 check "app script without password"   200 "$APPURL/app.js"
 check "board needs a password"        401 "$BASE/board"
 check "board for the app"             200 -u "$V" "$BASE/board"
-check "goal table for the app"        200 -u "$V" "$BASE/reach"
-check "goal with a purchase, quick"   200 -u "$V" "$BASE/goal?product=PROD003&baskets=1500&by=2026-12-23&quick=1"
+check "simulator table for the app"   200 -u "$V" "$BASE/reach"
+check "what-if with a purchase"      200 -u "$V" "$BASE/goal?product=PROD003&baskets=1500&by=2026-12-23&quick=1"
 
 # Field-level audit: an action's detail lists every field change, when there is one.
 uid=$(curl -s -m 30 -u "$V" "$BASE/actions" | grep -o '"uid":"BO-[A-Z]*-[0-9]*"' | head -1 | cut -d'"' -f4)

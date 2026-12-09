@@ -12,6 +12,9 @@ ClassMethod Run(Output runId As %Integer, rule As %String = "EDD") As %Status
     try {
         // Decisions SCO already shows done stop counting as on the way.
         do ##class(BasketOdds.Engine.Actions).Reconcile()
+        // Cached promise checks are keyed by the data, so they are never wrong; drop them so
+        // the cache holds one day at most.
+        kill ^BasketOdds.PromiseCache
         set run = ##class(BasketOdds.Data.OddsRun).%New()
         set run.asOf = ##class(BasketOdds.Config).AsOf()
         set run.horizon = ##class(BasketOdds.Config).Horizon()
@@ -44,10 +47,25 @@ ClassMethod Run(Output runId As %Integer, rule As %String = "EDD") As %Status
             summary.buyLines, " purchases, ", summary.buyCuts, " lines to reduce; ", summary.seconds, " s", !
         $$$ThrowOnError(##class(BasketOdds.Engine.LateShipments).Raise(runId))
         $$$ThrowOnError(##class(BasketOdds.Engine.Reach).Store(runId))
+        do ..WarmPromises()
     } catch ex {
         set sc = ex.AsStatus()
     }
     quit sc
+}
+
+/// Runs one small promise check so the accepted orders on today's data are in the
+/// promise cache: the first check of the day in the app then simulates only the new order.
+/// A failure here does not fail the run.
+ClassMethod WarmPromises()
+{
+    try {
+        &sql(SELECT TOP 1 uid INTO :customer FROM SC_Data.Customer ORDER BY uid)
+        &sql(SELECT TOP 1 productId INTO :product FROM SC_Data.BOM ORDER BY productId)
+        quit:(customer = "")||(product = "")
+        do ##class(BasketOdds.Engine.Promises).Check(customer, product, 1, $zdate(##class(BasketOdds.Config).AsOf() + 7, 3))
+    } catch {
+    }
 }
 
 /// Id of the newest run, or "" if none.
