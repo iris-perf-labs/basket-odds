@@ -170,6 +170,18 @@ def board(query, as_of_h):
             "SELECT uid, zoneCode, startHour, endHour, hours, peakHumidity, peakHour, riskLevel, limitCategory, "
             "warnAbove, criticalAbove, lots, units, categories, action, owner, verification "
             "FROM BasketOdds_Data.HumiditySpell WHERE assessedAsOf = ? ORDER BY startHour, zoneCode", as_of_h)]
+    # The lots behind each spell, so whoever moves them knows which ones: the same
+    # rule that counted them (Humidity.Assess), lot by lot.
+    for sp in out["spells"]:
+        sp["exposedLots"] = [
+            {"lot": u, "lotNumber": n, "item": it, "units": _f(q), "expires": _d(e)[:10], "category": c}
+            for u, n, it, q, e, c in query(
+                "SELECT i.uid, i.lotNumber, i.productId, i.quantity, i.expirationDate, %EXACT(p.productCategory) "
+                "FROM BasketOdds_Data.LotSlot s JOIN SC_Data.ProductInventory i ON i.uid = s.lotUid "
+                "JOIN SC_Data.Product p ON p.uid = i.productId "
+                "JOIN BasketOdds_Data.HumidityLimit l ON l.category = p.productCategory "
+                "WHERE s.zoneCode = ? AND i.quantity > 0 AND CAST(i.expirationDate AS DATE) >= CAST(? AS DATE) AND l.warnAbove < ? "
+                "ORDER BY i.quantity DESC, i.lotNumber", sp["zoneCode"], as_of, sp["peakHumidity"])]
 
     out["issues"] = [{"uid": u, "category": c, "status": s, "severity": sv, "description": de,
                       "created": _d(t), "object": o}

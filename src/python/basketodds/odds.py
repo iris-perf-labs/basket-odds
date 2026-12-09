@@ -125,6 +125,16 @@ def _available(lots, threshold):
     return sum(lot[1] for lot in lots[i:])
 
 
+def _enough(lots, threshold, qty):
+    """Whether lots that expire after threshold hold qty units; stops counting once they do."""
+    i = bisect.bisect_right(lots, [threshold, INF])
+    for lot in lots[i:] if i else lots:
+        qty -= lot[1]
+        if qty <= 0:
+            return True
+    return qty <= 0
+
+
 def _take(lots, threshold, qty):
     """Consumes qty FEFO from lots that expire after threshold."""
     i = bisect.bisect_right(lots, [threshold, INF])
@@ -147,7 +157,7 @@ def draw_day(item, rng):
     return item["base"] + rng.choice(item["ok"]) if item["ok"] else item["floor"]
 
 
-def run_once(prep, rng, overrides=None, watch_days=(), xrng=None):
+def run_once(prep, rng, overrides=None, watch_days=(), xrng=None, until=None):
     """One future.
 
     Returns:
@@ -199,6 +209,9 @@ def run_once(prep, rng, overrides=None, watch_days=(), xrng=None):
     days = sorted(set([as_of] + list(arrivals) + watch))
 
     for day in days:
+        if until is not None and day > until:
+            # The caller reads the state up to until only (a goal reads its day).
+            break
         arrived = defaultdict(list)
         for item in arrivals.get(day, []):
             bisect.insort(stock[item["part"]], [day + prep["fresh_life"].get(item["part"], 365), item["qty"], item["id"]])
@@ -216,7 +229,7 @@ def run_once(prep, rng, overrides=None, watch_days=(), xrng=None):
                 still.append(o)
                 continue
             threshold = max(o["committed"], day) + mrsl
-            short = next((p for p, q in o["need"].items() if _available(stock[p], threshold) < q), None)
+            short = next((p for p, q in o["need"].items() if not _enough(stock[p], threshold, q)), None)
             if short is None:
                 for p, q in o["need"].items():
                     _take(stock[p], threshold, q)
@@ -494,7 +507,7 @@ def goal(snapshot, product, qty, due, runs=1000, seed=20261211, extra=None):
     mrsl = prep["mrsl"]
     kits, short, limiting = [], defaultdict(list), defaultdict(int)
     for _ in range(runs):
-        _, _, snaps, _ = run_once(prep, rng, watch_days=[due], xrng=xrng)
+        _, _, snaps, _ = run_once(prep, rng, watch_days=[due], xrng=xrng, until=due)
         stock, pend = snaps.get(due, ({}, {}))
         best, best_part = None, None
         for part, per in recipe:

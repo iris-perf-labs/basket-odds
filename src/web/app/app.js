@@ -108,7 +108,7 @@ $id("reload").onclick = () => { loadingScreen("Reading again"); refresh(); };
 $id("theme").onclick = () => { const r = document.documentElement; r.dataset.theme = r.dataset.theme === "dark" ? "light" : "dark"; if (APP) APP.render(); };
 if (matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
 $id("scrim").onclick = () => APP && APP.closeDrawer();
-addEventListener("keydown", e => { if (e.key === "Escape" && APP) APP.closeDrawer(); });
+addEventListener("keydown", e => { if (e.key !== "Escape") return; const x = document.getElementById("tbX"); if (x) x.click(); else if (APP) APP.closeDrawer(); });
 addEventListener("hashchange", () => { if (APP) APP.hash(); });
 
 function startApp(D, ME) {
@@ -164,7 +164,6 @@ const IC = {
   rush: '<path d="M3 12h10M9 7l5 5-5 5M17 5v14"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
   cut: '<circle cx="6" cy="7" r="2.5"/><circle cx="6" cy="17" r="2.5"/><path d="M8 8.5L20 18M8 15.5L20 6"/>',
-  more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
   bot: '<rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01"/>',
 };
 const icon = (k, cls) => `<span class="ico ${cls}"><svg viewBox="0 0 24 24">${IC[k]}</svg></span>`;
@@ -219,7 +218,8 @@ const LIVE = ["approved", "ordered", "arrived", "done", "rejected"];
 const TODAY = (() => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); })();
 const decisions = {};
 D.decided.forEach(a => {
-  const k = (KEYOF[a.kind] || a.kind + ":") + a.ref;
+  // A rush is stored as po|line or so|line; the suggestion names only the line.
+  const k = (KEYOF[a.kind] || a.kind + ":") + (a.kind === "expedite" ? a.ref.replace(/^[a-z]+\|/, "") : a.ref);
   if (decisions[k] || !LIVE.includes(a.status)) return;
   decisions[k] = { status: a.status, note: a.note, uid: a.uid, at: a.decidedAt.slice(11, 16), day: a.decidedAt.slice(0, 10), by: a.decidedBy, a };
 });
@@ -262,6 +262,7 @@ function items() {
     skip: `${n0(s.units)} units sit at ${s.peakHumidity}% humidity; ${s.limitCategory.toLowerCase()} suffer above ${s.warnAbove}%.`,
     impact: n0(s.units), impactL: "units exposed", due: days(AS, s.startHour) <= 0 ? "Now" : "Tomorrow", noteNeeded: true, okLabel: "Mark checked", safe: false,
     stats: [["Peak humidity", s.peakHumidity + "%", `${s.limitCategory}: watch above ${s.warnAbove}%`], ["Window", s.hours + " h", fh(s.startHour) + " to " + String(s.endHour).slice(11, 13) + ":00"], ["Lots", s.lots, n0(s.units) + " units"], ["SCO issue", s.uid.replace("HUM-", ""), "closes with your note"]],
+    lots: s.exposedLots, lotsMove: /core racks/.test(s.action),
     why: [s.action, s.verification, "Hourly forecast for the warehouse, estimated per zone: the dock opens for every truck, the core is far from the doors."],
   }));
   D.buy.buy.filter(b => days(AS, b.orderBy) <= 2).forEach(b => out.push(buyItem(b)));
@@ -318,11 +319,18 @@ const openItems = () => items().filter(i => !i.done);
 /* ---------- drawer ---------- */
 const wrap = document.getElementById("drawerWrap"), drawer = document.getElementById("drawer");
 const closeDrawer = () => { wrap.classList.remove("open"); hideTip(); };
-function openDrawer(html, after) { drawer.innerHTML = html; wrap.classList.add("open"); drawer.querySelector(".x").onclick = closeDrawer; drawer.querySelector(".db").scrollTop = 0; if (after) after(drawer); bindTips(drawer); }
+function openDrawer(html, after) {
+  const swap = wrap.classList.contains("open");
+  drawer.classList.remove("busy", "swap"); drawer.innerHTML = html; wrap.classList.add("open");
+  if (swap) { void drawer.offsetWidth; drawer.classList.add("swap"); } drawer.querySelector(".x").onclick = closeDrawer; drawer.querySelector(".db").scrollTop = 0; if (after) after(drawer); bindTips(drawer); }
 const dhead = (chipHtml, title, sub) => `<div class="dh"><div class="top">${chipHtml}<button class="x" aria-label="Close">&times;</button></div><h2>${esc(title)}</h2>${sub ? `<p>${esc(sub)}</p>` : ""}</div>`;
 const statsHtml = st => `<div class="stats">${st.map(s => `<div class="stat"><span>${esc(s[0])}</span><b>${esc(s[1])}</b><em>${esc(s[2])}</em></div>`).join("")}</div>`;
 const tableHtml = t => `<div class="tw"><table><thead><tr>${t.head.map((h, i) => `<th${i ? ' class="r"' : ""}>${esc(h)}</th>`).join("")}</tr></thead><tbody>${t.rows.map(r => `<tr>${r.map((c, i) => `<td${i ? ' class="r tn"' : ""}>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 function nextOpen(skipKey) { return openItems().filter(i => i.key !== skipKey && i.kind !== "goal")[0]; }
+/* The lots a humid spell exposes, so whoever goes to the zone knows which ones. */
+function lotsHtml(lots, move) {
+  return `<div><h4>${move ? "Lots to move" : "Lots in the zone"} (${lots.length})</h4><div class="lotlist"><table><thead><tr><th>Lot</th><th>Item</th><th class="num">Units</th><th>Expires</th></tr></thead><tbody>${lots.map(l => `<tr><td title="${esc(l.lot)}"><code>${esc(l.lotNumber || l.lot.slice(0, 8))}</code></td><td>${esc(part(l.item))}<span class="note"> ${esc(l.category || "")}</span></td><td class="num">${n0(l.units)}</td><td>${fd(l.expires)}</td></tr>`).join("")}</tbody></table></div></div>`;
+}
 function openItem(it) {
   if (it.kind === "goal") { Object.assign(sim, { product: it.goal.product, qty: it.goal.baskets, by: it.goal.by }); tab.simulator = "sim"; go("simulator"); return; }
   const d = it.done, left = openItems().filter(i => i.key !== it.key && i.kind !== "goal").length;
@@ -330,7 +338,7 @@ function openItem(it) {
   const foot = d ? `<div class="result ${d.status === "rejected" ? "no" : ""}">${doneTxt}</div><div class="acts">${left ? `<button class="btn pri" id="next">Next decision (${left} left)</button>` : `<button class="btn pri" id="fin">Close</button>`}</div>`
     : `<textarea id="note" placeholder="${it.noteNeeded ? "What did you check? It goes on the SCO issue." : "Note (needed to reject). It goes to History."}"></textarea><div class="acts"><button class="btn" id="rej"${DIS}>Reject</button><button class="btn pri" id="ok"${DIS}>${it.okLabel}${left ? " and next" : ""}</button></div>`;
   openDrawer(`${dhead(chip(it.tone, it.due === "Now" ? "Happening now" : "Due " + it.due), it.title, it.sub)}
-    <div class="db">${!d && it.skip ? `<div class="skip"><b>If you skip it:</b> ${esc(it.skip)}</div>` : ""}${it.stats ? statsHtml(it.stats) : ""}
+    <div class="db">${!d && it.skip ? `<div class="skip"><b>If you skip it:</b> ${esc(it.skip)}</div>` : ""}${it.stats ? statsHtml(it.stats) : ""}${it.lots && it.lots.length ? lotsHtml(it.lots, it.lotsMove) : ""}
       ${it.chart ? `<div><h4>${esc(part(it.buy.item))}: units due vs still to arrive</h4><div class="legend" style="margin-bottom:6px"><span><i class="ln" style="background:var(--s1)"></i>Due so far</span><span><i class="ln" style="background:var(--s2)"></i>Still to arrive, 9 in 10</span></div><div class="fig" id="dcurve" style="height:200px"></div></div>` : ""}
       ${it.table ? `<div><h4>Lines</h4>${tableHtml(it.table)}</div>` : ""}
       <div><h4>Why we recommend it</h4><ul class="why">${it.why.filter(Boolean).map(w => `<li>${esc(w)}</li>`).join("")}</ul></div></div>
@@ -351,7 +359,9 @@ async function decide(list, decision, note, thenNext) {
   const posts = list.flatMap(it => it.posts || []);
   if (!posts.length) return toast("Nothing left to decide here.");
   drawer.querySelectorAll(".df .btn").forEach(b => { b.disabled = true; });
-  toast(posts.length > 1 ? `Saving ${posts.length} decisions` : "Saving");
+  const stay = thenNext && wrap.classList.contains("open");
+  if (stay) { drawer.classList.add("busy"); drawer.insertAdjacentHTML("beforeend", `<div class="dbusy"><i class="spin"></i><b>Saving</b><span>The odds are measured again with this decision</span></div>`); }
+  else toast(posts.length > 1 ? `Saving ${posts.length} decisions` : "Saving");
   let saved = 0, last = null;
   for (const p of posts) {
     try { last = await call("/actions", { kind: p.kind, ref: p.ref, decision, note }); saved++; } catch (e) {
@@ -360,7 +370,7 @@ async function decide(list, decision, note, thenNext) {
     }
   }
   const skip = list[0].key;
-  closeDrawer();
+  if (!(stay && saved)) closeDrawer();
   refresh(app => {
     toast(saved ? `${saved > 1 ? saved + " decisions" : list[0].title}: ${decision === "reject" ? "rejected" : list[0].noteNeeded ? "checked" : "approved"}${saved === 1 && last ? ". SCO issue " + last.uid : ""}` : "Nothing was saved");
     if (thenNext && saved) app.openNext(skip);
@@ -411,14 +421,13 @@ function csv(cfg, rows) {
 
 /* ---------- pages ---------- */
 const NAV = [
-  [null, [["today", "Today", "today"]]],
-  ["Plan", [["simulator", "Goals and simulator", "sim"], ["orders", "Store orders", "orders"]]],
-  ["Buy", [["purchases", "Purchases", "buy"], ["suppliers", "Suppliers", "truck"]]],
-  ["Warehouse", [["humidity", "Humidity", "humidity"], ["expiry", "Expiry and lots", "shelf"]]],
-  ["Proof", [["accuracy", "How accurate", "trust"], ["history", "History", "history"]]],
+  [null, [["today", "Today", "today"], ["simulator", "Goals and simulator", "sim"], ["orders", "Store orders", "orders"], ["purchases", "Purchases", "buy"], ["humidity", "Warehouse", "humidity"], ["accuracy", "Proof", "trust"]]],
 ];
-const SHORT = { today: "Today", simulator: "Goals", orders: "Orders", purchases: "Buy" };
-const MOBILE = Object.keys(SHORT);
+/* Pages that share one menu item; each shows the others as a switch at the top. */
+const GROUPS = [[["purchases", "Purchases"], ["suppliers", "Suppliers"]], [["humidity", "Humidity"], ["expiry", "Expiry and lots"]], [["accuracy", "How accurate"], ["history", "History"]]];
+const groupOf = p => GROUPS.find(g => g.some(x => x[0] === p));
+const inNav = (id, p) => id === p || (groupOf(p) || []).some(x => x[0] === id) && groupOf(p)[0][0] === id;
+const SHORT = { today: "Today", simulator: "Goals", orders: "Orders", purchases: "Buy", humidity: "Warehouse", accuracy: "Proof" };
 let page = KEEP.page || "today";
 const tab = KEEP.tab;
 const main = document.getElementById("main");
@@ -429,13 +438,11 @@ function badgeFor(id) {
   return "";
 }
 function renderNav() {
-  const btn = ([id, label, ic], short) => `<button class="nav" data-p="${id}"${id === page ? ' aria-current="page"' : ""}><svg viewBox="0 0 24 24">${IC[ic]}</svg>${short ? SHORT[id] : label}${badgeFor(id)}</button>`;
+  const btn = ([id, label, ic], short) => `<button class="nav" data-p="${id}"${inNav(id, page) ? ' aria-current="page"' : ""}><svg viewBox="0 0 24 24">${IC[ic]}</svg>${short ? SHORT[id] : label}${badgeFor(id)}</button>`;
   document.getElementById("nav").innerHTML = NAV.map(([g, list]) => (g ? `<div class="ngroup">${g}</div>` : "") + list.map(p => btn(p)).join("")).join("");
   const all = NAV.flatMap(g => g[1]);
-  document.getElementById("bottom").innerHTML = all.filter(p => MOBILE.includes(p[0])).map(p => btn(p, true)).join("") + `<button class="nav" id="moreBtn"${MOBILE.includes(page) ? "" : ' aria-current="page"'}><svg viewBox="0 0 24 24">${IC.more}</svg>More</button>`;
-  document.getElementById("sheet").innerHTML = all.filter(p => !MOBILE.includes(p[0])).map(p => btn(p)).join("");
-  document.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { document.getElementById("sheet").classList.remove("on"); go(b.dataset.p); });
-  document.getElementById("moreBtn").onclick = () => document.getElementById("sheet").classList.toggle("on");
+  document.getElementById("bottom").innerHTML = all.map(p => btn(p, true)).join("");
+  document.querySelectorAll("[data-p]").forEach(b => b.onclick = () => go(b.dataset.p));
 }
 function go(p, t) { page = KEEP.page = p; if (t) tab[p] = t; try { window.history.replaceState(null, "", "#" + p); } catch (e) { /* file preview */ } closeDrawer(); render(); scrollTo(0, 0); }
 const asof = `<span class="pill"><i></i>Data as of ${fdw(AS)}, ${RUNAT} run</span>`;
@@ -449,6 +456,69 @@ const kpiBtn = (go_, l, v, small, c) => `<button class="kpi" data-go="${go_}"><d
 function bindGo(root) { root.querySelectorAll("[data-go]").forEach(b => b.onclick = () => { const [p, t] = b.dataset.go.split(":"); go(p, t); }); }
 const revenueAtRisk = () => sum(M.revenue, r => r.atRisk);
 
+/* ---------- the 2-minute tour ---------- */
+/* Five steps through the screens a first visitor should see; each "Show me" opens the
+   next one. Closed once, it stays closed in this browser. */
+const TOUR = [
+  ["Today's decisions", "Most urgent first, each with what it gains.", () => go("today"), ".inbox",
+    "Most urgent first. Each line says what it gains; Approve saves it, writes the audit trail and opens an SCO issue."],
+  ["Approve a purchase", "Why this order, from whom, by when, and how many baskets it saves.", () => { go("today"); const b = D.buy.buy.filter(x => !decisions[buyKey(x)]).sort((x, y) => x.orderBy < y.orderBy ? -1 : 1)[0]; if (b) openItem(buyItem(b)); }, "#drawer .stats",
+    "Why this order, from whom and by when. The chart below shows units due against units still to arrive. After the tour, Approve saves it and the next decision slides in."],
+  ["Can we make it?", "A goal with the chance without buying, the chance if you buy, and what to order.", () => { const g = goals.find(x => x.status === "atRisk"); Object.assign(sim, g ? { product: g.product, qty: g.baskets, by: g.by } : { product: "PROD003", qty: 1500, by: addDays(D.asOf, 12) }); tab.simulator = "sim"; go("simulator"); }, "#sans",
+    "The chance without buying, the chance if you buy, and the day to order. Change the baskets or the day and it answers again."],
+  ["Humid spells", "Each spell is an SCO issue, analysed by SCO with our recommendation.", () => go("humidity"), ".zonecards",
+    "Peak humidity per zone against each product's limit. Every humid spell below is an SCO issue with what to do."],
+  ["Are the odds right?", "The same method tested on past deliveries.", () => go("accuracy"), "#main section.panel",
+    "The same method run on past deliveries: the chance it gave against what really happened."],
+];
+function tourOff() { try { return localStorage.getItem("bo.tour") === "off"; } catch (e) { return false; } }
+let tourPlace = null;
+function tourClear() { if (tourPlace) { removeEventListener("scroll", tourPlace); removeEventListener("resize", tourPlace); tourPlace = null; } document.querySelectorAll(".tspot").forEach(e => e.classList.remove("tspot")); ["tbub", "tdim", "tblock"].forEach(id => { const b = document.getElementById(id); if (b) b.remove(); }); }
+function tourBar() {
+  tourClear();
+  if (tourOff() || KEEP.tourOff) return;
+  const at = KEEP.tour || 0, done = at >= TOUR.length, nx = TOUR[Math.min(at, TOUR.length - 1)];
+  main.insertAdjacentHTML("afterbegin", `<div class="tour"><b>2-minute tour</b>
+    <ol>${TOUR.map((t, i) => `<li class="${i < at ? "done" : i === at ? "on" : ""}"><button data-tour="${i}">${i + 1}. ${esc(t[0])}</button></li>`).join("")}</ol>
+    <span class="tnext">${done ? "That is the tour. Everything else is in the menu." : esc(nx[1])}</span>
+    ${done ? "" : `<button class="btn pri sm" id="tourGo">${at ? "Next step" : "Start the tour"}</button>`}<button class="inl" id="tourOff">Hide</button></div>`);
+  main.querySelectorAll("[data-tour]").forEach(b => b.onclick = () => tourRun(+b.dataset.tour));
+  const g = main.querySelector("#tourGo"); if (g) g.onclick = () => tourRun(at);
+  main.querySelector("#tourOff").onclick = () => { KEEP.tourOff = true; try { localStorage.setItem("bo.tour", "off"); } catch (e) { /* private mode */ } render(); };
+}
+/* One step: open the screen, light up the part to look at, and say what it shows. */
+function tourRun(i) {
+  KEEP.tour = i + 1;
+  TOUR[i][2]();
+  setTimeout(() => {
+    tourClear();
+    const el = document.querySelector(TOUR[i][3]);
+    if (!el) return;
+    el.classList.add("tspot");
+    const phone = matchMedia("(max-width: 860px)").matches;
+    el.scrollIntoView({ block: phone ? "start" : "center", behavior: "smooth" });
+    const last = i === TOUR.length - 1;
+    document.body.insertAdjacentHTML("beforeend", `<div class="tblock" id="tblock"></div><div class="tdim" id="tdim"></div><div class="tbub" id="tbub" role="dialog" aria-label="Tour step ${i + 1}">
+      <span class="tn">${i + 1} of ${TOUR.length}</span><b>${esc(TOUR[i][0])}</b><p>${esc(TOUR[i][4])}</p>
+      <div><button class="inl" id="tbX">End tour</button><button class="btn pri sm" id="tbN">${last ? "Done" : "Next: " + esc(TOUR[i + 1][0])}</button></div></div>`);
+    const bub = document.getElementById("tbub"), dim = document.getElementById("tdim"), place = () => {
+      const r = el.getBoundingClientRect(), h = bub.offsetHeight, w = bub.offsetWidth;
+      Object.assign(dim.style, { top: r.top - 8 + "px", left: r.left - 8 + "px", width: r.width + 16 + "px", height: r.height + 16 + "px" });
+      const below = r.bottom + 12 + h < innerHeight, top = below ? r.bottom + 12 : Math.max(12, r.top - h - 12);
+      if (phone) return; // on a phone the bubble sits fixed above the bottom bar (CSS)
+      bub.style.top = Math.min(top, innerHeight - h - 12) + "px";
+      bub.style.left = Math.max(12, Math.min(r.left, innerWidth - w - 12)) + "px";
+    };
+    tourPlace = place; addEventListener("scroll", place, { passive: true }); addEventListener("resize", place);
+    setTimeout(place, 400); place();
+    // The screen is locked while the tour runs: a tap outside the bubble points back to it.
+    document.getElementById("tblock").onclick = () => { bub.classList.remove("nudge"); void bub.offsetWidth; bub.classList.add("nudge"); document.getElementById("tbN").focus(); };
+    document.getElementById("tbN").focus({ preventScroll: true });
+    document.getElementById("tbX").onclick = () => { tourClear(); KEEP.tour = TOUR.length; if (wrap.classList.contains("open")) closeDrawer(); render(); };
+    document.getElementById("tbN").onclick = () => { if (last) { tourClear(); render(); } else tourRun(i + 1); };
+  }, 250);
+}
+
 /* ===== Today ===== */
 function renderToday() {
   const all = items(), open = all.filter(i => !i.done), done = all.filter(i => i.done);
@@ -456,7 +526,7 @@ function renderToday() {
   const worst = D.spells.slice().sort((a, b) => b.peakHumidity - a.peakHumidity)[0];
   const firstBuy = D.buy.buy.filter(b => !decisions[buyKey(b)]).sort((a, b) => a.orderBy < b.orderBy ? -1 : 1)[0], atRiskGoal = goals.find(g => g.status === "atRisk");
   const row = it => { const d = it.done; return `<div class="row" data-k="${esc(it.key)}">${icon(it.icon, d ? "good" : it.tone)}
-    <div><div class="t">${esc(it.title)}</div><div class="s">${esc(it.sub)}</div>${!d && it.skip ? `<div class="k">If skipped: ${esc(it.skip)}</div>` : ""}</div>
+    <div><div class="t">${esc(it.title)}</div><div class="s">${esc(it.sub)}</div></div>
     <div class="impact"><b>${esc(it.impact)}</b><span>${esc(it.impactL)}</span></div>
     <div class="rowacts">${d ? chip(d.status === "rejected" ? "info" : "good", d.status === "rejected" ? "Rejected" : d.status === "done" ? "Checked" : "Approved") : it.kind === "goal" ? `<button class="btn sm" data-ok>Open</button>` : it.noteNeeded ? chip(it.tone, it.due) : `<button class="btn pri sm" data-ok${DIS}>${it.okLabel}</button>`}</div></div>`; };
   const safeOnes = open.filter(i => i.safe);
@@ -466,8 +536,7 @@ function renderToday() {
       <div class="line"><span class="n">1</span><div><b>${pct(share)} of store orders ship on time</b> (${n1(S.ordersOnTime)} of ${S.openOrders}); ${S.alreadyLate} are already late and ${usdk(revenueAtRisk())} of open revenue is at risk. <button class="inl" data-go="orders">See the orders</button></div></div>
       <div class="line"><span class="n">2</span><div>${firstBuy ? `<b>Order ${n0(firstBuy.units)} ${esc(part(firstBuy.item))} from ${esc(sup(firstBuy.supplier))} ${days(AS, firstBuy.orderBy) <= 0 ? "today" : "by " + fd(firstBuy.orderBy)}.</b> With all ${D.buy.buy.length} suggested purchases, ${n0(C.withBoth.basketsOnTime - C.now.basketsOnTime)} more baskets ship on time by ${fd(D.horizon)}. <button class="inl" data-open="${esc(buyKey(firstBuy))}">Decide now</button>` : `<b>No new purchase is needed.</b> What is in stock and on order covers the baskets that can still ship on time.`}</div></div>
       <div class="line"><span class="n">3</span><div>${worst ? `<b>Humidity reaches ${worst.peakHumidity}% in the ${esc(ZSHORT[worst.zoneCode].toLowerCase())} zone on ${fh(worst.peakHour)}.</b> ${crit.length} spells need action this week; each one is already an SCO issue.` : `<b>No humid spell in the next 7 days.</b>`}${atRiskGoal ? ` Goal ${n0(atRiskGoal.baskets)} ${esc(prod(atRiskGoal.product))} is at risk: the safest promise is ${n0(atRiskGoal.mostWith90)}.` : ""} <button class="inl" data-go="humidity">See humidity</button></div></div>
-    </div>
-    <div class="overnight"><span>${RUNAT}: ${n0(D.run.runs)} futures simulated for ${S.openOrders} open orders in ${n0(D.run.seconds)} s</span><span>${M.issues.length} SCO issues open from Basket Odds</span><span>${goals.filter(g => g.status !== "cancelled").length} goals checked</span><span>${D.shelf.discardNow.length} expired lots found</span></div></section>
+    </div></section>
     <div class="kpis">
       ${kpiBtn("orders", "Store orders on time", pct(share), `${n1(S.ordersOnTime)} of ${S.openOrders}`, `<div class="meter"><b style="width:${share * 100}%"></b></div>${S.alreadyLate} already late`)}
       ${kpiBtn("orders:revenue", "Open revenue at risk", usdk(revenueAtRisk()), `of ${usdk(sum(M.revenue, r => r.open))}`, "Order value times the chance to miss the date")}
@@ -482,8 +551,6 @@ function renderToday() {
         ${done.length ? `<div class="done-h">Already decided (${done.length}). Everything is in History.</div>${done.map(row).join("")}` : ""}</section>
       <div class="stackcol">
         <section class="panel"><div class="ph"><h2>Can we make it?</h2><button class="btn ghost sm" data-go="simulator">Open simulator</button></div><div class="pb quick" id="quick"></div></section>
-        <section class="panel"><div class="ph"><h2>Humidity, next 7 days</h2><button class="btn ghost sm" data-go="humidity">Details</button></div><div class="pb">${heatGrid()}</div></section>
-        <section class="panel"><div class="ph"><h2>Next 14 days</h2></div><div>${agenda()}</div></section>
       </div>
     </div>`;
   main.querySelectorAll(".inbox .row").forEach(r => r.onclick = e => {
@@ -519,28 +586,7 @@ function quick(host) {
   };
   host.querySelectorAll("input,select").forEach(e => e.oninput = upd); upd();
 }
-function dayMax() {
-  const out = {};
-  M.humidityHours.forEach(h => { const d = h.hour.slice(0, 10); ["DOCK", "PERIM", "CORE"].forEach(z => { if (h[z] == null) return; const k = z + d; if (!out[k] || h[z] > out[k].v) out[k] = { v: h[z], h: h.hour }; }); });
-  return out;
-}
 const cookies = M.limits.find(l => l.category === "Cookies") || M.limits[0];
-function heatGrid() {
-  const ds = [...new Set(M.humidityHours.map(h => h.hour.slice(0, 10)))].slice(0, 7), mx = dayMax();
-  return `<div class="heat"><span></span>${ds.map(d => `<span class="hd">${DOW[dt(d).getDay()]}<br>${dt(d).getDate()}</span>`).join("")}
-    ${["DOCK", "PERIM", "CORE"].map(z => `<span class="zn">${ZSHORT[z]}</span>${ds.map(d => { const m = mx[z + d]; const c = !m ? "ok" : m.v > cookies.criticalAbove ? "crit" : m.v > cookies.warnAbove ? "warn" : "ok"; return `<span class="c ${c}" data-tip="${esc(`<b>${esc(zname(z))}, ${fdw(d)}</b>Peak ${m ? Math.round(m.v) : "-"}%${m ? " at " + m.h.slice(11, 13) + ":00" : ""}<br>Cookies and snacks: watch above ${cookies.warnAbove}%, act above ${cookies.criticalAbove}%`)}">${m ? Math.round(m.v) : ""}</span>`; }).join("")}`).join("")}</div>
-    <div class="legend" style="margin-top:10px"><span><i style="background:var(--track)"></i>Fine</span><span><i style="background:var(--warn)"></i>Watch, above ${cookies.warnAbove}%</span><span><i style="background:var(--crit)"></i>Act, above ${cookies.criticalAbove}%</span></div>
-    <div class="note" style="margin-top:6px">Peak of each day. Limits for cookies and snacks, the most sensitive stock in these zones.</div>`;
-}
-function agenda() {
-  const ev = [];
-  D.spells.filter(s => days(AS, s.startHour) > 1 && days(AS, s.startHour) <= 14).forEach(s => ev.push([s.startHour.slice(0, 10), s.riskLevel === "Critical" ? "var(--crit)" : "var(--warn)", `Humidity ${s.peakHumidity}% in the ${ZSHORT[s.zoneCode].toLowerCase()} zone`]));
-  D.buy.buy.filter(b => days(AS, b.orderBy) > 2 && days(AS, b.orderBy) <= 14).forEach(b => ev.push([b.orderBy, "var(--s1)", `Order ${n0(b.units)} ${part(b.item)}`]));
-  D.buy.buy.filter(b => days(AS, b.arriveBy) > 0 && days(AS, b.arriveBy) <= 14).forEach(b => ev.push([b.arriveBy, "var(--s3)", `${n0(b.units)} ${part(b.item)} arrive`]));
-  goals.filter(g => g.status !== "cancelled" && days(AS, g.by) > 0 && days(AS, g.by) <= 14).forEach(g => ev.push([g.by, g.status === "atRisk" ? "var(--serious)" : "var(--good)", `Goal due: ${n0(g.baskets)} ${prod(g.product)}`]));
-  const by = {}; ev.forEach(e => (by[e[0]] = by[e[0]] || []).push(e));
-  return Object.keys(by).sort().map(d => `<div class="day"><div class="date"><b>${dt(d).getDate()}</b><span>${DOW[dt(d).getDay()]}</span></div><div>${by[d].map(e => `<div class="ev"><i style="background:${e[1]}"></i><span>${esc(e[2])}</span></div>`).join("")}</div></div>`).join("") || `<div class="empty">Nothing planned.</div>`;
-}
 
 /* ===== Goals and simulator ===== */
 function ring(v, tone, size) {
@@ -548,14 +594,13 @@ function ring(v, tone, size) {
   return `<svg class="ring" style="width:${s}px;height:${s}px" viewBox="0 0 ${s} ${s}" role="img" aria-label="${pct(v || 0)} chance"><circle cx="${s / 2}" cy="${s / 2}" r="${r}" fill="none" stroke="var(--track)" stroke-width="9"/><circle cx="${s / 2}" cy="${s / 2}" r="${r}" fill="none" stroke="${col}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${c * (v || 0)} ${c}" opacity="${v ? 1 : 0}" transform="rotate(-90 ${s / 2} ${s / 2})"/><text x="${s / 2}" y="${s / 2 + s / 14}" text-anchor="middle" font-size="${s / 4.6}" font-weight="700" fill="var(--ink)">${v == null ? "..." : pct(v)}</text></svg>`;
 }
 function renderSimulator() {
-  const maxQ = Math.max(...BASKETS.map(p => R.products[p].kits[R.days.length - 1][20]));
   const cur = tab.simulator || "sim";
   main.innerHTML = head("Goals and simulator", "Ask how many baskets you can promise by a day, what you have to buy for it and by when, and save it as a goal that is checked every morning.") +
     tabsHtml("simulator", [["sim", "Simulator"], ["goals", "Saved goals", goals.length]]) + (cur === "sim" ? `
     <div class="grid g-sim">
       <section class="panel"><div class="ph"><h2>Your goal</h2></div><div class="pb ctl">
         <label class="field">Basket<select id="sp">${BASKETS.map(p => `<option value="${p}">${esc(prod(p))}</option>`).join("")}</select></label>
-        <label class="field">How many baskets<div class="row2"><input id="sqr" type="range" min="10" max="${Math.max(100, Math.ceil(maxQ * 1.5 / 100) * 100)}" step="10" aria-label="Baskets"><input id="sq" type="number" min="1" max="20000" step="10"></div><span class="note">Up to 20,000.</span></label>
+        <label class="field">How many baskets<div class="stepq"><button type="button" data-q="-100" aria-label="100 fewer">-100</button><button type="button" data-q="-10" aria-label="10 fewer">-10</button><input id="sq" type="number" min="1" max="20000" step="10" inputmode="numeric" aria-label="Baskets"><button type="button" data-q="10" aria-label="10 more">+10</button><button type="button" data-q="100" aria-label="100 more">+100</button></div><span class="note">Up to 20,000.</span></label>
         <label class="field">By<div class="row2"><input id="sdr" type="range" min="0" max="${R.days.length - 1}" step="1" aria-label="Day"><input id="sd" type="date" min="${R.asOf}" max="${R.horizon}"></div>
           <div class="presets">${[7, 12, 21, 35].map(n => addDays(R.asOf, n)).filter(d => d <= R.horizon).map(d => `<button data-d="${d}">${fd(d)}</button>`).join("")}</div></label>
         <label class="field">Note<input id="snote" type="text" maxlength="200" placeholder="Who asked, what for"></label>
@@ -570,12 +615,11 @@ function renderSimulator() {
   bindTabs("simulator");
   if (cur !== "sim") return goalList(main.querySelector("#glist"));
   const $ = s => main.querySelector(s);
-  const sqrBase = Math.max(100, Math.ceil(maxQ * 1.5 / 100) * 100);
-  const sync = drag => { if (!drag) $("#sqr").max = Math.min(20000, Math.max(sqrBase, Math.ceil(sim.qty * 1.25 / 100) * 100)); $("#sp").value = sim.product; $("#sq").value = sim.qty; $("#sqr").value = sim.qty; $("#sd").value = sim.by; $("#sdr").value = dayIx(sim.by); };
-  const upd = drag => { sync(drag); answer(); reach($("#sreach")); partsTable(); checkGoal(); };
+  const sync = () => { $("#sp").value = sim.product; $("#sq").value = sim.qty; $("#sd").value = sim.by; $("#sdr").value = dayIx(sim.by); };
+  const upd = () => { sync(); answer(); reach($("#sreach")); partsTable(); checkGoal(); };
   $("#sp").onchange = () => { sim.product = $("#sp").value; upd(); };
   $("#sq").oninput = () => { sim.qty = Math.min(20000, Math.max(1, Math.round(+$("#sq").value) || 1)); upd(); };
-  $("#sqr").oninput = () => { sim.qty = Math.min(20000, Math.max(1, +$("#sqr").value)); upd(true); };
+  main.querySelectorAll("[data-q]").forEach(b => b.onclick = () => { sim.qty = Math.min(20000, Math.max(1, sim.qty + +b.dataset.q)); upd(); });
   $("#sd").oninput = () => { if ($("#sd").value >= R.asOf && $("#sd").value <= R.horizon) { sim.by = $("#sd").value; upd(); } };
   $("#sdr").oninput = () => { sim.by = R.days[+$("#sdr").value]; upd(); };
   main.querySelectorAll("[data-d]").forEach(b => b.onclick = () => { sim.by = b.dataset.d; upd(); });
@@ -607,7 +651,7 @@ function checkGoal() {
     if (APP !== SELF || page !== "simulator" || !main.querySelector("#sans")) return;
     if (goalKey() === k2) { answer(); reach(main.querySelector("#sreach")); partsTable(); }
     if (KEEP.goalAgain) { KEEP.goalAgain = false; checkGoal(); }
-  }, 600);
+  }, 250);
 }
 /* What to buy: the API plan once it is back, before that the same rule read from the table. */
 function buyPlan(r) {
@@ -638,10 +682,11 @@ function answer() {
     : `${orders.length ? "" : "No order can arrive in time. "}${plan.late.length ? `${plan.late.map(part).join(", ")} cannot arrive in time from any supplier. ` : ""}${r.later ? `Without buying, ${fd(r.later)} is the first safe day.` : ""}`;
   const fromStock = Math.min(safe, sim.qty), fromBuy = Math.max(0, sim.qty - safe);
   const pending = plan && plan.from === "estimate";
-  host.innerHTML = `<div class="answer">${ring(need && !tooSoon ? (wp == null ? null : wp) : r.chance, tone)}<div>${chip(tone, verdict, true)}<h2>${esc(line)}</h2><p>${esc(act)}</p></div></div>
+  const busy = need && !tooSoon && wp == null && plan.from !== "error";
+  host.innerHTML = `<div class="answer">${busy ? `<div class="ringwait" role="status" aria-label="Simulating the purchase"><i class="spin"></i></div>` : ring(need && !tooSoon ? (wp == null ? null : wp) : r.chance, tone)}<div>${chip(tone, verdict, true)}<h2>${esc(line)}</h2><p>${esc(act)}</p></div></div>
     <div class="plan3">
       <div><span>Without buying anything</span><b>${pct(r.chance)}</b><em>Safe: ${n0(safe)} baskets${safe !== sim.qty && safe > 0 ? ` <button class="inl" id="useSafe">use it</button>` : ""}</em></div>
-      <div><span>${need ? `Buying for ${n0(fromBuy)} baskets` : "Buying"}</span><b>${!need ? "-" : tooSoon ? "Too late" : wp == null ? `<span class="wait">${plan.from === "error" ? "Not checked" : "Checking"}</span>` : pct(wp)}</b><em>${!need ? "Not needed" : tooSoon ? `An order today arrives by ${arrives ? fd(arrives) : "-"}` : plan.from === "error" ? esc(plan.error) : wp == null ? "Simulating the purchase as a delivery" : `${n0(sum(orders, o => o.units))} units, ${usd(value)}`}</em></div>
+      <div><span>${need ? `Buying for ${n0(fromBuy)} baskets` : "Buying"}</span><b>${!need ? "-" : tooSoon ? "Too late" : wp == null ? `<span class="wait">${plan.from === "error" ? "Not checked" : `<i class="spin xs"></i>Checking`}</span>` : pct(wp)}</b><em>${!need ? "Not needed" : tooSoon ? `An order today arrives by ${arrives ? fd(arrives) : "-"}` : plan.from === "error" ? esc(plan.error) : wp == null ? "Simulating the purchase as a delivery" : `${n0(sum(orders, o => o.units))} units, ${usd(value)}`}</em></div>
       <div><span>Order by</span><b>${need && !tooSoon && lastDay ? fd(lastDay) : "-"}</b><em>${need && !tooSoon && firstOn ? (firstOn <= AS ? "Best day: today" : "Best day: " + fd(firstOn)) + (notBefore ? `, not before ${fd(notBefore)}` : "") : need && !tooSoon ? "No supplier in time" : "Nothing to order"}</em></div>
     </div>
     ${plan && plan.over && plan.over.length ? `<div class="pb" style="padding-top:0">${explain(plan.over.map(x => `<b>${n0(x.units)} ${esc(part(x.part))}</b> beyond what the suppliers in time have taken in a week.`).join("<br>"))}</div>` : ""}
@@ -785,10 +830,7 @@ function revenue(host) {
   const max = Math.max(...rows.map(r => r.closed + r.open));
   host.innerHTML = `<div class="ph"><h2>Revenue by basket</h2><div class="legend"><span><i style="background:var(--s1)"></i>Shipped</span><span><i style="background:var(--s3)"></i>Open, likely on time</span><span><i style="background:var(--s2)"></i>Open, at risk</span></div></div>
     <div class="pb"><div class="hbars">${rows.map(r => `<div class="hb" data-tip="${esc(`<b>${esc(r.name)}</b>Shipped ${usd(r.closed)}<br>Open ${usd(r.open)} (${n0(r.openUnits)} baskets)<br>At risk ${usd(r.atRisk)}`)}"><span class="n">${esc(r.name)}</span><div class="tr"><b style="width:${r.closed / max * 100}%;background:var(--s1)"></b><b style="width:${r.safe / max * 100}%;background:var(--s3)"></b><b style="width:${r.atRisk / max * 100}%;background:var(--s2)"></b></div><span class="v">${usdk(r.closed + r.open)}</span></div>`).join("")}</div></div>
-    <div id="rt" style="border-top:1px solid var(--line2)"></div>`;
-  dataTable(host.querySelector("#rt"), { rows, noun: "baskets", sort: "atRisk", dir: -1,
-    cols: [{ key: "name", label: "Basket" }, { key: "closed", label: "Shipped", r: true, render: r => usd(r.closed), csv: r => r.closed }, { key: "open", label: "Open", r: true, render: r => usd(r.open), csv: r => r.open },
-      { key: "atRisk", label: "At risk", r: true, render: r => `<b>${usd(r.atRisk)}</b>`, csv: r => r.atRisk.toFixed(2) }, { key: "openUnits", label: "Open baskets", r: true, hide: true, render: r => n0(r.openUnits) }] });
+`;
   bindTips(host);
 }
 function openOrder(o) {
@@ -808,7 +850,7 @@ function openOrder(o) {
 /* ===== Purchases ===== */
 const shipState = p => p.shippedUnits > 0 || p.shipmentStatus ? "transit" : "notshipped";
 function renderPurchases() {
-  const cur = tab.purchases || "decide", sugg = D.buy.buy.filter(b => !decisions[buyKey(b)]);
+  const cur = tab.purchases === "onorder" ? "decide" : tab.purchases || "decide", sugg = D.buy.buy.filter(b => !decisions[buyKey(b)]);
   const op = M.openPurchases, inTransit = op.filter(p => shipState(p) === "transit");
   const received = sum(M.suppliers, s => s.delivered);
   main.innerHTML = head("Purchases", "What to buy, what you already approved, and what is already on order in SCO.") + `
@@ -817,7 +859,7 @@ function renderPurchases() {
       <div class="step"><span class="dot">${chip("brand", "Counts as coming")}</span><b>${tracked.filter(a => a.status === "approved").length}</b><span>2. Approved</span><em>You said yes. Needs a purchase order in SCO.</em></div>
       <div class="step"><span class="dot">${chip("brand", "Bought")}</span><b>${op.length}</b><span>3. On order in SCO</span><em>${op.length - inTransit.length} not shipped, ${inTransit.length} on a truck</em></div>
       <div class="step"><span class="dot">${chip("good", "Received")}</span><b>${n0(received)}</b><span>4. Arrived</span><em>Deliveries received so far</em></div>
-    </div>` + tabsHtml("purchases", [["decide", "To decide", sugg.length + D.buy.reduce.length], ["approved", "Approved and after", tracked.length], ["onorder", "On order in SCO", op.length], ["plan", "Buy plan timeline"]]) + `<div id="pbody"></div>`;
+    </div>` + tabsHtml("purchases", [["decide", "To decide", sugg.length + D.buy.reduce.length], ["approved", "Approved and after", tracked.length], ["plan", "Buy plan timeline"]]) + `<div id="pbody"></div>`;
   bindTabs("purchases");
   const host = main.querySelector("#pbody");
   if (cur === "decide") {
@@ -849,17 +891,6 @@ function renderPurchases() {
       <div class="col"><h3>Rejected <span>${rej.length}</span></h3><p>Kept in History</p>${rej.map(card).join("") || '<div class="empty">Nothing rejected.</div>'}</div>
     </div></div></section>`;
     host.querySelectorAll("[data-u]").forEach(n => n.onclick = () => actionDrawer(D.decided.find(a => a.uid === n.dataset.u)));
-  } else if (cur === "onorder") {
-    host.innerHTML = explain("Purchase order lines that are open in SCO: already <b>bought</b>, not received yet. Read from SCO every morning.") + `<section class="panel" id="t3"></section>`;
-    dataTable(host.querySelector("#t3"), { rows: op, noun: "lines", sort: "placed", dir: -1,
-      filters: [{ key: "q", type: "search", label: "Search PO number", test: (p, v) => p.po.toLowerCase().includes(v.toLowerCase()) },
-        { key: "st", type: "chips", label: "Shipping", options: [["notshipped", "Not shipped"], ["transit", "On a truck"]], test: (p, v) => shipState(p) === v },
-        { key: "s", type: "select", label: "Supplier", options: M.suppliers.map(s => [s.id, s.name]), test: (p, v) => p.supplier === v },
-        { key: "i", type: "select", label: "Part", options: [...new Set(op.map(p => p.item))].sort().map(s => [s, part(s)]), test: (p, v) => p.item === v }],
-      cols: [{ key: "po", label: "PO", render: p => `<span class="tn">${esc(p.po.slice(0, 8))}</span>`, csv: p => p.po }, { key: "item", label: "Part", sortv: p => part(p.item), render: p => esc(part(p.item)) },
-        { key: "supplier", label: "Supplier", hide: true, sortv: p => sup(p.supplier), render: p => esc(sup(p.supplier)) }, { key: "units", label: "Units", r: true, render: p => n0(p.units) },
-        { key: "placed", label: "Placed", hide: true, render: p => `<span class="tn nw">${fd(p.placed)}</span>`, csv: p => p.placed }, { key: "value", label: "Value", r: true, hide: true, render: p => usd(p.value), csv: p => p.value },
-        { key: "ship", label: "Shipping", sortv: shipState, render: p => shipState(p) === "transit" ? chip("brand", "On a truck" + (p.eta ? ", due " + fd(p.eta) : "")) : chip("info", "Not shipped"), csv: p => shipState(p) === "transit" ? "On a truck" : "Not shipped" }] });
   } else {
     const span = days(AS, D.horizon), x = s => Math.max(0, Math.min(100, days(AS, s) / span * 100));
     const ticks = []; for (let i = 0; i <= span; i += 7) ticks.push(addDays(AS, i));
@@ -932,7 +963,7 @@ function renderHumidity() {
     cols: [{ key: "startHour", label: "When", render: s => `<span class="nw">${fh(s.startHour)}</span><div class="note">${s.hours} h</div>`, csv: s => s.startHour }, { key: "zoneCode", label: "Zone", sortv: s => ZSHORT[s.zoneCode], render: s => `<span class="nw"><span class="sw" style="background:${ZCOL[s.zoneCode]}"></span>${ZSHORT[s.zoneCode]}</span>`, csv: s => zname(s.zoneCode) },
       { key: "peakHumidity", label: "Peak", r: true, render: s => s.peakHumidity + "%" }, { key: "categories", label: "Stock", hide: true }, { key: "riskLevel", label: "Risk", render: s => chip(s.riskLevel === "Critical" ? "crit" : "warn", s.riskLevel === "Critical" ? "Act" : "Watch"), csv: s => s.riskLevel },
       { key: "lots", label: "Lots", r: true, hide: true }, { key: "issue", label: "SCO issue", sortv: s => checked(s) ? 1 : 0, render: s => checked(s) ? chip("good", "Checked") : chip("info", "Open"), csv: s => checked(s) ? "checked" : "open" }],
-    onRow: s => { const it = items().find(i => i.key === "hum:" + s.uid); if (it) return openItem(it); openDrawer(`${dhead(chip(s.riskLevel === "Critical" ? "crit" : "warn", s.riskLevel === "Critical" ? "Act" : "Watch"), `${zname(s.zoneCode)}, ${fh(s.startHour)}`, `${s.categories}, up to ${s.peakHumidity}%`)}<div class="db">${statsHtml([["Peak", s.peakHumidity + "%", fh(s.peakHour)], ["Lots", s.lots, n0(s.units) + " units"]])}<div><h4>What to do</h4><ul class="why"><li>${esc(s.action)}</li><li>${esc(s.verification)}</li></ul></div><div class="note">SCO issue ${esc(s.uid)}, owner: ${esc(s.owner)}. It shows up in Today the day before it starts.</div></div>`); } });
+    onRow: s => { const it = items().find(i => i.key === "hum:" + s.uid); if (it) return openItem(it); openDrawer(`${dhead(chip(s.riskLevel === "Critical" ? "crit" : "warn", s.riskLevel === "Critical" ? "Act" : "Watch"), `${zname(s.zoneCode)}, ${fh(s.startHour)}`, `${s.categories}, up to ${s.peakHumidity}%`)}<div class="db">${statsHtml([["Peak", s.peakHumidity + "%", fh(s.peakHour)], ["Lots", s.lots, n0(s.units) + " units"]])}${s.exposedLots && s.exposedLots.length ? lotsHtml(s.exposedLots, /core racks/.test(s.action)) : ""}<div><h4>What to do</h4><ul class="why"><li>${esc(s.action)}</li><li>${esc(s.verification)}</li></ul></div><div class="note">SCO issue ${esc(s.uid)}, owner: ${esc(s.owner)}. It shows up in Today the day before it starts.</div></div>`); } });
 }
 function humChart(host) {
   sized(host, (W, H) => {
@@ -1114,11 +1145,17 @@ function calibration(host) {
 
 /* ---------- boot ---------- */
 const PAGES = { today: renderToday, simulator: renderSimulator, orders: renderOrders, purchases: renderPurchases, suppliers: renderSuppliers, humidity: renderHumidity, expiry: renderExpiry, accuracy: renderAccuracy, history: renderHistory };
-function render() { renderNav(); PAGES[page](); bindTips(main); bindGo(main); }
+function render() {
+  renderNav(); PAGES[page]();
+  const g = groupOf(page);
+  if (g) main.insertAdjacentHTML("afterbegin", `<div class="sib" role="tablist">${g.map(([id, label]) => `<button role="tab" data-go="${id}" aria-selected="${id === page}">${label}</button>`).join("")}</div>`);
+  tourBar();
+  bindTips(main); bindGo(main);
+}
 const SELF = {
   render, closeDrawer,
   hash: () => { const h = location.hash.slice(1); if (PAGES[h] && h !== page) go(h); },
-  openNext: skip => { const n = nextOpen(skip); if (n) openItem(n); },
+  openNext: skip => { const n = nextOpen(skip); if (n) openItem(n); else { closeDrawer(); toast("All decisions of today are done."); } },
 };
 const start = location.hash.slice(1);
 if (PAGES[start]) page = start;

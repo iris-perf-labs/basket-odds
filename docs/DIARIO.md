@@ -1473,3 +1473,28 @@ por compra, com o porque do dia, a validade e a umidade recolhidos em "Why this 
 aprovar compra direto do simulador e o bloco repetido da promessa segura; aprovar continua no Today e em
 Purchases, a partir da meta salva. Com isso o grafico aparece na primeira tela. Um calendario de
 planejamento foi testado e descartado: repetia a agenda do Today e a linha do tempo de compras.
+
+Usabilidade, a partir do estudo dos vencedores anteriores: menos numeros por tela e um caminho guiado.
+- Today ficou com as decisoes, os KPIs e "Can we make it?"; sairam a faixa da noite, a linha "If
+  skipped" de cada decisao, o mapa de calor e a agenda, que repetiam o que ja estava na tela.
+- O menu passou de 9 para 6 itens: Purchases e Suppliers, Humidity e Expiry, Proof e History viraram
+  abas da mesma pagina. No celular os 6 cabem na barra de baixo, sem o "More".
+- Tour de 2 minutos em 5 passos: cada passo abre a tela, destaca a parte que importa, esmaece o resto
+  e explica num balao. A tela fica travada enquanto o tour esta aberto (Esc ou "End tour" liberam),
+  para nao misturar o tour com aprovacoes de verdade. No celular o balao fica fixo embaixo.
+- Aprovar mantem a modal aberta: um aviso de "Saving" e a proxima decisao entra deslizando.
+- Cestas no simulador: botoes -100, -10, +10 e +100 em volta do campo, no lugar da regua, que
+  parava no maximo calculado e nao deixava chegar a 20.000.
+- As modais de umidade listam os lotes expostos (lote, item, unidades, validade), pela mesma regra
+  que os conta; antes o app dizia "Move 4 lots" sem dizer quais. Os dados nao tem posicao de
+  prateleira, so a zona.
+
+Correcao: o pedido de antecipar uma entrega (rush) e gravado como po|linha ou so|linha, e a sugestao
+traz so a linha. O app nao reconhecia o rush ja aprovado e oferecia aprovar de novo, e a API recusava
+com "Already decided". O app agora compara pela linha.
+
+Velocidade da meta com compra (GET /goal): de cerca de 2,2 s para cerca de 1,45 s. A conta de estoque
+de cada pedido para de somar lotes quando ja ha o suficiente, e a simulacao de uma meta para no dia da
+meta, em vez de seguir ate o fim do horizonte. Os sorteios acontecem antes e depois do laco de dias,
+entao cada futuro tem a mesma sorte: o resultado ficou identico ao anterior (comparado para metas de
+12, 30 e 50 dias) e os 53 testes passam. Enquanto calcula, o simulador mostra um indicador de espera.
