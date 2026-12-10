@@ -74,6 +74,10 @@ ClassMethod One(uid As %String, withEvents As %Boolean = 1) As %DynamicObject
         "previousEta": ($select(a.previousDate = "": "", 1: $zdate(a.previousDate, 3))),
         "effect": (a.effect), "note": (a.note), "decidedBy": (a.decidedBy), "decidedAt": (a.decidedAt),
         "purchaseOrderLine": (a.poLineRef), "scoIssue": (a.issueUid), "updatedAt": (a.updatedAt)}
+    // The newest change, so a list can say who undid it and why without loading the trail.
+    set rs = ##class(BasketOdds.API.SQL).Run("SELECT TOP 1 eventAt, byUser, toStatus, note FROM BasketOdds_Data.ActionEvent "
+        _ "WHERE actionUid = ? ORDER BY eventAt DESC, ID DESC", uid)
+    if rs.%Next() { set o.lastEvent = {"at": (rs.eventAt), "by": (rs.byUser), "to": (rs.toStatus), "note": (rs.note)} }
     if withEvents {
         set o.history = []
         set rs = ##class(BasketOdds.API.SQL).Run("SELECT eventAt, byUser, fromStatus, toStatus, note FROM BasketOdds_Data.ActionEvent "
@@ -96,6 +100,25 @@ ClassMethod Decide(body As %DynamicObject) As %DynamicObject
         throw ##class(BasketOdds.API.Error).New(500, "The decision was not saved")
     }
     quit ..One(action.uid)
+}
+
+/// Starts the demo day over: every decision that can be undone is undone, newest first, with
+/// the same rules and records as one undo (nothing is deleted; History keeps both).
+ClassMethod ResetDemo(body As %DynamicObject) As %DynamicObject
+{
+    set note = $select($isobject(body) && (body.note '= ""): body.note, 1: "Demo day started over")
+    set done = 0, kept = []
+    set rs = ##class(BasketOdds.API.SQL).Run("SELECT uid FROM BasketOdds_Data.Action WHERE status IN ('approved', 'rejected', 'done') ORDER BY ID DESC")
+    while rs.%Next() {
+        try {
+            do ##class(BasketOdds.Engine.Actions).Undo(rs.uid, note)
+            set done = done + 1
+        } catch ex {
+            // Already acted on in SCO (an order line, an arrival): it stays, and says why.
+            do kept.%Push({"uid": (rs.uid), "why": ($select(ex.%IsA("BasketOdds.API.Error"): ex.Name, 1: ex.DisplayString()))})
+        }
+    }
+    quit {"undone": (done), "kept": (kept)}
 }
 
 ClassMethod Undo(uid As %String, body As %DynamicObject) As %DynamicObject

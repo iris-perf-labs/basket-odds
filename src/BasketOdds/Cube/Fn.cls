@@ -43,6 +43,13 @@ ClassMethod DaysLate(target As %String, actual As %String) As %Integer
     quit actualDay - targetDay
 }
 
+/// The name a cube member shows in SCO dashboards and KPIs (the code stays in the data).
+ClassMethod Label(value As %String) As %String
+{
+    quit $case(value, "DueThisWeek": "Due this week", "NoDate": "No date", "Under21Days": "21 days or less",
+        "StoreReady": "Store ready", "DOCK": "Dock", "PERIM": "Perimeter", "CORE": "Core", : value)
+}
+
 /// Shelf life of a lot on the business date: Expired, Under21Days (cannot
 /// ship to a store, the store needs 21 days) or StoreReady. NoDate when the
 /// lot has no expiration date.

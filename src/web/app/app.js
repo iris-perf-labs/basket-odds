@@ -141,7 +141,7 @@ const zname = c => (ZONES[c] ? ZONES[c].name : c);
 const ZCOL = { DOCK: "var(--s2)", PERIM: "var(--s1)", CORE: "var(--s3)" };
 const ZSHORT = { DOCK: "Dock", PERIM: "Perimeter", CORE: "Core" };
 const fixText = t => String(t || "").replace(/PART\d+/g, m => part(m)).replace(/SUP-\d+/g, m => sup(m)).replace(/(\d{4}-\d{2}-\d{2})/g, m => fd(m));
-const toast = t => { const e = document.getElementById("toast"); e.textContent = t; e.style.display = "block"; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = "none", 2800); };
+const toast = (t, act) => { const e = document.getElementById("toast"); e.textContent = t; if (act) { const b = document.createElement("button"); b.className = "tundo"; b.textContent = act[0]; b.onclick = () => { e.style.display = "none"; act[1](); }; e.appendChild(b); } e.style.display = "block"; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = "none", act ? 7000 : 2800); };
 const sum = (a, f) => a.reduce((s, x) => s + (f ? f(x) : x), 0);
 
 /* ---------- icons ---------- */
@@ -233,7 +233,7 @@ D.decided.forEach(a => {
 const groupDecided = refs => refs.length && refs.every(r => decisions[r]) ? decisions[refs[0]] : null;
 const tracked = D.decided.filter(a => a.kind === "buy" && ["approved", "ordered", "arrived", "done"].includes(a.status));
 const whatOf = a => a.kind === "discard" ? `Write off ${n0(a.units)} ${part(a.item)}` : a.kind === "buy" ? `Order ${n0(a.units)} ${part(a.item)} from ${sup(a.supplier)}` : a.kind === "reduce" ? `Reduce ${part(a.item)} with ${sup(a.supplier)} to ${n0(a.keep)} units` : a.kind === "expedite" ? `Ask ${sup(a.supplier)} to deliver ${n0(a.units)} ${part(a.item)} sooner` : a.kind === "chase" ? `Called ${sup(a.supplier)} about delivery ${String(a.ref || "").slice(0, 8)}${a.arriveBy ? ": new ETA " + fd(a.arriveBy) : ""}` : `${KIND[a.kind] || a.kind}: ${fixText(a.effect)}`;
-const history = D.decided.map(a => ({ uid: a.uid, kind: a.kind, status: a.status, what: whatOf(a), note: a.note, by: a.decidedBy, at: a.decidedAt.slice(0, 16), issue: a.scoIssue, a }))
+const history = D.decided.map(a => ({ uid: a.uid, kind: a.kind, status: a.status, what: whatOf(a), note: (a.status === "cancelled" || a.status === "withdrawn") && a.lastEvent ? [a.note, `Undone by ${a.lastEvent.by} at ${String(a.lastEvent.at).slice(11, 16)}: ${String(a.lastEvent.note || "").replace(/^[^:]*: /, "")}`].filter(Boolean).join(". ") : a.note, by: a.decidedBy, at: a.decidedAt.slice(0, 16), issue: a.scoIssue, a }))
   .concat(D.promised.map(o => ({ uid: o.uid, kind: "order", status: o.status === "cancelled" ? "cancelled" : "promised", what: `Promise ${n0(o.baskets)} ${prod(o.product)} to ${store(o.customer)} by ${fd(o.by)}`, note: o.note, by: o.createdBy, at: String(o.createdAt).slice(0, 16), issue: o.uid, o })))
   .sort((x, y) => (x.at < y.at ? 1 : -1));
 const promised = D.promised.filter(o => R.products[o.product]);
@@ -242,6 +242,14 @@ if (!STORE[sim.customer] && D.stores.length) sim.customer = D.stores[0].id;
 if (!R.products[sim.product]) sim.product = BASKETS[0];
 if (sim.by < R.asOf || sim.by > R.horizon) sim.by = addDays(R.asOf, 12);
 const CAN = !!ME.canApprove;
+/* Start the demo day over: every decision that can be undone is undone, for everyone. */
+$id("resetday").onclick = async () => {
+  if (!CAN) return toast("Signed in as a viewer: reading only.");
+  if (!confirm("Start the demo day over? Every tick, call and decision that can be undone is undone for everyone. History keeps both.")) return;
+  busyApp(true);
+  try { const r = await call("/demo/reset", { note: "Demo day started over" }); refresh(() => toast(`Day started over: ${r.undone} undone${r.kept.length ? `, ${r.kept.length} kept (SCO already acted on them)` : ""}.`)); }
+  catch (e) { busyApp(false); toast(e.message); }
+};
 const DIS = CAN ? "" : ' disabled title="Signed in as a viewer: reading only"';
 const RUNAT = String(D.run.startedAt || "").slice(11, 16) || "06:00";
 const ISSUE = Object.fromEntries(M.issues.map(i => [i.uid, i]));
@@ -270,7 +278,7 @@ function rushFacts(x) {
 /* Friday's list covers the weekend: humidity up to the end of the next working day. */
 const NEXTWORK = addDays(AS, ({ 5: 3, 6: 2 })[dt(AS).getDay()] || 1);
 /* Days late counted to the day on screen, the same number on every page (late = past the committed day on the data day). */
-INB.forEach(x => { if (x.daysLate > 0 && x.committed) x.daysLate = days(String(x.committed).slice(0, 10), NEXTWORK); });
+INB.forEach(x => { const c = x.committed && String(x.committed).slice(0, 10); if (c) x.daysLate = c < NEXTWORK ? days(c, NEXTWORK) : 0; });
 const lateTxt = x => `${x.daysLate} ${x.daysLate === 1 ? "day" : "days"} late by ${DOW[dt(NEXTWORK).getDay()]}`;
 /* Writes: the API decides, then every screen reads the new state. */
 async function post(path, body, done) {
@@ -382,9 +390,9 @@ const statsHtml = st => `<div class="stats">${st.map(s => `<div class="stat"><sp
 /* Columns of numbers (units, money, percent, gains) align right; names and dates stay left. */
 const isNum = v => /^[-+$]?[\d,.]+(%| baskets| days late)?$/.test(String(v).trim()) || String(v).trim() === "-";
 const tableHtml = t => { const num = t.head.map((h, i) => i > 0 && t.rows.length > 0 && t.rows.every(r => isNum(r[i]))); return `<div class="tw"><table><thead><tr>${t.head.map((h, i) => `<th${num[i] ? ' class="r"' : ""}>${esc(h)}</th>`).join("")}</tr></thead><tbody>${t.rows.map(r => `<tr>${r.map((c, i) => `<td${num[i] ? ' class="r tn"' : ""}>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`; };
-/* The next decision, in the order of the day's list (humidity lines first by their hour, then purchases). */
-function nextOpen(skipKey) { const rank = i => { const t = todayTasks().find(t => t.hum && t.hum.posts && t.hum.posts.some(p => "hum:" + p.ref === i.key)); return t ? t.time : i.group === "sup" || i.group === "ord" ? "10:00" : "99"; };
-  return openItems().filter(i => i.key !== skipKey && i.kind !== "order").sort((a, b) => rank(a).localeCompare(rank(b)))[0]; }
+function nextOpen(skipKey) { return openItems().filter(i => i.key !== skipKey && i.kind !== "order")[0]; }
+/* After a line of the day's list: the next open line below it, in the order of the day. */
+function nextLine(key) { const T = todayTasks(), i = T.findIndex(t => t.key === key); return T.slice(i + 1).concat(T.slice(0, Math.max(i, 0))).find(t => !t.done && t.key !== key); }
 /* The lots a humid spell exposes, so whoever goes to the zone knows which ones. */
 function lotsHtml(lots, move) {
   const guess = lots.some(l => assumed(l.slot));
@@ -400,12 +408,14 @@ function openItem(it) {
     <div class="db">${!d && it.skip ? `<div class="skip"><b>If you skip it:</b> ${esc(it.skip)}</div>` : ""}${!d && it.notice ? explain(esc(it.notice)) : ""}${it.stats ? statsHtml(it.stats) : ""}${it.lots && it.lots.length ? lotsHtml(it.lots, it.lotsMove) : ""}
       ${it.chart ? `<div><h4>${esc(part(it.buy.item))}: units due vs still to arrive</h4><div class="legend" style="margin-bottom:6px"><span><i class="ln" style="background:var(--s1)"></i>Due so far</span><span><i class="ln" style="background:var(--s2)"></i>Still to arrive, 9 in 10</span></div><div class="fig" id="dcurve" style="height:200px"></div></div>` : ""}
       ${it.table ? `<div><h4>Lines</h4>${tableHtml(it.table)}</div>` : ""}
-      <div><h4>Why we recommend it</h4><ul class="why">${it.why.filter(Boolean).map(w => `<li>${esc(w)}</li>`).join("")}</ul></div></div>
+      <div><h4>Why we recommend it</h4><ul class="why">${it.why.filter(Boolean).map(w => `<li>${esc(w)}</li>`).join("")}</ul></div>
+      ${(a => a && a.recommendation ? `<div><h4>SCO issue analysis</h4><p style="margin:0">${esc(a.recommendation)}</p><p class="note" style="margin:4px 0 0">Decision path in SCO: ${esc(a.path)}</p></div>` : "")((it.spell || {}).scoAnalysis)}</div>
     <div class="df">${foot}</div>`, dr => {
     if (it.chart) curveFor(it.buy.item, dr.querySelector("#dcurve"));
     const ok = dr.querySelector("#ok"), rej = dr.querySelector("#rej"), note = dr.querySelector("#note"), nx = dr.querySelector("#next"), fin = dr.querySelector("#fin");
     const need = () => { note.style.borderColor = "var(--crit)"; note.placeholder = it.noteNeeded ? "Write what you checked first." : "Write why you reject it first."; note.focus(); };
-    const after = () => { const n = nextOpen(it.key); if (n) openItem(n); else { closeDrawer(); toast("All decisions of today are done."); } };
+    const after = () => { if (it.group === "hum") { const t = nextLine(it.key); if (!t) { closeDrawer(); return toast("Every line of the day is done."); } closeDrawer(); return t.hum ? openItem(t.hum) : t.open(); }
+      const n = nextOpen(it.key); if (n) openItem(n); else { closeDrawer(); toast("All decisions of today are done."); } };
     if (ok) ok.onclick = () => { if (it.noteNeeded && !note.value.trim()) return need(); decide([it], "approve", note.value.trim(), true); };
     if (rej) rej.onclick = () => { if (!note.value.trim()) return need(); decide([it], "reject", note.value.trim(), true); };
     if (nx) nx.onclick = after;
@@ -494,7 +504,7 @@ const TASKTAG = { today: "Task 4", inbound: "Task 1", expiry: "Task 2", humidity
 const GROUPS = [[["inbound", "Late deliveries"], ["suppliers", "On-time KPI"], ["purchases", "Purchases"]]];
 const groupOf = p => GROUPS.find(g => g.some(x => x[0] === p));
 const inNav = (id, p) => id === p || (groupOf(p) || []).some(x => x[0] === id) && groupOf(p)[0][0] === id;
-const SHORT = { today: "Today", inbound: "Suppliers", expiry: "Stock", humidity: "Humidity", orders: "Orders", simulator: "Promise", accuracy: "Proof" };
+const SHORT = { today: "Today", inbound: "Suppliers", expiry: "Stock", humidity: "Humidity", orders: "Orders", simulator: "Promise", accuracy: "Proof", history: "History" };
 let page = KEEP.page || "today";
 const tab = KEEP.tab;
 const main = document.getElementById("main");
@@ -513,6 +523,9 @@ function renderNav() {
 }
 function go(p, t) { page = KEEP.page = p; if (t) tab[p] = t; try { window.history.replaceState(null, "", "#" + p); } catch (e) { /* file preview */ } closeDrawer(); render(); scrollTo(0, 0); }
 const asof = `<span class="pill"><i></i>Data as of ${fdw(AS)}, ${RUNAT} run</span>`;
+/* The KPI as SCO computes it right now (its KPI API), next to the screen that uses it. */
+const scoLine = (names, extra) => { const ks = names.map(n => ((D.health || {}).scoKpis || []).find(k => k.name === n)).filter(k => k && k.value != null); if (!ks.length) return "";
+  return `<div class="feed sco">${icon("trust", "info")}<div><b>In SCO now:</b> ${ks.map(k => `${esc(k.label)} <b>${k.valueType === "percentage" ? k.value + "%" : n0(k.value)}</b> <span class="tn muted">(KPI ${esc(k.name)})</span>`).join("; ")}, from the ${[...new Set(ks.map(k => k.cube))].map(esc).join(" and ")} cube${ks.length > 1 && new Set(ks.map(k => k.cube)).size > 1 ? "s" : ""}.${extra ? " " + extra : ""} <a class="inl" href="${DASHBOARD}" target="_blank" rel="noopener" title="SCO asks you to sign in as sam once">Open the SCO dashboard</a></div></div>`; };
 const head = (t, s, right) => `<div class="head"><div><h1>${t}</h1>${s ? `<p>${s}</p>` : ""}</div><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${right || ""}${asof}</div></div>`;
 function tabsHtml(id, list) {
   const cur = tab[id] || list[0][0];
@@ -563,7 +576,8 @@ function tourRun(i) {
     if (!el) return;
     el.classList.add("tspot");
     const phone = matchMedia("(max-width: 860px)").matches;
-    el.scrollIntoView({ block: phone ? "start" : "center", behavior: "smooth" });
+    const tall = el.getBoundingClientRect().height > innerHeight * 0.45;
+    el.scrollIntoView({ block: phone || tall ? "start" : "center", behavior: "smooth" });
     const last = i === TOUR.length - 1;
     document.body.insertAdjacentHTML("beforeend", `<div class="tblock" id="tblock"></div><div class="tdim" id="tdim"></div><div class="tbub" id="tbub" role="dialog" aria-label="Tour step ${i + 1}">
       <span class="tn">${i + 1} of ${TOUR.length}</span><b>${esc(TOUR[i][0])}</b><p>${esc(TOUR[i][4])}</p>
@@ -571,7 +585,7 @@ function tourRun(i) {
     const bub = document.getElementById("tbub"), dim = document.getElementById("tdim"), place = () => {
       const r = el.getBoundingClientRect(), h = bub.offsetHeight, w = bub.offsetWidth;
       Object.assign(dim.style, { top: r.top - 8 + "px", left: r.left - 8 + "px", width: r.width + 16 + "px", height: r.height + 16 + "px" });
-      const below = r.bottom + 12 + h < innerHeight, top = below ? r.bottom + 12 : Math.max(12, r.top - h - 12);
+      const below = r.bottom + 12 + h < innerHeight, above = r.top - h - 12 >= 12, top = below ? r.bottom + 12 : above ? r.top - h - 12 : innerHeight - h - 16;
       if (phone) return; // on a phone the bubble sits fixed above the bottom bar (CSS)
       bub.style.top = Math.min(top, innerHeight - h - 12) + "px";
       bub.style.left = Math.max(12, Math.min(r.left, innerWidth - w - 12)) + "px";
@@ -705,14 +719,14 @@ function todayTasks(F) {
   const task = (w, o) => ({ key: "task:" + taskRef(w), done: decisions["task:" + taskRef(w)], tick: { kind: "task", ref: taskRef(w) }, effect: "Tick: saved for everyone, with your name, in History", ...o });
   if (F.dock.length) {
     const bySup = Object.values(F.arrW.reduce((m, a) => { const k = m[a.supplier] || (m[a.supplier] = { s: a.supplier, u: 0, n: new Set() }); k.u += a.units; k.n.add(a.shipment); return m; }, {})).sort((a, b) => b.u - a.u);
-    const parts = [F.dueMon.length ? `${F.dueMon.length} due ${DAY}` : "", F.between ? `${F.between} due ${fd(AS)} to ${fd(addDays(NEXTWORK, -1))}` : "", F.overdue.length ? (n => [n ? `${n} late` : "", F.overdue.length > n ? `${F.overdue.length - n} past their expected day but not late yet` : ""].filter(Boolean).join(", "))(F.overdue.filter(x => x.daysLate > 0).length) : ""].filter(Boolean);
+    const nLate = F.dock.filter(x => x.daysLate > 0).length, parts = [nLate ? `${nLate} late` : "", F.dock.length > nLate ? `${F.dock.length - nLate} due by ${DAY}` : ""].filter(Boolean);
     T.push(task("receive", { time: "07:30", title: `Receive ${plural(F.dock.length, "delivery", "deliveries")} at the dock`,
       sub: (F.arrShip.length ? `${F.arrShip.length} of them bring the ${esc(F.waitItems.map(part).join(", "))} for the ${F.wait.length} waiting orders. ` : "") + parts.join(", ") + ".",
       bySup,
       tech: ["SC_Data.SupplyShipment", "receipts recorded in SCO"], open: () => dockDrawer(F) }));
   }
   if (F.ok.length) T.push(task("pick", { time: "08:00", title: `Pick ${plural(F.ok.length, "store order", "store orders")}, ${plural(F.baskets, "basket", "baskets")}`,
-    sub: `${F.okLate} past due go first. ${F.lots} lots, oldest expiry first.${F.wait.length ? ` ${F.wait.length} more wait for ${esc(F.waitItems.map(part).join(", "))}.` : ""}`,
+    sub: `${F.okLate} past due go first; ${F.lots} lots, oldest expiry first.`,
     tech: ["GET /lots/next rule, whole day", "FEFO, 21 days on arrival"], open: waveDrawer }));
   humZoneItems().forEach(it => {
     const s = it.spell, move = /^Move /.test(it.title), dry = /^Dry /.test(it.title);
@@ -735,7 +749,7 @@ function todayTasks(F) {
   if (F.rest.length) {
     const n = sum(F.rest, r => r.late.length), left = F.rest.filter(r => r.late.some(x => !freshCall(x.lastCall)));
     const t = task("calls", { time: "09:15", title: `Call about ${plural(n, "more late delivery", "more late deliveries")}, ${plural(F.rest.length, "supplier", "suppliers")}`,
-      sub: "Late per supplier: " + esc(nameList(F.rest, r => `${r.s.name} ${r.late.length}`, 3)) + ".",
+      sub: "Late per supplier: " + esc(nameList(F.rest.slice().sort((a, b) => b.late.length - a.late.length), r => `${r.s.name} ${r.late.length}`, 3)) + ".",
       tech: ["Supplier on-time KPI", "each call writes its ETA to SCO"], open: () => callsDrawer(F.rest), rest: F.rest });
     if (!t.done && !left.length) t.done = { text: "Every late delivery called this morning, each call in History" };
     T.push(t);
@@ -753,7 +767,7 @@ function todayTasks(F) {
     else T.push({ ...base, key: "expired", done: dis.done, tick: null, effect: "" });
   }
   if (F.kits.length) T.push(task("kits", { time: "14:30", title: `Move ${plural(F.kits.length, "short-dated lot", "short-dated lots")} to the kit bench`,
-    sub: `${WAVE.minDays} days or less left on ${DAY}, so no store takes them. Largest: ${esc(lotName(F.kits.slice().sort((a, b) => b.units - a.units)[0]))}.`,
+    sub: `${WAVE.minDays} days or less left on ${DAY}: no store takes them, kits can.`,
     tech: ["21-day store rule", "counted to the shipping day"], open: () => kitsDrawer(F.kits) }));
   /* Buyer decisions only Sam can take: one line that opens them below the list. */
   const appr = all.filter(i => i.group === "sup" || i.group === "ord"), ao = appr.filter(i => !i.done);
@@ -783,8 +797,8 @@ async function tickTask(t) {
   if (t.rest && !t.rest.some(r => r.late.some(x => freshCall(x.lastCall)))) { toast("No call logged yet: log each one here first."); return callsDrawer(t.rest); }
   busyApp(true);
   try {
-    await call("/actions", { kind: "task", ref: t.tick.ref, decision: "approve", note: "" });
-    refresh(() => toast(`${t.title}: done. Saved in History.`));
+    const r = await call("/actions", { kind: "task", ref: t.tick.ref, decision: "approve", note: "" });
+    refresh(() => toast(`${t.title}: done, saved in History.`, r && r.uid ? ["Undo", () => post("/actions/" + encodeURIComponent(r.uid) + "/undo", { note: "Undone right after the tick" }, () => toast("Unticked; the line is open again."))] : null));
   } catch (e) { busyApp(false); if (e.status === 401) return signOut("Signed out: the API no longer accepts this user."); toast(e.message); }
 }
 /* A KPI's chip: the hour of its first open line on the list; the next line of the day in red. */
@@ -826,11 +840,11 @@ function renderToday() {
   main.innerHTML = head(`${DAY}, ${fd(NEXTWORK)}`, `Your list for the day. Figures from the run of ${fdw(AS)}, counted to ${DAY}.`,
     `<div class="pmenu"><button class="btn pri printbtn" id="printDay" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true">${IC.print}</svg>Print the day's list</button><div class="pop" id="printPop" hidden><button data-print="short"><b>Short</b><span>One line per job, a box to tick. One page.</span></button><button data-print="full"><b>Detailed</b><span>Each job with its deliveries, lots, calls and decisions, and room to write.</span></button></div></div>`) + (CAN ? "" : `<div class="ro">Signed in as a viewer: every screen reads, nothing can be ticked or saved.</div>`) + `
     <section class="panel mb headline"><p>${headline}</p></section>
-    <div class="dashl"><span><b>Warehouse dashboard</b>${how ? " (Task 4)" : ""}</span><span class="dl"><button class="inl" data-go="orders:revenue">Revenue by basket: ${usdk(sum(M.revenue, r => r.closed))} shipped, ${usdk(sum(M.revenue, r => r.open))} open</button><a class="inl" href="${DASHBOARD}" target="_blank" rel="noopener">SCO dashboard</a></span></div>
+    <div class="dashl"><span><b>Warehouse dashboard</b>${how ? " (Task 4)" : ""}</span><span class="dl"><button class="inl rvb" data-go="orders:revenue" title="Revenue by basket: shipped and open orders"><span class="rl">Revenue by basket</span>${(rv => rv.slice(0, 3).map(r => `<span class="rb"><i style="width:${Math.max(3, Math.round(r.v / rv[0].v * 40))}px"></i>${esc(r.n)} ${usdk(r.v)}</span>`).join("") + (rv.length > 3 ? `<span class="rb more">+${rv.length - 3} more</span>` : ""))(M.revenue.map(r => ({ n: prod(r.product), v: r.closed + r.open })).sort((a, b) => b.v - a.v))}</button><a class="inl" href="${DASHBOARD}" target="_blank" rel="noopener" title="Opens SCO analytics in a new tab; SCO asks you to sign in as sam once">SCO dashboard</a></span></div>
     <div id="wkpis"><div class="kpis k5">
-      ${kpiS("suppliers", "Supplier deliveries on time", pct(so), "vs committed", worstSup ? `Lowest: ${esc(worstSup.name)}, ${pct(worstSup.com)}` : "No delivery yet", kpiChip(T, ["call:", "|calls"]), "Task 1, same as the SCO KPI")}
+      ${kpiS("suppliers", "Supplier deliveries on time", pct(so), "vs promise", worstSup ? `Lowest vs promise: ${esc(worstSup.name)}, ${pct(worstSup.com)}` : "No delivery yet", kpiChip(T, ["call:", "|calls"]), "Task 1, same as the SCO KPI")}
       ${kpiS("orders:wait", `Store orders ready for ${DAY}`, `${F.ok.length}<small>of ${total}</small>`, "", `${F.wait.length} wait for ${esc(F.waitItems.map(part).join(", ") || "stock")}`, kpiChip(T, ["|receive", "call:", "|pick"]), "Task 2 rule, whole day")}
-      ${kpiS("expiry", "Stock that cannot go to stores", pct(nr.share), "", `expired or 21 days or less left on ${DAY}, ${usdk(nr.expiredValue + nr.under21Value)}. Pull at 14:00, kit bench at 14:30`, kpiChip(T, ["expired", "|kits"]), "Task 4, % expiring")}
+      ${kpiS("expiry", "Stock that cannot go to stores", usdk(nr.expiredValue + nr.under21Value), pct(nr.share) + " of units", `expired or under 21 days by ${DAY}. Lines at 14:00 and 14:30`, kpiChip(T, ["expired", "|kits"]), "Task 4, % expiring")}
       ${kpiS("humidity", "Humid zones to act on", n0(humAct.length), "", humAct.length ? `first ${humAct[0].time}, each one an SCO issue` : "none before " + DAY + " night", kpiChip(T, ["humz:"]), "Task 3, SCO issues")}
       ${kpiS("orders", "Store orders past due", n0(F.lateAll), `of ${total}`, `due before ${DAY} (${S.alreadyLate} were late on ${DOW[dt(AS).getDay()]}); ${F.okLate} ready to pick`, kpiChip(T, ["|pick"]), "Task 4, late orders")}
     </div></div>
@@ -938,7 +952,7 @@ function kitsDrawer(kits, expired) {
 function callDrawer(r) {
   if (!r) return;
   const next = r.late.find(x => !x.lastCall);
-  openDrawer(`${dhead(chip(r.late[0].daysLate > 3 ? "crit" : "serious", r.late.length + " late"), "Call " + r.s.name, `${pct(r.s.delivered ? r.s.onTimeCommitted / r.s.delivered : 0)} on time vs committed. Its delays make ${n0(r.s.lateBaskets)} baskets late.`)}
+  openDrawer(`${dhead(chip(r.late[0].daysLate > 3 ? "crit" : "serious", r.late.length + " late"), "Call " + r.s.name, `${pct(r.s.delivered ? r.s.onTimeCommitted / r.s.delivered : 0)} on time vs committed. Its delays make ${n0(r.s.lateBaskets)} baskets late by ${fd(D.horizon)}.`)}
     <div class="db">${explain("Ask about each delivery below, oldest first, and log what they say. A new day goes to the delivery in SCO as its expected arrival; the committed day stays, so the on-time KPI keeps measuring the promise.")}
     <div class="inbox">${r.late.map(x => `<div class="row" data-ship="${esc(x.shipment)}">${icon("truck", x.lastCall ? "good" : x.daysLate > 3 ? "crit" : "serious")}<div><div class="t">${esc(shipWhat(x))}</div><div class="s">${esc(shipPOs(x) || "shipment " + short(x.shipment))}, committed ${fd(x.committed)}${x.lastCall ? `. Called ${fd(x.lastCall.at)}${x.lastCall.eta ? ", new ETA " + fd(x.lastCall.eta) : ""}` : ""}</div></div><div class="impact"><b>${x.daysLate} d</b><span>late by ${DOW[dt(NEXTWORK).getDay()]}</span></div><div class="rowacts">${x.lastCall ? chip("good", "Called") : ""}</div></div>`).join("")}</div></div>
     <div class="df"><div class="acts">${next ? `<button class="btn pri" id="first"${DIS}>Log the next call</button>` : `<button class="btn pri" id="fin">All called. Close</button>`}</div></div>`, dr => {
@@ -1235,7 +1249,7 @@ const onOrAfter = d => d && d < NEXTWORK ? NEXTWORK : d;
 /* Chance bands from the orders themselves (lowest, middle, highest third): fixed cut-offs put every order in one band. */
 const BANDS = (() => { const ps = D.orders.filter(o => !o.late).map(o => o.p).sort((a, b) => a - b); if (!ps.length) return null;
   const q = f => ps[Math.min(ps.length - 1, Math.floor(ps.length * f))], lo = q(1 / 3), hi = q(2 / 3);
-  return { lo, hi, label: [["low", `Lowest third, ${pct(ps[0])} to ${pct(lo)}`], ["mid", `Middle, to ${pct(hi)}`], ["high", `Highest, to ${pct(ps[ps.length - 1])}`]] }; })();
+  return { lo, hi, label: [["low", `Chance ${pct(ps[0])} to ${pct(lo)}`], ["mid", `${pct(lo)} to ${pct(hi)}`], ["high", `${pct(hi)} to ${pct(ps[ps.length - 1])}`]] }; })();
 const band = o => o.late ? "late" : !BANDS ? "mid" : o.p < BANDS.lo ? "low" : o.p < BANDS.hi ? "mid" : "high";
 function chanceCell(o) {
   if (o.late) return chip("crit", "Late");
@@ -1410,13 +1424,13 @@ const supRows = () => M.suppliers.map(s => ({ ...s, com: s.delivered ? s.onTimeC
 function renderSuppliers() {
   const sp = supRows();
   const all = sum(sp, s => s.delivered), allCom = sum(sp, s => s.onTimeCommitted) / all, allReq = sum(sp, s => s.onTimeRequested) / all;
-  const worst = sp.slice().sort((a, b) => a.com - b.com)[0], risk = sp.slice().sort((a, b) => b.lateBaskets - a.lateBaskets)[0], mxL = Math.max(1, ...sp.map(z => z.lateBaskets));
-  main.innerHTML = head("Supplier on-time KPI", (KEEP.how ? "Task 1: o" : "O") + "n-time delivery for each supplier, the same numbers as the SCO cube and the two Business KPIs, and how much of the risk to your baskets comes from each one.") + `
+  const worst = sp.filter(s => s.delivered > 0).sort((a, b) => (a.com + a.req) - (b.com + b.req))[0], risk = sp.slice().sort((a, b) => b.lateBaskets - a.lateBaskets)[0], mxL = Math.max(1, ...sp.map(z => z.lateBaskets));
+  main.innerHTML = head("Supplier on-time KPI", (KEEP.how ? "Task 1: o" : "O") + "n-time delivery for each supplier, the same numbers as the SCO cube and the two Business KPIs, and how much of the risk to your baskets comes from each one.") + scoLine(["SupplierOnTimeCommitted", "SupplierOnTimeRequested"]) + `
     <div class="kpis">
       <div class="kpi"><div class="l">On time vs committed date</div><div class="v">${pct(allCom)}</div><div class="c">${n0(sum(sp, s => s.onTimeCommitted))} of ${n0(all)} deliveries</div></div>
       <div class="kpi"><div class="l">On time vs requested date</div><div class="v">${pct(allReq)}</div><div class="c">${n0(sum(sp, s => s.onTimeRequested))} of ${n0(all)} deliveries</div></div>
-      <div class="kpi"><div class="l">Least reliable</div><div class="v" style="font-size:19px;white-space:normal">${esc(worst.name)}</div><div class="c">${pct(worst.com)} on the committed date</div></div>
-      <div class="kpi"><div class="l">Puts most baskets at risk</div><div class="v" style="font-size:19px;white-space:normal">${esc(risk.name)}</div><div class="c">${n0(risk.lateBaskets)} baskets late because of its delays</div></div>
+      <div class="kpi"><div class="l">Least reliable</div><div class="v" style="font-size:19px;white-space:normal">${esc(worst.name)}</div><div class="c">${pct(worst.com)} vs committed, ${pct(worst.req)} vs requested</div></div>
+      <div class="kpi"><div class="l">Puts most baskets at risk</div><div class="v" style="font-size:19px;white-space:normal">${esc(risk.name)}</div><div class="c">${n0(risk.lateBaskets)} baskets late by ${fd(D.horizon)} because of its delays</div></div>
     </div>
     ${explain("Two dates, two questions. <b>Committed</b>: did the supplier keep the date it promised? <b>Requested</b>: did it arrive when we asked? Both come from the deliveries received in SCO. Requested scores higher here because suppliers often commit to a day earlier than the one we asked for, then miss it by a day or two: late against their promise, still in time for us.")}
     <div class="grid g-2 mb">
@@ -1438,7 +1452,7 @@ function renderSuppliers() {
 }
 function supplierDrawer(s) {
   openDrawer(`${dhead(chip(s.com >= 0.7 ? "good" : s.com >= 0.55 ? "warn" : "serious", pct(s.com) + " on time"), s.name, `${s.delivered} deliveries, ${s.openLines} open purchase lines`)}
-    <div class="db">${statsHtml([["vs committed", pct(s.com), s.onTimeCommitted + " of " + s.delivered], ["vs requested", pct(s.req), s.onTimeRequested + " of " + s.delivered], ["Typical delay", s.medianDaysLate + " days", "when it is late"], ["Baskets at risk", n0(s.lateBaskets), "because of its delays"]])}
+    <div class="db">${statsHtml([["vs committed", pct(s.com), s.onTimeCommitted + " of " + s.delivered], ["vs requested", pct(s.req), s.onTimeRequested + " of " + s.delivered], ["Baskets at risk", n0(s.lateBaskets), "because of its delays"]])}
     <div><h4>On time by week (committed date)</h4><div class="hbars">${s.weeks.map(w => `<div class="hb"><span class="n">Week of ${fd(w.week)}</span><div class="tr"><b style="width:${w.onTime / w.delivered * 100}%;background:var(--s1)"></b></div><span class="v">${w.onTime}/${w.delivered}</span></div>`).join("")}</div></div>
     ${s.rush.length ? `<div><h4>Ask to deliver sooner</h4>${tableHtml({ head: ["Purchase order", "Part", "Units", "Gain"], rows: s.rush.map(x => { const f = rushFacts(x); return [poRef(f.po, f.line) || "-", part(x.item), n0(x.units), "+" + n1(x.gainBaskets) + " baskets"]; }) })}</div>` : ""}</div>`);
 }
@@ -1451,10 +1465,10 @@ function renderHumidity() {
   const zlim = z => { const ls = [...new Set(M.lots.filter(l => l.zone === z).map(l => CAT[l.item]))].map(c => LIM[c]).filter(Boolean); const m = ls.length ? ls.reduce((a, l) => l.criticalAbove < a.criticalAbove ? l : a) : cookies;
     const sp = D.spells.find(s => s.zoneCode === z && LIM[s.limitCategory]); return sp && LIM[sp.limitCategory].criticalAbove <= m.criticalAbove ? LIM[sp.limitCategory] : m; };
   const zstat = z => { const hs = M.humidityHours.filter(h => h[z] != null), L = zlim(z); if (!hs.length) return { now: 0, peak: { [z]: 0, hour: AS + " 00:00" }, L, over: 0 }; const peak = hs.reduce((a, h) => h[z] > a[z] ? h : a, hs[0]); return { now: hs[0][z], peak, L, over: hs.filter(h => h[z] > L.criticalAbove).length }; };
-  main.innerHTML = head("Humidity", (KEEP.how ? "Task 3. " : "") + "Hourly forecast for the warehouse, estimated per zone, against the limit of each product category. Every humid spell becomes an SCO issue with what to do.") + `
+  main.innerHTML = head("Humidity", (KEEP.how ? "Task 3. " : "") + "Hourly forecast for the warehouse, estimated per zone, against the limit of each product category. Every humid spell becomes an SCO issue with what to do.") + scoLine(["HumidityCriticalHours"], `${D.spells.length} SCO issues, one per humid spell, each analysed by SCO.`) + `
     ${(w => w && w.rows ? `<div class="feed">${icon("humidity", "info")}<div><b>Weather feed:</b> ${n0(w.rows)} hourly readings from Open-Meteo${(m => m ? ` (snapshot of ${fd(m[1])})` : " (live)")(/snapshot (\d{4}-\d\d-\d\d)/i.exec(w.source || ""))}, ${fh(w.fromHour)} to ${fh(w.toHour)}, loaded by the SCO Data Integration pipeline. Each zone is estimated from the outdoor reading.</div></div>` : "")((D.health || {}).weather)}
     <div class="zonecards">${["DOCK", "PERIM", "CORE"].map(z => { const s = zstat(z); const tone = s.over ? "crit" : s.peak[z] > s.L.warnAbove ? "warn" : "good"; return `<section class="panel zone"><div style="display:flex;justify-content:space-between;gap:8px"><h3><span class="sw" style="background:${ZCOL[z]}"></span>${esc(zname(z))}</h3>${chip(tone, tone === "crit" ? "Act" : tone === "warn" ? "Watch" : "Fine")}</div><p>${esc(ZONES[z].description)}</p>
-      <div class="nums"><div><b>${Math.round(s.now)}%</b><span>now</span></div><div><b>${Math.round(s.peak[z])}%</b><span>peak, ${fh(s.peak.hour)}</span></div><div><b>${s.over}</b><span>hours above ${s.L.criticalAbove}%, ${esc(s.L.category.toLowerCase())}</span></div></div></section>`; }).join("")}</div>
+      <div class="nums"><div><b>${Math.round(s.now)}%</b><span>now</span></div><div><b>${Math.round(s.peak[z])}%</b><span>peak, ${fh(s.peak.hour)}</span></div><div><b>${s.over}</b><span>hours above ${s.L.criticalAbove}% in 7 days (${esc(s.L.category.toLowerCase())})</span></div></div></section>`; }).join("")}</div>
     <section class="panel mb"><div class="ph"><h2>Next 7 days, hour by hour</h2><div class="legend">${["DOCK", "PERIM", "CORE"].map(z => `<span><i class="ln" style="background:${ZCOL[z]}"></i>${ZSHORT[z]}</span>`).join("")}<span><i class="dash" style="border-color:var(--ink3)"></i>Outdoor</span><span>Dashed: act above ${["DOCK", "PERIM", "CORE"].map(z => `${ZSHORT[z].toLowerCase()} ${zlim(z).criticalAbove}%`).join(", ")}</span></div></div><div class="pb"><div class="fig" id="hchart" style="height:280px"></div></div></section>
     ${tabsHtml("humidity", [["spells", "Humid spells and SCO issues", D.spells.length], ["limits", "Limits by category", lim.length]])}<section class="panel" id="hbody"></section>`;
   bindTabs("humidity");
@@ -1494,7 +1508,7 @@ function humChart(host, lims) {
 const lotState = l => l.expires.slice(0, 10) <= NEXTWORK ? "expired" : l.expires.slice(0, 10) <= addDays(NEXTWORK, 21) ? "under21" : "ok";
 function renderExpiry() {
   const cur = tab.expiry || "pick", U = shelfOn(NEXTWORK), T = D.shelf.totals, all = U.all, nr = U.share, DAY = dayName(NEXTWORK);
-  main.innerHTML = head("Stock and lots", `${KEEP.how ? "Task 2 and the expiring stock of Task 4. " : ""}Pack the oldest good stock first. ${pct(nr)} of the stock cannot go to a store on ${DAY}: stores need 21 days of shelf life, so a lot shipped ${fdw(NEXTWORK)} must expire after ${fdy(U.end)}.`) +
+  main.innerHTML = head("Stock and lots", `${KEEP.how ? "Task 2 and the expiring stock of Task 4. " : ""}Pack the oldest good stock first. ${pct(nr)} of the stock cannot go to a store on ${DAY}: stores need 21 days of shelf life, so a lot shipped ${fdw(NEXTWORK)} must expire after ${fdy(U.end)}.`) + scoLine(["StockNotStoreReady"], `SCO counts on the data day, ${fdw(AS)}; this page counts on ${DAY}, the shipping day, so it is higher here.`) +
     tabsHtml("expiry", [["pick", "Next lot to pick"], ["overview", "Expiring stock"], ["lots", "All lots", M.lots.length]]) + `<div id="ebody"></div>`;
   bindTabs("expiry");
   const host = main.querySelector("#ebody");
@@ -1579,12 +1593,13 @@ function renderAccuracy() {
 
 /* ===== History ===== */
 function renderHistory() {
+  const lastDay = history.reduce((m, h) => h.at.slice(0, 10) > m ? h.at.slice(0, 10) : m, "");
   main.innerHTML = head("History", "Every decision, who made it, when, with the note and the SCO issue it opened. Nothing is deleted.") + `<section class="panel" id="hx"></section>`;
   dataTable(main.querySelector("#hx"), { rows: history, noun: "decisions", sort: "at", dir: -1,
     filters: [{ key: "q", type: "search", label: "Search", test: (h, v) => (h.what + " " + h.note + " " + h.uid).toLowerCase().includes(v.toLowerCase()) },
       { key: "k", type: "chips", label: "Kind", options: Object.entries(KIND).filter(([k]) => history.some(h => h.kind === k)), test: (h, v) => h.kind === v },
       { key: "by", type: "select", label: "Who", options: [...new Set(history.map(h => h.by))].map(b => [b, b]), test: (h, v) => h.by === v }],
-    cols: [{ key: "at", label: "When", render: h => `<span class="tn nw">${fd(h.at)} ${h.at.slice(11, 16)}</span>`, csv: h => h.at }, { key: "what", label: "Decision", render: h => `<b>${esc(h.what)}</b>${h.note ? `<div class="note">${esc(h.note)}</div>` : ""}`, csv: h => h.what },
+    cols: [{ key: "at", label: "When", render: h => `<span class="tn nw">${h.at.slice(0, 10) === lastDay ? "" : fd(h.at) + " "}${h.at.slice(11, 16)}</span>`, csv: h => h.at }, { key: "what", label: "Decision", render: h => `<b>${esc(h.what)}</b>${h.note ? `<div class="note">${esc(h.note)}</div>` : ""}`, csv: h => h.what },
       { key: "status", label: "Status", render: h => chip(h.status === "rejected" || h.status === "cancelled" ? "info" : "good", h.status[0].toUpperCase() + h.status.slice(1)), csv: h => h.status }, { key: "by", label: "Who", hide: true },
       { key: "issue", label: "SCO issue", hide: true, render: h => `<span class="tn muted">${esc(h.issue || "")}</span>`, csv: h => h.issue }],
     onRow: h => h.a ? actionDrawer(h.a) : orderDrawer(h.o),
@@ -1597,7 +1612,7 @@ async function actionDrawer(a) {
   const canUndo = CAN && (a.status === "approved" || a.status === "rejected" || ((a.kind === "chase" || a.kind === "task" || a.kind === "humidity") && a.status === "done"));
   openDrawer(`${dhead(chip(tone, a.status[0].toUpperCase() + a.status.slice(1)), whatOf(a), `${KIND[a.kind] || a.kind}, decided by ${a.decidedBy} at ${a.decidedAt.slice(11, 16)}`)}
     <div class="db">${a.kind === "buy" ? statsHtml([["Units", n0(a.units), part(a.item)], ["Order by", a.orderBy ? fd(a.orderBy) : "-", sup(a.supplier)], ["Arrives by", a.arriveBy ? fd(a.arriveBy) : "-", "9 in 10 deliveries"], ["Value", usd(a.value || 0), "at the last price paid"]]) : ""}
-      ${a.effect ? `<div><h4>Effect measured when it was decided</h4><p style="margin:0">${esc(fixText(a.effect))}</p></div>` : ""}
+      ${a.effect && a.kind !== "task" ? `<div><h4>Effect measured when it was decided</h4><p style="margin:0">${esc(fixText(a.effect))}</p></div>` : ""}
       ${a.note ? `<div><h4>Note</h4><p style="margin:0">${esc(a.note)}</p></div>` : ""}
       <div><h4>Trail</h4><div id="trail" class="wait">Reading the trail</div></div>
       <div class="note">${a.scoIssue ? "SCO issue " + esc(a.scoIssue) : "Audit record " + esc(a.uid)}. ${a.purchaseOrderLine ? "Purchase order line " + esc(a.purchaseOrderLine) + "." : ""}</div></div>

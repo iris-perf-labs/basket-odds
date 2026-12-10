@@ -11,7 +11,7 @@ XData Cube [ XMLNamespace = "http://www.intersystems.com/deepsee" ]
 <cube name="BOSalesOrders" displayName="Store orders (Basket Odds)" sourceClass="SC.Data.SalesOrder" countMeasureName="%COUNT" disabled="false">
   <dimension name="timing" displayName="Ship timing" hasAll="false" type="data">
     <hierarchy name="H1">
-      <level name="status" displayName="Ship timing" sourceExpression="##class(BasketOdds.Cube.Fn).OrderTiming(%source.uid,%source.orderStatus,%source.committedShipDate)"/>
+      <level name="status" displayName="Ship timing" sourceExpression="##class(BasketOdds.Cube.Fn).Label(##class(BasketOdds.Cube.Fn).OrderTiming(%source.uid,%source.orderStatus,%source.committedShipDate))"/>
     </hierarchy>
   </dimension>
   <dimension name="open" displayName="Open" hasAll="false" type="data">

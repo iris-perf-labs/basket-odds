@@ -30,6 +30,7 @@ XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
   <Route Url="/actions/:uid" Method="GET" Call="Action"/>
   <Route Url="/actions/:uid/cancel" Method="POST" Call="Cancel"/>
   <Route Url="/actions/:uid/undo" Method="POST" Call="Undo"/>
+  <Route Url="/demo/reset" Method="POST" Call="ResetDemo"/>
   <Route Url="/promise" Method="GET" Call="CheckPromise"/>
   <Route Url="/orders" Method="GET" Call="Orders"/>
   <Route Url="/orders" Method="POST" Call="Promise"/>
@@ -282,6 +283,17 @@ ClassMethod Undo(uid As %String) As %Status
 {
     try {
         write ##class(BasketOdds.API.Actions).Undo(uid, ..Body()).%ToJSON()
+    } catch ex {
+        do ..Fail(ex)
+    }
+    quit $$$OK
+}
+
+/// POST /demo/reset {"note": "..."}
+ClassMethod ResetDemo() As %Status
+{
+    try {
+        write ##class(BasketOdds.API.Actions).ResetDemo(..Body()).%ToJSON()
     } catch ex {
         do ..Fail(ex)
     }

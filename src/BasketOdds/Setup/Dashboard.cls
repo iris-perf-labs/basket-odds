@@ -20,11 +20,13 @@ ClassMethod Pivots() As %DynamicArray
         {"name": "Supplier on-time delivery", "cube": "BOSupplierDelivery", "chart": "barChart", "at": [5, 1, 6, 4],
          "mdx": "WITH MEMBER [Measures].[On time vs requested] AS '([Measures].[%COUNT], [vsRequested].[H1].[status].&[OnTime]) / [Measures].[%COUNT]', FORMAT_STRING='#.#%' MEMBER [Measures].[On time vs committed] AS '([Measures].[%COUNT], [vsCommitted].[H1].[status].&[OnTime]) / [Measures].[%COUNT]', FORMAT_STRING='#.#%' SELECT {[Measures].[On time vs requested], [Measures].[On time vs committed]} ON 0, NON EMPTY [supplier].[H1].[name].Members ON 1 FROM [BOSupplierDelivery] WHERE [delivery].[H1].[status].&[Delivered]"},
         {"name": "Stock on hand by shelf life", "cube": "BOShelfLife", "chart": "pieChart", "at": [5, 7, 6, 4],
-         "mdx": "SELECT [Measures].[units] ON 0, NON EMPTY [shelf].[H1].[status].Members ON 1 FROM [BOShelfLife] WHERE [stock].[H1].[onHand].&[Yes]"},
+         "colors": "#2e7d32,#f9a825,#c62828",
+         "mdx": "SELECT [Measures].[units] ON 0, NON EMPTY {[shelf].[H1].[status].&[Store ready], [shelf].[H1].[status].&[21 days or less], [shelf].[H1].[status].&[Expired]} ON 1 FROM [BOShelfLife] WHERE [stock].[H1].[onHand].&[Yes]"},
         {"name": "Revenue by product", "cube": "SalesOrderLineCube", "chart": "barChart", "at": [9, 1, 6, 4],
          "mdx": "SELECT [Measures].[lineValue] ON 0, NON EMPTY ORDER([productFamily].[H1].[productName].Members, [Measures].[lineValue], BDESC) ON 1 FROM [SalesOrderLineCube]"},
         {"name": "Humidity hours by zone, next 7 days", "cube": "BOZoneHumidity", "chart": "barChartStacked", "at": [9, 7, 6, 4],
-         "mdx": "SELECT NON EMPTY [risk].[H1].[level].Members ON 0, NON EMPTY [zone].[H1].[code].Members ON 1 FROM [BOZoneHumidity] WHERE ([Measures].[%COUNT], [window].[H1].[period].&[Next7Days])"}
+         "colors": "#c62828,#f9a825,#2e7d32",
+         "mdx": "SELECT NON EMPTY {[risk].[H1].[level].&[Critical], [risk].[H1].[level].&[Watch], [risk].[H1].[level].&[OK]} ON 0, NON EMPTY [zone].[H1].[code].Members ON 1 FROM [BOZoneHumidity] WHERE ([Measures].[%COUNT], [window].[H1].[period].&[Next7Days])"}
     ]
 }
 
@@ -58,6 +60,10 @@ ClassMethod Create() As %Status
             set widget.homeRowL = def.at.%Get(0) - 1, widget.homeColL = def.at.%Get(1) - 1
             set widget.colSpanL = def.at.%Get(2), widget.rowSpanL = def.at.%Get(3)
             set widget.showToolbar = 1
+            // Fixed colors where a color means something: red is what to act on, green is fine.
+            if def.colors '= "" {
+                do widget.overrides.SetAt("{legendVisible:'true',seriesColorsOverride:'" _ def.colors _ "',_type:'" _ def.chart _ "'}", def.chart)
+            }
             do widgets.Insert(widget)
         }
         set full = ..#FOLDER _ "/" _ ..#DASHBOARD
@@ -67,6 +73,8 @@ ClassMethod Create() As %Status
         set dash.title = "Basket Odds: holiday rush at a glance"
         set dash.description = "Late store orders, supplier on-time delivery, shelf life, revenue by product and zone humidity, as of the business date."
         set dash.public = 1, dash.snapGrid = 1, dash.gridCols = 12, dash.gridRows = 12
+        // The default "none" is fetched as an image path and answers 404 in the viewer.
+        set dash.backgroundImage = ""
         for i = 1:1:widgets.Count() {
             do dash.widgets.Insert(widgets.GetAt(i))
         }

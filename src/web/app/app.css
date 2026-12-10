@@ -469,3 +469,21 @@ body.busyapp #main, body.busyapp #drawerWrap { pointer-events: none; opacity: .6
 .nav .ntag { font-size: 10.5px; font-weight: 600; color: var(--ink3); margin-left: auto; white-space: nowrap; }
 .nav .ntag + .badge { margin-left: 6px; }
 a.linkbtn { display: block; text-decoration: none; }
+
+/* Undo inside the notice, after a tick that writes at once */
+.toast .tundo { margin-left: 12px; background: none; border: 1px solid currentColor; color: inherit; border-radius: 6px; padding: 2px 10px; font: inherit; cursor: pointer; }
+.toast:has(.tundo) { pointer-events: auto; }
+/* Revenue by basket in the dashboard strip */
+.dashl { align-items: center; }
+.dashl .dl { flex-wrap: nowrap; align-items: center; min-width: 0; }
+.dashl .rvb { display: inline-flex; flex-wrap: nowrap; gap: 12px; align-items: center; text-align: left; min-width: 0; overflow: hidden; }
+.dashl .rvb .rl { color: var(--ink2); }
+.dashl .rb { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.dashl .rb i { display: inline-block; height: 8px; border-radius: 2px; background: var(--s1); }
+.dashl .rb.more { color: var(--ink3); }
+/* The value SCO computes for the KPI behind the screen */
+.feed.sco { margin-bottom: 14px; }
+/* Phone: the KPI row scrolls sideways; the fade says there is more */
+@media (max-width: 860px) {
+  .kpis.k5 { -webkit-mask-image: linear-gradient(to right, #000 85%, transparent); mask-image: linear-gradient(to right, #000 85%, transparent); padding-right: 24px; }
+}

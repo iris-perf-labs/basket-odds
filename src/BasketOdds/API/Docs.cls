@@ -30,12 +30,13 @@ XData Routes [ MimeType = application/json ]
   "GET /buy/preview": {"tag": "Purchases", "summary": "Measure a purchase before approving it: baskets on time and shelf-life loss, with and without it.", "query": [{"name": "item", "required": true, "example": "PART008", "about": "Part number."}, {"name": "supplier", "required": true, "example": "SUP-0001", "about": "Supplier."}, {"name": "units", "required": true, "example": "500", "about": "Whole units."}, {"name": "orderBy", "example": "", "about": "Day the order is placed, YYYY-MM-DD; today when empty."}], "answers": [200, 400, 404]},
   "GET /stock": {"tag": "Purchases", "summary": "Stock coverage per part: on hand, on the way and the last day covered.", "query": [{"name": "item", "example": "PART008", "about": "Only this part."}], "answers": [200, 404]},
   "GET /backtest": {"tag": "Trust", "summary": "How right the odds were in the past: Brier score and calibration bands.", "answers": [200]},
-  "GET /health": {"tag": "Trust", "summary": "Data health: the SCO data rules and how many rows break each one.", "answers": [200]},
+  "GET /health": {"tag": "Trust", "summary": "Data health: the SCO data rules and how many rows break each one, the weather feed loaded by Data Integration, and the value SCO computes now for each Basket Odds KPI.", "answers": [200]},
   "GET /actions": {"tag": "Decisions", "summary": "Every decision: suggested, approved, ordered in SCO, arrived, cancelled.", "answers": [200]},
   "POST /actions": {"tag": "Decisions", "planner": true, "summary": "Approve or reject a suggestion, adjust or plan a purchase (units, supplier, orderBy, item), or log a call to a supplier (kind chase, ref the SCO delivery, note, eta).", "body": {"kind": "buy", "ref": "PART008|1", "decision": "approve", "note": "Supplier confirmed by phone"}, "answers": [201, 400, 403, 404, 409]},
   "GET /actions/:uid": {"tag": "Decisions", "summary": "One decision with its status history and its field history (who changed what, when).", "uid": "BO-BUY-00001", "answers": [200, 404]},
   "POST /actions/:uid/cancel": {"tag": "Decisions", "planner": true, "summary": "Cancel an approved decision.", "uid": "BO-BUY-00001", "body": {"note": "Supplier cannot deliver"}, "answers": [200, 400, 403, 404, 409]},
-  "POST /actions/:uid/undo": {"tag": "Decisions", "planner": true, "summary": "Undo a decision with a new record: an approval is cancelled, a rejection withdrawn.", "uid": "BO-BUY-00001", "body": {"note": "Approved by mistake"}, "answers": [200, 400, 403, 404, 409]}
+  "POST /actions/:uid/undo": {"tag": "Decisions", "planner": true, "summary": "Undo a decision with a new record: an approval is cancelled, a rejection withdrawn.", "uid": "BO-BUY-00001", "body": {"note": "Approved by mistake"}, "answers": [200, 400, 403, 404, 409]},
+  "POST /demo/reset": {"tag": "Decisions", "planner": true, "summary": "Start the demo day over: every decision that can still be undone is undone, newest first, with the same records as one undo. Decisions SCO already acted on stay, with the reason.", "body": {"note": "Demo day started over"}, "answers": [200, 403]}
 }
 }
 

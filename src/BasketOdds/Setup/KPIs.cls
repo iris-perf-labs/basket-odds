@@ -215,9 +215,9 @@ ClassMethod CheckShelf(ByRef errors As %List) As %Status
 {
     set asOf = ##class(BasketOdds.Config).AsOf()
     set sql = "SELECT %EXACT(productId) AS item, CASE WHEN CAST(expirationDate AS DATE) < ? THEN 'Expired' "
-        _ "WHEN CAST(expirationDate AS DATE) <= ? THEN 'Under21Days' ELSE 'StoreReady' END AS status, SUM(quantity) AS units "
+        _ "WHEN CAST(expirationDate AS DATE) <= ? THEN '21 days or less' ELSE 'Store ready' END AS status, SUM(quantity) AS units "
         _ "FROM SC_Data.ProductInventory WHERE quantity > 0 AND expirationDate IS NOT NULL GROUP BY %EXACT(productId), "
-        _ "CASE WHEN CAST(expirationDate AS DATE) < ? THEN 'Expired' WHEN CAST(expirationDate AS DATE) <= ? THEN 'Under21Days' ELSE 'StoreReady' END"
+        _ "CASE WHEN CAST(expirationDate AS DATE) < ? THEN 'Expired' WHEN CAST(expirationDate AS DATE) <= ? THEN '21 days or less' ELSE 'Store ready' END"
     set rs = ##class(%SQL.Statement).%ExecDirect(, sql, asOf, asOf + 21, asOf, asOf + 21)
     if rs.%SQLCODE < 0 {
         quit $$$ERROR($$$SQLError, rs.%SQLCODE, rs.%Message)
@@ -225,7 +225,7 @@ ClassMethod CheckShelf(ByRef errors As %List) As %Status
     set total = 0, notReady = 0
     while rs.%Next() {
         set want(rs.item, rs.status) = +rs.units, total = total + rs.units
-        set:rs.status'="StoreReady" notReady = notReady + rs.units
+        set:rs.status'="Store ready" notReady = notReady + rs.units
     }
     set mdx = "SELECT NON EMPTY [shelf].[H1].[status].Members ON 0, NON EMPTY [item].[H1].[id].Members ON 1 "
         _ "FROM [BOShelfLife] WHERE ([Measures].[units], [stock].[H1].[onHand].&[Yes])"

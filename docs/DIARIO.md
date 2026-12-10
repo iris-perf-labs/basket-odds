@@ -1752,3 +1752,23 @@ Today abre a tabela ja filtrada nos 23 em espera. Saiu a coluna "Typical delay" 
 todos), o grafico de umidade tem a linha de limite de cada zona (doca 85, perimetro 65, nucleo
 70), itens com $0 sairam de "Where the money expires" e o KPI de estoque aponta as linhas das
 14:00 e 14:30. O KPI de pontualidade explica por que "vs requested" fica acima de "vs committed".
+
+Quarta rodada, depois da terceira revisao (Sam 7/10; jurado Complexity 9, Clarity 7, DX 7,
+Applicability 9, Usability 7). O atraso de uma entrega passou a contar para todo compromisso
+anterior a segunda que ainda nao chegou: antes, so contava quando ja estava atrasada na sexta,
+e o PO das Candy Canes com compromisso em 11/12 ficava fora das ligacoes. Agora sao 49 entregas
+a ligar, e a manchete diz "5 of them already late". Marcar a umidade leva para a proxima linha
+da lista do dia, nao para a proxima compra. Uma linha que grava na hora mostra "Undo" no aviso.
+O History mostra quem desfez, quando e por que, e as horas sem a data do servidor. O KPI de
+estoque do Today mostra o valor em dolar, para nao ficar um "60%" ao lado do outro "60%"; o
+menos confiavel junta as duas datas; as cestas atrasadas dizem ate quando. A receita por cesta
+aparece no Today. Cada tela de tarefa ganhou a linha "In SCO now" com o valor que o SCO calcula
+agora para o seu KPI, e a gaveta da umidade mostra a recomendacao da analise de issue do SCO.
+Para ler esse valor, o app usa a consulta que a propria API de KPI do SCO monta: o metodo
+GetKpiValue escreve um dump do %request na resposta (rascunho de bug 05). Ao ligar a analise na
+tela, apareceu um erro nosso: a arvore de decisao comparava "Critical" com "critical" e mandava
+toda umidade para "watch"; o check repetia a mesma comparacao. Corrigido nos dois, e o check
+agora falha se houver periodo critico sem nenhuma analise "protect". O painel do SCO tem nomes
+legiveis (Due this week, 21 days or less, Perimeter), vermelho para o que pede acao e verde para
+o que esta bem, e nao pede mais uma imagem inexistente. "Start the demo day over" desfaz tudo o
+que pode ser desfeito, para quem chega ver o dia do comeco.

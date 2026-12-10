@@ -114,7 +114,7 @@ ClassMethod MoveCheck(asOf As %Date) As %List
 ClassMethod CubeCriticalHours(zone As %String) As %Integer
 {
     set mdx = "SELECT [Measures].[%COUNT] ON 0 FROM [BOZoneHumidity] "
-        _ "WHERE ([zone].[H1].[code].&[" _ zone _ "], [risk].[H1].[level].&[Critical], [window].[H1].[period].&[Next7Days])"
+        _ "WHERE ([zone].[H1].[code].&[" _ ##class(BasketOdds.Cube.Fn).Label(zone) _ "], [risk].[H1].[level].&[Critical], [window].[H1].[period].&[Next7Days])"
     set result = ##class(%DeepSee.ResultSet).%ExecuteDirect(mdx, , .sc)
     $$$ThrowOnError(sc)
     quit +result.%GetOrdinalValue(1)

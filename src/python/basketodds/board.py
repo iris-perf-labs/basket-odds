@@ -249,6 +249,12 @@ def board(query, as_of_h):
                 "JOIN BasketOdds_Data.HumidityLimit l ON l.category = p.productCategory "
                 "WHERE s.zoneCode = ? AND i.quantity > 0 AND CAST(i.expirationDate AS DATE) >= CAST(? AS DATE) AND l.warnAbove < ? "
                 "ORDER BY i.quantity DESC, i.lotNumber", sp["zoneCode"], as_of, sp["peakHumidity"])]
+        # What SCO's own issue analysis concluded for this spell (the decision tree in
+        # BasketOdds.SCO.AnalysisProcess), so the screen shows SCO's answer next to ours.
+        sp["scoAnalysis"] = next(({"recommendation": r or "", "path": pa or "", "status": st or ""}
+                                  for r, pa, st in query(
+            "SELECT TOP 1 a.recommendation, a.supportingData, a.status FROM SC_Core_Data_Internal.IssueAnalysis a "
+            "JOIN SC_Data.Issue i ON i.ID = a.issueId WHERE i.uid = ? ORDER BY a.ID DESC", sp["uid"])), None)
 
     out["issues"] = [{"uid": u, "category": c, "status": s, "severity": sv, "description": de,
                       "created": _d(t), "object": o}

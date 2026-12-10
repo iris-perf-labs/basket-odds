@@ -41,9 +41,49 @@ ClassMethod Report() As %DynamicObject
         "asOf": ($zdate(asOf, 3)),
         "checkedAt": (at),
         "weather": (weather),
+        "scoKpis": (..ScoKpis()),
         "scoreMeaning": "Per table: share of its rows that break no rule (100 = nothing to fix). A row breaking two rules is counted twice, so the score can only be lower than the truth, never higher.",
         "tables": (list)
     }
+}
+
+/// The KPIs registered in SCO, with the value of SCO's own KPI query now: the MDX that SCO's
+/// KPI API builds for each one (ConstructKpiValueMdx and its base), run on the cube. Not
+/// GetKpiValue: in SCO 1.7.3 it writes a dump of %request into the HTTP answer (bugs/).
+ClassMethod ScoKpis() As %DynamicArray
+{
+    set out = [], defs = ##class(BasketOdds.Setup.KPIs).Definitions(), api = "SC.Core.API.KPI.KpiApiImpl"
+    // The query builders read their filters from %request: an empty one of their own.
+    new %request
+    set %request = ##class(%CSP.Request).%New()
+    set none = ##class(%ListOfDataTypes).%New()
+    set it = defs.%GetIterator()
+    while it.%GetNext(, .def) {
+        set k = {"name": (def.name), "label": (def.label), "cube": (def.deepseeKpiSpec.cube), "valueType": (def.deepseeKpiSpec.valueType)}
+        try {
+            set kpi = ##class(SC.Core.Analytics.KPI.KpiDefinition).%OpenId($classmethod(api, "GetKpiIdByName", def.name))
+            $$$ThrowOnError(..Mdx($classmethod(api, "ConstructKpiValueMdx", kpi, 0, none, none), .raw))
+            if k.valueType = "percentage" {
+                $$$ThrowOnError(..Mdx($classmethod(api, "constructKpiValueBaseMdx", kpi, 0, none, none), .base))
+                do k.%Set("value", $select(base: $fnumber(raw / base * 100, "", 0), 1: 0), "number"), k.%Set("raw", raw, "number"), k.%Set("base", base, "number")
+            } else {
+                do k.%Set("value", raw, "number")
+            }
+        } catch ex {
+            set k.error = ex.DisplayString()
+        }
+        do out.%Push(k)
+    }
+    quit out
+}
+
+/// One number from an MDX query.
+ClassMethod Mdx(mdx As %String, Output value As %Numeric) As %Status
+{
+    set value = 0, result = ##class(%DeepSee.ResultSet).%ExecuteDirect(mdx, , .sc)
+    quit:$$$ISERR(sc) sc
+    set value = +result.%GetOrdinalValue(1)
+    quit $$$OK
 }
 
 }

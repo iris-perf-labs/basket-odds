@@ -10,7 +10,7 @@ XData Cube [ XMLNamespace = "http://www.intersystems.com/deepsee" ]
 <cube name="BOShelfLife" displayName="Stock by shelf life (Basket Odds)" sourceClass="SC.Data.ProductInventory" countMeasureName="%COUNT" disabled="false">
   <dimension name="shelf" displayName="Shelf life" hasAll="false" type="data">
     <hierarchy name="H1">
-      <level name="status" displayName="Shelf life" sourceExpression="##class(BasketOdds.Cube.Fn).Shelf(%source.expirationDate)"/>
+      <level name="status" displayName="Shelf life" sourceExpression="##class(BasketOdds.Cube.Fn).Label(##class(BasketOdds.Cube.Fn).Shelf(%source.expirationDate))"/>
     </hierarchy>
   </dimension>
   <dimension name="store" displayName="Can ship to a store" hasAll="false" type="data">

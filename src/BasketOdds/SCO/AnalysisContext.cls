@@ -94,7 +94,7 @@ Method Ask(question As %String) As %String
         "onTimeHelps": f.gain >= 1,
         "onTrack": f.chance >= 0.9,
         "canMakeIt": f.todo '[ "Too late",
-        "critical": f.risk = "critical",
+        "critical": $zconvert(f.risk, "L") = "critical",
         : "")
     if yes = "" { $$$ThrowStatus($$$ERROR($$$GeneralError, "Unknown question " _ question)) }
     set ..answer = $select(yes: "yes", 1: "no")
@@ -123,7 +123,7 @@ ClassMethod Text(code As %String, f As %DynamicObject) As %String
         "act": f.todo,
         "lower": f.todo,
         "protect": f.action,
-        "watch": "Watch zone " _ f.zone _ ": peak " _ f.peak _ "% at " _ $extract(f.peakHour, 1, 16) _ ", check again at the next forecast.",
+        "watch": "Watch the " _ ##class(BasketOdds.Cube.Fn).Label(f.zone) _ " zone: peak " _ f.peak _ "% at " _ $extract(f.peakHour, 1, 16) _ ", check again at the next forecast.",
         : "Not raised by Basket Odds: review manually.")
     quit $extract(text, 1, 128)
 }

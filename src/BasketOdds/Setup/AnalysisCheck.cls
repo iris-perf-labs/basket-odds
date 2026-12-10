@@ -27,7 +27,8 @@ ClassMethod Run() As %Status
             set f = ##class(BasketOdds.SCO.AnalysisContext).Facts(rs.triggerObjectId, rs.impactedObjectType, rs.impactedObjectId, rs.uid)
             set code = ..Expected(f)
             set expect(rs.uid) = $listbuild(rs.ID, f.kind, ##class(BasketOdds.SCO.AnalysisContext).Text(code, f), code)
-            set count(f.kind) = $get(count(f.kind)) + 1
+            set count(f.kind) = $get(count(f.kind)) + 1, count("code", code) = $get(count("code", code)) + 1
+            set:(f.kind="humidity")&&($zconvert(f.risk, "L")="critical") count("critical") = $get(count("critical")) + 1
             set n = n + 1
             // SCO analyses a new issue by itself and Upsert asks again when the
             // numbers change; ask here only for an issue with no analysis yet.
@@ -35,6 +36,8 @@ ClassMethod Run() As %Status
             $$$ThrowOnError(##class(BasketOdds.SCO.Issues).Analyse(rs.uid, item))
         }
         if n = 0 { $$$ThrowStatus($$$ERROR($$$GeneralError, "No open Basket Odds issue names " _ item)) }
+        // A critical spell must end in "protect": the tree cannot quietly send every spell to "watch".
+        if $get(count("critical")) && '$get(count("code", "protect")) { $$$ThrowStatus($$$ERROR($$$GeneralError, count("critical") _ " critical spells and no analysis recommends protecting the zone")) }
         // SCO's queue starts one analysis every CallInterval seconds (30).
         $$$ThrowOnError(..WaitAll(.expect, 30 * n + 120))
 
@@ -79,7 +82,8 @@ ClassMethod Expected(f As %DynamicObject) As %String
         quit $select(f.chance >= 0.9: "keep", f.todo [ "Too late": "lower", 1: "act")
     }
     if f.kind = "humidity" {
-        quit $select(f.risk = "critical": "protect", 1: "watch")
+        // The spell says "Critical"; a case-sensitive compare sent every spell to "watch" once.
+        quit $select($zconvert(f.risk, "L") = "critical": "protect", 1: "watch")
     }
     quit "other"
 }

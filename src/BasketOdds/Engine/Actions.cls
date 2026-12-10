@@ -406,8 +406,9 @@ ClassMethod FromSuggestion(kind As %String, ref As %String, supplierGiven As %Bo
         set day = $zdateh($piece(ref, "|"), 3, , , , , , , ""), what = $piece(ref, "|", 2)
         if (day '= "") && (day > asOf) && (day <= (asOf + 7)) && (",receive,pick,calls,expired,kits," [ ("," _ what _ ",")) && ($length(ref, "|") = 2) && (what '= "") {
             set found = 1, a.arriveBy = day
-            set a.effect = $case(what, "receive": "Deliveries due received at the dock", "pick": "Store orders picked from the pick list",
-                "calls": "Suppliers with late deliveries called", : "Short-dated lots moved to the kit bench") _ ", " _ $zdate(day, 3) _ "."
+            set a.effect = $case(what, "receive": "Deliveries received at the dock", "pick": "Store orders picked from the pick list",
+                "calls": "Suppliers with late deliveries called", "expired": "Expired lots pulled off the shelf",
+                : "Short-dated lots moved to the kit bench") _ " for " _ $zdate(day, 3) _ "."
         }
     } elseif kind = "chase" {
         &sql(SELECT supplierId, estimatedTimeOfArrival, committedTimeOfArrival, actualTimeOfArrival INTO :sup, :eta, :com, :act

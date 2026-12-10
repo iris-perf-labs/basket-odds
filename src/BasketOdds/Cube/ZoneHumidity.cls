@@ -8,7 +8,7 @@ XData Cube [ XMLNamespace = "http://www.intersystems.com/deepsee" ]
 <cube name="BOZoneHumidity" displayName="Warehouse humidity by zone (Basket Odds)" sourceClass="BasketOdds.Data.ZoneHumidity" countMeasureName="%COUNT" disabled="false">
   <dimension name="zone" displayName="Zone" hasAll="false" type="data">
     <hierarchy name="H1">
-      <level name="code" displayName="Zone" sourceProperty="zoneCode"/>
+      <level name="code" displayName="Zone" sourceExpression="##class(BasketOdds.Cube.Fn).Label(%source.zoneCode)"/>
     </hierarchy>
   </dimension>
   <dimension name="risk" displayName="Humidity risk" hasAll="false" type="data">

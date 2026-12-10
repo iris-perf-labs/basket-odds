@@ -259,7 +259,9 @@ ClassMethod Users(replaceDefaults As %Boolean = 1) As %Status
     // Installs before this version gave the reader role INSERT and UPDATE: take them back.
     do ##class(%SQL.Statement).%ExecDirect(, "REVOKE INSERT, UPDATE ON SCHEMA BasketOdds_Data FROM BasketOddsViewer")
     for sql = "GRANT SELECT ON SCHEMA SC_Data TO BasketOddsViewer", "GRANT SELECT ON SCHEMA BasketOdds_Data TO BasketOddsViewer",
-              "GRANT SELECT ON SCHEMA BasketOdds_BI TO BasketOddsViewer", "GRANT SELECT, INSERT, UPDATE ON SCHEMA BasketOdds_Data TO BasketOddsWriter" {
+              "GRANT SELECT ON SCHEMA BasketOdds_BI TO BasketOddsViewer", "GRANT SELECT, INSERT, UPDATE ON SCHEMA BasketOdds_Data TO BasketOddsWriter",
+              // SCO's KPI definitions and issue analyses: the app shows SCO's own KPI values and recommendations.
+              "GRANT SELECT ON SC_Core_Analytics_KPI.KpiDefinition TO BasketOddsViewer", "GRANT SELECT ON SC_Core_Data_Internal.IssueAnalysis TO BasketOddsViewer" {
         set rs = ##class(%SQL.Statement).%ExecDirect(, sql)
         if rs.%SQLCODE < 0 quit
     }
