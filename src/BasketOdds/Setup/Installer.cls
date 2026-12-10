@@ -32,6 +32,7 @@ ClassMethod Run(dataDir As %String, fromPackage As %Boolean = 0) As %Status
         $$$ThrowOnError(##class(BasketOdds.Setup.ActionsCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.PurchaseCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.UndoCheck).Run())
+        $$$ThrowOnError(##class(BasketOdds.Setup.ChaseCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.AuditCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.StockCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.ExplainCheck).Run())

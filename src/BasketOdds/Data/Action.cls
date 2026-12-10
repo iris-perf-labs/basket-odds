@@ -7,6 +7,10 @@
 ///   expedite  approved -> done (the delivery arrived)
 ///   discard   approved -> done (the lot is gone from the SCO stock)
 ///   humidity  done when someone closes the SCO issue with the check result
+///   chase     done when it is saved: a call to a supplier about a delivery,
+///             with what they said and, if they gave one, the new ETA written
+///             to the SCO delivery (the committed day stays, for the KPI);
+///             undo -> cancelled puts the old ETA back
 ///   any       rejected (not approved, with the reason) or cancelled
 ///   undo      approved -> cancelled, rejected -> withdrawn (the suggestion is
 ///             open again); always a new audit row, nothing is deleted
@@ -15,12 +19,13 @@ Class BasketOdds.Data.Action Extends %Persistent
 
 Property uid As %String(MAXLEN = 40) [ Required ];
 
-Property kind As %String(MAXLEN = 12, VALUELIST = ",buy,reduce,expedite,discard,humidity") [ Required ];
+Property kind As %String(MAXLEN = 12, VALUELIST = ",buy,reduce,expedite,discard,humidity,chase") [ Required ];
 
 Property status As %String(MAXLEN = 12, VALUELIST = ",approved,rejected,ordered,arrived,done,cancelled,withdrawn") [ Required ];
 
 /// What it acts on: purchase order line uid (reduce), delivery ref (expedite),
-/// lot uid (discard), spell uid (humidity), part|purchase number (buy).
+/// lot uid (discard), spell uid (humidity), part|purchase number (buy),
+/// supply shipment uid (chase).
 Property ref As %String(MAXLEN = 80);
 
 /// Odds run whose suggestion was approved.
@@ -39,6 +44,9 @@ Property keepUnits As %Integer;
 Property orderBy As %Date;
 
 Property arriveBy As %Date;
+
+/// chase: the delivery's ETA in SCO before the call, so an undo can put it back.
+Property previousDate As %Date;
 
 Property value As %Numeric(SCALE = 2);
 

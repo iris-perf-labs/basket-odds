@@ -1600,3 +1600,40 @@ para o nucleo; um periodo de atencao nao move nada). A checagem de lotes confere
 qty (1 unidade vem do primeiro lote, acima dele entra um segundo, nunca tira mais do que o lote tem) e
 recusa qty 0. O glossario do "?" tem os numeros novos (daysLate, asked, take, notCovered). O smoke
 confere a lista de atrasados, a zona dos lotes, a lista de separacao e a data planejada do rush.
+
+## Etapa 11 - o dia do Sam, bloco por bloco
+
+Fizemos um exercicio: montar a segunda-feira do Sam hora a hora com os dados reais e so deixar na
+tela o que serve a um problema do enunciado, vale para hoje ou esta semana e traz o dado para agir.
+O que o exercicio mostrou: os pedidos com data nesta semana estao bem; o problema sao os que ja
+passaram da data e so esperam ser separados. E a semana e de umidade e de chegadas.
+
+O que mudou:
+- A Today abre no proximo dia util depois dos dados (dados de sexta, plano de segunda) com tres
+  frases: o que despachar, que zona limpar antes das horas umidas e para quem ligar primeiro. Depois
+  vem o dia em blocos com horario sugerido (doca, umidade, expedicao, telefone, estoque) e, ao lado,
+  a semana de segunda a sexta com o link do dashboard do SCO.
+- Lista de separacao do dia (`wave` no `/board`, modulo `wave.py`): pedidos com data ate o dia do
+  despacho, atrasados primeiro, lotes do que vence antes, com 21 dias de validade contados do dia
+  do despacho (o dia 21 em si nao serve, como no `/lots/next`). Um pedido so recebe lote se sai
+  inteiro; senao diz o que falta e a proxima entrega. Sai com CSV e versao para imprimir.
+- Ligacao para fornecedor (acao `chase`): o Sam registra o que o fornecedor disse e, se ele deu,
+  o novo dia. O novo dia vai para a previsao da remessa no SCO; a data combinada fica, para o KPI de
+  pontualidade continuar medindo a promessa. Desfazer devolve a previsao antiga (ou apaga, se nao
+  havia). A remessa mostra a ultima ligacao.
+- A lista de ligacoes poe primeiro o fornecedor cuja remessa atrasada traz a peca que os pedidos do
+  dia esperam. Com os dados do concurso: 23 pedidos de segunda esperam Candy Canes de uma remessa
+  atrasada desde 8/12, e o Cocoa Ridge vai para o topo.
+- Umidade: uma linha por zona, so com os periodos que ainda valem no dia; o horario limite sai do
+  inicio do periodo critico. Compras e pedidos de entregar antes ficam agrupados por item.
+
+Conferencias: nova checagem de instalacao `ChaseCheck` (ligacao com dia novo muda a previsao e nao
+a data combinada, aparece no `/board`, desfazer devolve, remessa sem previsao volta a ficar sem, 6
+pedidos invalidos recusados). 7 testes pytest novos da lista de separacao (validade, dia 21, lote
+sem validade, atrasado contado do dia do despacho, pedido inteiro ou nada, lote nunca acima do que
+tem). Smoke confere a lista no `/board` e que o leitor nao liga.
+
+Furos achados na auditoria e corrigidos: pedidos com data de sexta a domingo ficavam fora da lista
+de segunda (eram 45); a tela quebrava ao recarregar depois de uma ligacao; remessas que vencem no
+fim de semana apareciam como "no prazo" na doca; periodos umidos de sexta apareciam como "agora" no
+plano de segunda.

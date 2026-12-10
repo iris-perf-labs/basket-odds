@@ -18,7 +18,9 @@ Parameter OPEN = ",approved,ordered,";
 /// Approves (decision "approve") or rejects ("reject") a suggestion of the
 /// newest odds run. kind: buy (ref "PART008|1"), reduce (purchase order line
 /// uid), expedite (delivery ref), discard (expired lot uid), humidity (spell
-/// uid; approve = close its issue with the check result in the note).
+/// uid; approve = close its issue with the check result in the note), chase
+/// (SCO supply shipment uid; approve = log the call, note = what the supplier
+/// said, change.eta = the new day they gave, written to the delivery in SCO).
 /// change (buy only): {units, supplier, orderBy} to approve a suggested
 /// purchase with another quantity, supplier or order day, or, with ref "new"
 /// and item, a purchase the run did not suggest. Both are measured in the
@@ -30,15 +32,22 @@ ClassMethod Decide(kind As %String, ref As %String, decision As %String, note As
         if '$SYSTEM.Security.Check(..#RESOURCE, "USE") {
             throw ##class(BasketOdds.API.Error).New(403, "Approving needs the " _ ..#RESOURCE _ " resource")
         }
-        if ",buy,reduce,expedite,discard,humidity," '[ ("," _ kind _ ",") {
-            throw ##class(BasketOdds.API.Error).New(400, "kind must be buy, reduce, expedite, discard or humidity")
+        if ",buy,reduce,expedite,discard,humidity,chase," '[ ("," _ kind _ ",") {
+            throw ##class(BasketOdds.API.Error).New(400, "kind must be buy, reduce, expedite, discard, humidity or chase")
+        }
+        if (kind = "chase") && (decision '= "approve") {
+            throw ##class(BasketOdds.API.Error).New(400, "A call is only logged: decision must be approve")
         }
         if (decision '= "approve") && (decision '= "reject") {
             throw ##class(BasketOdds.API.Error).New(400, "decision must be approve or reject")
         }
         set note = $zstrip(note, "<>W")
-        if ((decision = "reject") || (kind = "humidity")) && (note = "") {
-            throw ##class(BasketOdds.API.Error).New(400, $select(kind = "humidity": "note must say what the check found", 1: "note must say why it is rejected"))
+        if ((decision = "reject") || (kind = "humidity") || (kind = "chase")) && (note = "") {
+            throw ##class(BasketOdds.API.Error).New(400, $case(kind, "humidity": "note must say what the check found", "chase": "note must say what the supplier said", : "note must say why it is rejected"))
+        }
+        set eta = $select($isobject(change): $zstrip(change.eta, "<>W"), 1: "")
+        if (eta '= "") && (kind '= "chase") {
+            throw ##class(BasketOdds.API.Error).New(400, "eta can only change a chase")
         }
         if $length(note) > 500 {
             throw ##class(BasketOdds.API.Error).New(400, "note is limited to 500 characters")
@@ -64,6 +73,17 @@ ClassMethod Decide(kind As %String, ref As %String, decision As %String, note As
             } elseif kind = "buy" {
                 set action.origin = "suggested"
             }
+            if eta '= "" {
+                set day = $zdateh(eta, 3, , , , , , , "")
+                set asOf = ##class(BasketOdds.Config).AsOf()
+                if (day = "") || (eta '? 4N1"-"2N1"-"2N) {
+                    throw ##class(BasketOdds.API.Error).New(400, "eta must be a day as YYYY-MM-DD")
+                }
+                if (day <= asOf) || (day > (asOf + 90)) {
+                    throw ##class(BasketOdds.API.Error).New(400, "eta must be after " _ $zdate(asOf, 3) _ " and within 90 days")
+                }
+                set action.arriveBy = day
+            }
         }
         set dup = ..OpenFor(action.kind, action.ref, $select(kind = "buy": action.oddsRun, 1: ""))
         if dup '= "" {
@@ -71,7 +91,7 @@ ClassMethod Decide(kind As %String, ref As %String, decision As %String, note As
         }
         set action.uid = ..NewUid(kind)
         set:action.origin="planned" action.ref = action.partId _ "|new|" _ action.uid
-        set action.status = $case(decision, "reject": "rejected", : $select(kind = "humidity": "done", 1: "approved"))
+        set action.status = $case(decision, "reject": "rejected", : $select((kind = "humidity") || (kind = "chase"): "done", 1: "approved"))
         set action.note = note
         set action.decidedBy = $username
         set action.decidedAt = $zdatetime($horolog, 3)
@@ -92,6 +112,8 @@ ClassMethod Decide(kind As %String, ref As %String, decision As %String, note As
             // A spell whose action is to move the stock: the lots now sit in
             // the core, so the next run no longer counts them in the zone.
             $$$ThrowOnError(..MoveLots(action.ref, action.uid))
+        } elseif (kind = "chase") && (action.arriveBy '= "") {
+            $$$ThrowOnError(..SetEta(action.ref, action.arriveBy))
         }
         tcommit
         set started = 0
@@ -104,7 +126,19 @@ ClassMethod Decide(kind As %String, ref As %String, decision As %String, note As
     quit sc
 }
 
-/// Cancels an approved action that SCO does not show yet.
+/// Writes a new ETA on an SCO delivery, keeping its time of day; day "" clears
+/// it (an undo back to a delivery that had none). The committed day is not
+/// touched: the supplier stays measured against what it promised.
+ClassMethod SetEta(shipmentUid As %String, day As %Date) As %Status
+{
+    &sql(SELECT estimatedTimeOfArrival INTO :old FROM SC_Data.SupplyShipment WHERE uid = :shipmentUid)
+    quit:SQLCODE'=0 $$$ERROR($$$GeneralError, "No SCO delivery " _ shipmentUid)
+    set time = $piece(old, " ", 2)
+    set new = $select(day = "": "", 1: $zdate(day, 3) _ " " _ $select(time = "": "00:00:00", 1: time))
+    &sql(UPDATE SC_Data.SupplyShipment SET estimatedTimeOfArrival = :new WHERE uid = :shipmentUid)
+    quit $select(SQLCODE < 0: $$$ERROR($$$SQLError, SQLCODE, $get(%msg)), 1: $$$OK)
+}
+
 /// Moves to the core racks the lots a humid spell exposes, when the spell's
 /// corrective action is to move them there: the same rule that counted them
 /// (BasketOdds.Humidity.Assess, and the lot list of GET /board). The slot
@@ -170,6 +204,25 @@ ClassMethod Undo(uid As %String, note As %String) As BasketOdds.Data.Action
     }
     if action.status = "approved" {
         quit ..Cancel(uid, note)
+    }
+    if (action.kind = "chase") && (action.status = "done") {
+        // Puts the old ETA back, unless the delivery changed since.
+        if action.arriveBy '= "" {
+            set ref = action.ref
+            &sql(SELECT estimatedTimeOfArrival INTO :now FROM SC_Data.SupplyShipment WHERE uid = :ref)
+            if (SQLCODE '= 0) || (##class(BasketOdds.Cube.Fn).Day(now) '= action.arriveBy) {
+                throw ##class(BasketOdds.API.Error).New(409, uid _ " cannot be undone: the delivery's ETA in SCO changed since the call")
+            }
+        }
+        tstart
+        set sc = ..Move(action, "cancelled", "Call undone: " _ note, $username)
+        set:$$$ISOK(sc)&&(action.arriveBy'="") sc = ..SetEta(action.ref, action.previousDate)
+        if $$$ISERR(sc) {
+            trollback 1
+            $$$ThrowStatus(sc)
+        }
+        tcommit
+        quit action
     }
     if action.status = "rejected" {
         if (action.kind = "buy") && (..OpenFor(action.kind, action.ref, action.oddsRun) '= "") {
@@ -322,6 +375,15 @@ ClassMethod FromSuggestion(kind As %String, ref As %String, supplierGiven As %Bo
             set:SQLCODE=0 a.value = $fnumber(qty * cost, "", 2)
             set a.effect = "Expired on " _ $zdate(##class(BasketOdds.Cube.Fn).Day(exp), 3) _ ": still counted as stock in SCO."
         }
+    } elseif kind = "chase" {
+        &sql(SELECT supplierId, estimatedTimeOfArrival, committedTimeOfArrival, actualTimeOfArrival INTO :sup, :eta, :com, :act
+             FROM SC_Data.SupplyShipment WHERE uid = :ref)
+        if (SQLCODE = 0) && ((act = "") || (##class(BasketOdds.Cube.Fn).Day(act) > asOf)) {
+            &sql(SELECT SUM(quantityShipped) INTO :units FROM SC_Data.SupplyShipmentLine WHERE supplyShipmentId = :ref)
+            set found = 1, a.supplierId = sup, a.units = +$get(units), a.previousDate = ##class(BasketOdds.Cube.Fn).Day(eta)
+            set comDay = ##class(BasketOdds.Cube.Fn).Day(com)
+            set a.effect = "Committed for " _ $select(comDay = "": "no day", 1: $zdate(comDay, 3)) _ ", ETA in SCO " _ $select(a.previousDate = "": "none", 1: $zdate(a.previousDate, 3)) _ "."
+        }
     } elseif kind = "humidity" {
         set spell = ##class(BasketOdds.Data.HumiditySpell).UidIndexOpen(ref)
         if $isobject(spell) {
@@ -390,6 +452,9 @@ ClassMethod ChangeNote(a As BasketOdds.Data.Action, note As %String) As %String
 {
     if a.origin = "planned" {
         quit $extract("Not suggested by the run: " _ a.units _ " units of " _ a.partId _ " from " _ a.supplierId _ ", order by " _ $zdate(a.orderBy, 3) _ "." _ $select(note = "": "", 1: " " _ note), 1, 500)
+    }
+    if (a.kind = "chase") && (a.arriveBy '= "") {
+        quit $extract("ETA " _ $select(a.previousDate = "": "none", 1: $zdate(a.previousDate, 3)) _ " -> " _ $zdate(a.arriveBy, 3) _ ". " _ note, 1, 500)
     }
     quit:a.origin'="adjusted" note
     set was = $listfromstring(a.suggested, "|"), changes = ""

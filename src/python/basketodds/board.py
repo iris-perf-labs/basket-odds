@@ -10,6 +10,8 @@ import datetime
 import json
 from collections import defaultdict
 
+from .wave import next_work_day, wave
+
 H0 = datetime.date(1840, 12, 31)
 
 
@@ -130,6 +132,12 @@ def board(query, as_of_h):
             "SELECT l.supplyShipmentId, l.purchaseOrderId, l.purchaseOrderLineId, l.productId, l.quantityShipped "
             "FROM SC_Data.SupplyShipmentLine l ORDER BY l.supplyShipmentId, l.lineNumber"):
         ship_lines[sid].append({"po": poid or "", "line": pol or "", "item": pid, "units": _f(qty)})
+    # The newest call logged on each delivery (action kind chase, not undone).
+    calls = {}
+    for u, ref, by, at, note, new in query(
+            "SELECT uid, ref, decidedBy, decidedAt, note, arriveBy FROM BasketOdds_Data.Action "
+            "WHERE kind = 'chase' AND status = 'done' ORDER BY ID"):
+        calls[ref] = {"uid": u, "by": by or "", "at": _d(at), "note": note or "", "eta": _d(new)}
     inbound = []
     for uid, sid, st, eta, com, req, act in query(
             "SELECT uid, supplierId, status, CAST(estimatedTimeOfArrival AS DATE), CAST(committedTimeOfArrival AS DATE), "
@@ -141,7 +149,8 @@ def board(query, as_of_h):
         com, req, eta = _d(com), _d(req), _d(eta)
         late = (datetime.date.fromisoformat(as_of) - datetime.date.fromisoformat(com)).days if com and com < as_of else 0
         inbound.append({"shipment": uid, "supplier": sid, "status": st or "", "eta": eta, "committed": com,
-                        "requested": req, "daysLate": late, "lines": ship_lines.get(uid, [])})
+                        "requested": req, "daysLate": late, "lines": ship_lines.get(uid, []),
+                        "lastCall": calls.get(uid)})
     out["inbound"] = inbound
 
     # Where each lot sits: our slotting (BasketOdds_Data.LotSlot), default by
@@ -153,6 +162,32 @@ def board(query, as_of_h):
                        "s.zoneCode, s.reason FROM SC_Data.ProductInventory i "
                        "LEFT JOIN BasketOdds_Data.LotSlot s ON s.lotUid = i.uid "
                        "WHERE i.quantity > 0 ORDER BY i.productId, i.expirationDate, i.uid")]
+
+    # What each open order still has to ship (baskets by product), and the pick
+    # list for the next shipping day: late orders first, then those due that day.
+    shipped = defaultdict(int)
+    for line, qty in query("SELECT %EXACT(salesOrderLineId), SUM(quantityShipped) FROM SC_Data.SalesShipmentLine "
+                           "GROUP BY %EXACT(salesOrderLineId)"):
+        shipped[line] = int(_f(qty))
+    open_ids = {o["id"] for o in out["orders"]}
+    lines = defaultdict(lambda: defaultdict(int))
+    for so, line, pid, qty in query("SELECT salesOrderId, uid, productId, quantity FROM SC_Data.SalesOrderLine"):
+        rest = int(_f(qty)) - shipped[line]
+        if so in open_ids and rest > 0:
+            lines[so][pid] += rest
+    for o in out["orders"]:
+        o["lines"] = [{"product": p, "baskets": b} for p, b in sorted(lines[o["id"]].items())]
+    bom = defaultdict(list)
+    for pid, item, qty in query("SELECT productId, itemId, quantity FROM SC_Data.BOM "
+                                "WHERE isAlternate IS NULL OR isAlternate = 0 ORDER BY productId, itemId"):
+        bom[pid].append((item, _f(qty)))
+    ship_day = next_work_day(as_of)
+    todo = [{"id": o["id"], "customer": o["customer"], "due": o["due"], "late": o["late"],
+             "lines": dict(lines[o["id"]])}
+            for o in out["orders"] if lines[o["id"]] and o["due"] and o["due"] <= ship_day.isoformat()]
+    # Orders due on the shipping day or before (late by then, weekend included) ship first.
+    out["wave"] = wave(todo, dict(bom), [{"lot": x["lot"], "item": x["item"], "units": x["units"],
+                                          "expires": x["expires"], "zone": x["zone"]} for x in out["lots"]], ship_day)
 
     # Revenue by basket: shipped (closed orders) and still open, with the part at risk.
     p_on = {o: (lt, p) for o, lt, p in query(

@@ -212,7 +212,7 @@ function todoText(r) {
 }
 
 /* ---------- state: what the API says was decided ---------- */
-const KIND = { buy: "Purchase", reduce: "Reduce", expedite: "Deliver sooner", discard: "Write-off", humidity: "Humidity", order: "Promise" };
+const KIND = { buy: "Purchase", reduce: "Reduce", expedite: "Deliver sooner", discard: "Write-off", humidity: "Humidity", chase: "Call", order: "Promise" };
 const KEYOF = { buy: "buy:", humidity: "hum:", expedite: "exp:", discard: "dis:", reduce: "red:" };
 const LIVE = ["approved", "ordered", "arrived", "done", "rejected"];
 const decisions = {};
@@ -226,7 +226,7 @@ D.decided.forEach(a => {
 });
 const groupDecided = refs => refs.length && refs.every(r => decisions[r]) ? decisions[refs[0]] : null;
 const tracked = D.decided.filter(a => a.kind === "buy" && ["approved", "ordered", "arrived", "done"].includes(a.status));
-const whatOf = a => a.kind === "discard" ? `Write off ${n0(a.units)} ${part(a.item)}` : a.kind === "buy" ? `Order ${n0(a.units)} ${part(a.item)} from ${sup(a.supplier)}` : a.kind === "reduce" ? `Reduce ${part(a.item)} with ${sup(a.supplier)} to ${n0(a.keep)} units` : a.kind === "expedite" ? `Ask ${sup(a.supplier)} to deliver ${n0(a.units)} ${part(a.item)} sooner` : `${KIND[a.kind] || a.kind}: ${fixText(a.effect)}`;
+const whatOf = a => a.kind === "discard" ? `Write off ${n0(a.units)} ${part(a.item)}` : a.kind === "buy" ? `Order ${n0(a.units)} ${part(a.item)} from ${sup(a.supplier)}` : a.kind === "reduce" ? `Reduce ${part(a.item)} with ${sup(a.supplier)} to ${n0(a.keep)} units` : a.kind === "expedite" ? `Ask ${sup(a.supplier)} to deliver ${n0(a.units)} ${part(a.item)} sooner` : a.kind === "chase" ? `Called ${sup(a.supplier)} about delivery ${String(a.ref || "").slice(0, 8)}${a.arriveBy ? ": new ETA " + fd(a.arriveBy) : ""}` : `${KIND[a.kind] || a.kind}: ${fixText(a.effect)}`;
 const history = D.decided.map(a => ({ uid: a.uid, kind: a.kind, status: a.status, what: whatOf(a), note: a.note, by: a.decidedBy, at: a.decidedAt.slice(0, 16), issue: a.scoIssue, a }))
   .concat(D.promised.map(o => ({ uid: o.uid, kind: "order", status: o.status === "cancelled" ? "cancelled" : "promised", what: `Promise ${n0(o.baskets)} ${prod(o.product)} to ${store(o.customer)} by ${fd(o.by)}`, note: o.note, by: o.createdBy, at: String(o.createdAt).slice(0, 16), issue: o.uid, o })))
   .sort((x, y) => (x.at < y.at ? 1 : -1));
@@ -285,7 +285,6 @@ const buyKey = b => "buy:" + b.item + "|" + b.purchase;
 /* The decisions of the day, in the order of the contest's three problems: late suppliers
    (with the purchases and cuts), expiring stock, humidity; then promised orders at risk.
    Each one carries what Sam needs to act on it: purchase order and line, lot and zone. */
-const GROUPS_TODAY = [["sup", "Late suppliers and purchases"], ["stock", "Expiring stock"], ["hum", "Humidity"], ["ord", "Promised store orders"]];
 function humItem(s) {
   const exp = s.exposedLots || [], n = exp.length || s.lots, units = exp.length ? sum(exp, l => l.units) : s.units;
   const move = s.riskLevel === "Critical" && s.zoneCode !== "CORE" && /^Move /.test(s.action), dry = s.riskLevel === "Critical" && !move;
@@ -293,7 +292,7 @@ function humItem(s) {
   return {
     key: "hum:" + s.uid, group: "hum", posts: [{ kind: "humidity", ref: s.uid }], done: decisions["hum:" + s.uid], kind: "humidity", icon: "humidity", tone: s.riskLevel === "Critical" ? "crit" : "warn",
     title: move ? `Move ${n} lots from the ${zone} to the core racks` : dry ? `Dry the ${zone}: dehumidifier on, doors closed` : `Check ${n} lots in the ${zone}`,
-    sub: `${s.categories}, humidity up to ${s.peakHumidity}% ${when}${move ? "" : dry ? "; the core racks are humid too" : `, under the ${s.criticalAbove}% action limit`}`,
+    sub: `${s.categories}, humidity up to ${s.peakHumidity}% ${when}${move ? `; the core racks stay dry enough for ${s.categories.toLowerCase()}` : dry ? (s.zoneCode === "CORE" ? "" : "; moving them would not help, the core racks get too humid for them as well") : `, under the ${s.criticalAbove}% action limit`}`,
     skip: `${n0(units)} units sit at up to ${s.peakHumidity}%, against a ${s.criticalAbove}% limit for ${s.limitCategory.toLowerCase()}.`,
     impact: n0(units), impactL: "units exposed", due: days(AS, s.startHour) <= 0 ? "Now" : fdw(s.startHour), noteNeeded: true, okLabel: move ? "Mark moved" : "Mark checked", safe: false,
     stats: [["Peak humidity", s.peakHumidity + "%", fh(s.peakHour)], ["Window", s.hours + " h", fh(s.startHour) + " to " + fh(s.endHour)], ["Lots", n, n0(units) + " units"], ["Limits", s.warnAbove + "% / " + s.criticalAbove + "%", "watch / act, " + s.limitCategory.toLowerCase()]],
@@ -336,7 +335,7 @@ function items() {
     table: { head: ["Lot", "Item", "Units", "Expired", "Where"], rows: dis.map(x => [short(x.lot), part(x.item), n0(x.units), fd(x.expires), lotZone(x.lot)]) },
     why: ["Pull each lot by item and expiry date on the label; the lot code is the start of its SCO inventory id.", "Expired lots cannot ship. Basket Odds already leaves them out; the write-off fixes SCO too.", "Value at the average unit cost paid on purchase orders."],
   });
-  D.spells.filter(s => String(s.startHour).slice(0, 10) <= NEXTWORK).forEach(s => out.push(humItem(s)));
+  humZoneItems().forEach(it => out.push(it));
   promised.filter(o => o.status === "atRisk").forEach(o => out.push({
     key: "ord:" + o.uid, group: "ord", kind: "order", icon: "goals", tone: "serious", promise: o,
     title: `Promised order at risk: ${n0(o.baskets)} ${prod(o.product)} for ${store(o.customer)}`, sub: `Ships ${fd(o.by)}. ${fixText(o.todo)}`,
@@ -515,8 +514,8 @@ const revenueAtRisk = () => sum(M.revenue, r => r.atRisk);
 /* Five steps through the screens a first visitor should see; each "Show me" opens the
    next one. Closed once, it stays closed in this browser. */
 const TOUR = [
-  ["Sam's Monday", "One line per contest problem, then the decisions grouped the same way.", () => go("today"), ".brief",
-    "Late suppliers, expiring stock, humidity and store orders, one line each. Below, each decision carries what you need to act: purchase order, lot and zone. Approve saves it, writes the audit trail and the SCO issue."],
+  ["Sam's Monday", "Three things to do first, then the day in order.", () => go("today"), ".brief",
+    "The app opens on the next working day after the data: the late orders to ship, the humid zone to clear before the wet hours, the supplier to call first. Below, the day block by block (dock, shipping, phone, humidity, stock), each line with the lot, zone or purchase order to act on."],
   ["Task 1: late suppliers", "Deliveries past the committed day, and the on-time KPI.", () => go("inbound"), "#main .kpis",
     "Every delivery not received yet, against the day the supplier committed to, with what to say on the call. The On-time KPI tab is the SCO cube and Business KPIs, against the committed and the requested day."],
   ["Task 2: next lot", "The lot to pick first, from the REST API.", () => { tab.expiry = "pick"; go("expiry"); }, "#main section.panel",
@@ -524,7 +523,7 @@ const TOUR = [
   ["Task 3: humidity", "Forecast per zone, an SCO issue per humid spell.", () => go("humidity"), ".zonecards",
     "Open-Meteo through an SCO Data Integration pipeline, estimated per zone, against each product's limit. Every humid spell is an SCO issue with what to do and the lots it exposes."],
   ["Task 4: the dashboard", "The warehouse KPIs on one screen, here and in SCO.", () => go("today"), "#wkpis",
-    "Supplier on time, late store orders, stock not store ready and revenue by basket. The link below them opens the same KPIs as an SCO dashboard (IRIS BI). Promise an order and Proof show what else the simulation does."],
+    "Supplier on time, late store orders, stock not store ready and humid spells to act on. The week panel links to the same KPIs as an SCO dashboard (IRIS BI). Promise an order and Proof show what else the simulation does."],
 ];
 function tourOff() { try { return localStorage.getItem("bo.tour") === "off"; } catch (e) { return false; } }
 let tourPlace = null;
@@ -590,60 +589,157 @@ function lateRow(x) {
     <div><div class="t">${esc(sup(x.supplier))}: ${esc(shipWhat(x))}</div><div class="s">${esc(shipPOs(x) || "No purchase order on the shipment")}, committed ${fd(x.committed)}${x.eta ? ", expected " + fd(x.eta) : ""}</div></div>
     <div class="impact"><b>${x.daysLate ? x.daysLate + " d" : fd(x.committed)}</b><span>${x.daysLate ? "late" : "due"}</span></div></div>`;
 }
+/* The day Sam works on: the next working day after the data (Friday's data, Monday's plan). */
+const DAYL = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const dayName = s => DAYL[dt(s).getDay()];
+const WAVE = M.wave || { shipDay: NEXTWORK, minDays: 21, orders: [], parts: [] };
+const waveOk = () => WAVE.orders.filter(o => o.complete), waveWait = () => WAVE.orders.filter(o => !o.complete);
+/* The next delivery that brings a part, for an order that waits for stock. */
+const nextIn = item => INB.filter(x => x.lines.some(l => l.item === item)).map(x => x.eta || x.committed).filter(Boolean).sort()[0];
+/* Suppliers to call, the one whose delays cost the most baskets first. */
+const callList = () => M.suppliers.map(s => ({ s, late: lateNow().filter(x => x.supplier === s.id) })).filter(r => r.late.length).sort((a, b) => b.s.lateBaskets - a.s.lateBaskets || b.late.length - a.late.length);
+const arriving = () => INB.filter(x => String(x.eta || x.committed || "").slice(0, 10) === NEXTWORK);
+const workWeek = () => { const out = []; let d = NEXTWORK; while (out.length < 5) { if (dt(d).getDay() % 6) out.push(d); d = addDays(d, 1); } return out; };
+const hourOf = s => String(s).slice(11, 16);
+/* Humidity, one line per zone: the spells of a zone until the end of the next working day,
+   checked or moved together (each one is still its own SCO issue). */
+function humZoneItems() {
+  const by = {};
+  // Spells that are over before the working day (Friday's, the weekend's) stay on the Humidity page with their SCO issue.
+  D.spells.filter(s => String(s.startHour).slice(0, 10) <= NEXTWORK && String(s.endHour).slice(0, 10) >= NEXTWORK).forEach(s => (by[s.zoneCode] = by[s.zoneCode] || []).push(s));
+  return ["DOCK", "PERIM", "CORE"].filter(z => by[z]).map(z => {
+    const list = by[z].sort((a, b) => (a.startHour < b.startHour ? -1 : 1));
+    const top = list.slice().sort((a, b) => (b.riskLevel === "Critical") - (a.riskLevel === "Critical") || b.peakHumidity - a.peakHumidity)[0];
+    const it = humItem(top), open = list.filter(s => !decisions["hum:" + s.uid]);
+    const crit = list.find(s => s.riskLevel === "Critical");
+    const lots = {}; list.forEach(s => (s.exposedLots || []).forEach(l => { lots[l.lot] = l; }));
+    it.spell = crit || top; it.key = "humz:" + z; it.posts = open.map(s => ({ kind: "humidity", ref: s.uid }));
+    it.done = open.length ? null : decisions["hum:" + list[0].uid];
+    it.lots = Object.values(lots);
+    // A spell already running when the working day starts (it began over the weekend) is first thing.
+    it.firstThing = !!crit && String(crit.startHour).slice(0, 10) < NEXTWORK;
+    it.deadline = crit && days(AS, crit.startHour) > 0 ? (it.firstThing ? NEXTWORK + " 07:00:00" : crit.startHour) : null;
+    if (list.length > 1) it.sub = list.map(s => `${days(AS, s.startHour) <= 0 ? "Now" : fh(s.startHour)}: up to ${s.peakHumidity}%${s.riskLevel === "Critical" ? ", over the " + s.criticalAbove + "% limit" : ", under the " + s.criticalAbove + "% limit"}`).join(". ");
+    if (it.deadline) it.due = it.firstThing ? "first thing" : "by " + hourOf(it.deadline);
+    it.why = [...new Set(list.map(s => s.action))].concat([`${list.length} SCO issue${list.length > 1 ? "s" : ""} (${list.map(s => s.uid).join(", ")}): marking it closes ${list.length > 1 ? "them" : "it"} with your note.`, "Hourly forecast for the warehouse, estimated per zone: the dock opens for every truck, the core is far from the doors."]);
+    return it;
+  }).sort((a, b) => String(a.deadline || "9").localeCompare(String(b.deadline || "9")));
+}
+
+/* ===== Today: Sam's next working day ===== */
 function renderToday() {
   const all = items(), open = all.filter(i => !i.done), done = all.filter(i => i.done);
-  const share = S.ordersOnTime / S.openOrders, late = lateNow(), soon = dueSoon();
-  const spells = D.spells.filter(s => String(s.startHour).slice(0, 10) <= NEXTWORK), worst = spells.slice().sort((a, b) => b.peakHumidity - a.peakHumidity)[0];
-  const atRiskOrder = promised.find(o => o.status === "atRisk"), dis = D.shelf.discardNow, nr = notReady();
+  const DAY = dayName(NEXTWORK), late = lateNow(), arr = arriving();
+  const ok = waveOk(), wait = waveWait(), okLate = ok.filter(o => o.late).length, lateAll = WAVE.orders.filter(o => o.late).length;
+  const waitItems = [...new Set(wait.flatMap(o => o.short.map(x => x.item)))], waitParts = waitItems.map(part).join(", "), waitNext = waitItems.map(nextIn).sort().slice(-1)[0];
+  /* A supplier whose late delivery carries what Monday's waiting orders miss goes first. */
+  const holds = r => r.late.flatMap(x => x.lines.map(l => l.item)).filter(i => waitItems.includes(i));
+  const calls = callList().map(r => ({ ...r, holds: [...new Set(holds(r))] })).sort((a, b) => (b.holds.length > 0) - (a.holds.length > 0));
+  const waitFor = item => wait.filter(o => o.short.some(x => x.item === item)).length;
+  const hum = all.filter(i => i.group === "hum"), humOpen = hum.filter(i => !i.done);
+  const firstHum = humOpen.filter(i => i.deadline).sort((a, b) => (a.deadline < b.deadline ? -1 : 1))[0] || humOpen[0];
+  const sp = supRows().filter(s => s.delivered > 0), worstSup = sp.slice().sort((a, b) => a.com - b.com)[0] || { name: "none yet", com: 0 };
+  const nr = notReady(), crit7 = D.spells.filter(s => s.riskLevel === "Critical" && !decisions["hum:" + s.uid] && String(s.endHour).slice(0, 10) >= AS);
   const row = it => { const d = it.done; return `<div class="row" data-k="${esc(it.key)}">${icon(it.icon, d ? "good" : it.tone)}
     <div><div class="t">${esc(it.title)}</div><div class="s">${esc(it.sub)}</div></div>
     <div class="impact"><b>${esc(it.impact)}</b><span>${esc(it.impactL)}</span></div>
     <div class="rowacts">${d ? chip(d.status === "rejected" ? "info" : "good", d.status === "rejected" ? "Rejected" : d.status === "done" ? "Done" : "Approved") : it.kind === "order" ? `<button class="btn sm" data-ok>Open</button>` : it.noteNeeded ? chip(it.tone, it.due) : `<button class="btn pri sm" data-ok${DIS}>${it.rowLabel || it.okLabel}</button>`}</div></div>`; };
-  const safeOnes = open.filter(i => i.safe);
-  const hello = new Date().getHours() < 12 ? "Good morning" : new Date().getHours() < 18 ? "Good afternoon" : "Good evening";
-  const weekend = NEXTWORK > addDays(AS, 1);
-  const groups = GROUPS_TODAY.map(([g, label]) => { const list = open.filter(i => i.group === g); return list.length ? `<div class="grp-h">${esc(label)} <span>${list.length}</span></div>${list.map(row).join("")}` : ""; }).join("");
-  main.innerHTML = head(`${hello}, ${esc(ME.user[0].toUpperCase() + ME.user.slice(1))}`, `${fdw(AS)}. ${open.length ? `${open.length} things to decide${weekend ? " before the weekend" : " today"}.` : "Nothing waits for you."}`) + (CAN ? "" : `<div class="ro">Signed in as a viewer: every screen reads, nothing can be approved or saved.</div>`) + `
+  /* Purchases and changes, one heading per item so the options for one part sit together. */
+  const supItems = open.filter(i => i.group === "sup"), byPart = {};
+  supItems.forEach(i => { const p = (i.buy && i.buy.item) || (i.posts[0] && i.posts[0].kind === "expedite" && (D.suggestions.expedite.find(x => x.ref === i.posts[0].ref) || {}).item) || "other"; (byPart[p] = byPart[p] || []).push(i); });
+  const supHtml = Object.entries(byPart).map(([p, list]) => p === "other" ? list.map(row).join("") : `<div class="sub-h">${esc(part(p))}: ${list.length} option${list.length > 1 ? "s" : ""}, pick what the supplier can do</div>${list.map(row).join("")}`).join("");
+  const callRow = r => { const called = r.late.filter(x => x.lastCall).length, worst = r.late[0];
+    return `<div class="row" data-sup="${esc(r.s.id)}">${icon("truck", called === r.late.length ? "good" : worst.daysLate > 3 ? "crit" : "serious")}
+    <div><div class="t">Call ${esc(r.s.name)}: ${r.late.length} ${r.late.length > 1 ? "deliveries" : "delivery"} late, up to ${worst.daysLate} days</div><div class="s">${r.holds.length ? `<b>It brings ${esc(r.holds.map(i => part(i) + " for " + waitFor(i) + " orders waiting " + DAY).join(", "))}.</b> ` : ""}${esc(r.late.map(x => shipPOs(x) || "shipment " + short(x.shipment)).slice(0, 3).join(", "))}${r.late.length > 3 ? " and more" : ""}. ${pct(r.s.delivered ? r.s.onTimeCommitted / r.s.delivered : 0)} on time vs committed.</div></div>
+    <div class="impact"><b>${n0(r.s.lateBaskets)}</b><span>baskets late by its delays</span></div>
+    <div class="rowacts">${called ? chip(called === r.late.length ? "good" : "info", `${called} of ${r.late.length} called`) : `<button class="btn pri sm" data-call${DIS}>Call</button>`}</div></div>`; };
+  const block = (time, title, sub, body, id) => `<div class="blk"${id ? ` id="${id}"` : ""}><div class="blk-h"><span class="tm">${time}</span><div><h3>${title}</h3>${sub ? `<div class="sub">${sub}</div>` : ""}</div></div>${body}</div>`;
+  const stockOpen = open.filter(i => i.group === "stock"), ordOpen = open.filter(i => i.group === "ord");
+  const expW = M.lots.filter(l => { const e = String(l.expires || "").slice(0, 10); return e && e >= AS && e <= workWeek()[4]; });
+  const week = workWeek().map(d => {
+    const inb = INB.filter(x => String(x.eta || x.committed || "").slice(0, 10) === d).length;
+    const exp = M.lots.filter(l => String(l.expires || "").slice(0, 10) === d).length;
+    const ords = d === NEXTWORK ? WAVE.orders : D.orders.filter(o => o.due === d), hs = D.spells.filter(s => String(s.startHour).slice(0, 10) <= d && String(s.endHour).slice(0, 10) >= d);
+    const hc = hs.filter(s => s.riskLevel === "Critical"), inFc = M.humidityHours.some(h => h.hour.slice(0, 10) === d);
+    const humTxt = !inFc ? "beyond the forecast" : hc.length ? `act: ${hc.map(s => ZSHORT[s.zoneCode].toLowerCase() + " " + s.peakHumidity + "%").join(", ")}` : hs.length ? "watch" : "fine";
+    return `<div class="wd${d === NEXTWORK ? " on" : ""}"><b>${DOW[dt(d).getDay()]} ${dt(d).getDate()}</b><span>${inb} ${inb === 1 ? "delivery" : "deliveries"} due</span><span>${ords.length} store orders, ${n0(sum(ords, o => o.baskets))} baskets${d === NEXTWORK ? ", late ones included" : ""}</span><span>${exp} lots expire</span><span class="${hc.length ? "hc" : ""}">Humidity: ${humTxt}</span></div>`;
+  }).join("");
+  main.innerHTML = head(`${DAY}, ${fd(NEXTWORK)}`, `Your day, in the order to do it. From the data of ${fdw(AS)}.`) + (CAN ? "" : `<div class="ro">Signed in as a viewer: every screen reads, nothing can be approved or saved.</div>`) + `
     <section class="panel mb"><div class="brief">
-      <div class="line"><span class="n">1</span><div><b>Late suppliers: ${late.length ? `${late.length} deliveries are past the day the supplier committed to` : "no delivery is past its committed day"}.</b> ${late.length ? `The worst is ${esc(sup(late[0].supplier))}, ${late[0].daysLate} days late. ` : ""}${soon.length} more are due in the next 7 days. <button class="inl" data-go="inbound">See the deliveries</button></div></div>
-      <div class="line"><span class="n">2</span><div><b>Expiring stock: ${dis.length ? `${dis.length} expired lots still count as stock in SCO` : "no expired lot left in SCO"}.</b> ${pct(nr)} of the stock cannot go to a store (under 21 days of shelf life). <button class="inl" data-go="expiry:pick">Pick the next lot</button></div></div>
-      <div class="line"><span class="n">3</span><div>${worst ? `<b>Humidity: up to ${worst.peakHumidity}% in the ${esc(ZSHORT[worst.zoneCode].toLowerCase())} on ${fh(worst.peakHour)}.</b> ${esc(humItem(worst).title)}${weekend ? ", before the weekend" : ""}.` : `<b>Humidity: no humid spell${weekend ? " before Monday night" : " until tomorrow night"}.</b>`} Each spell is an SCO issue. <button class="inl" data-go="humidity">See humidity</button></div></div>
-      <div class="line"><span class="n">4</span><div><b>Store orders: ${S.alreadyLate} are already late</b>, and ${pct(share)} of the ${S.openOrders} open orders are likely to ship on their day.${atRiskOrder ? ` Promised order ${esc(atRiskOrder.uid)} is at risk.` : ""} <button class="inl" data-go="orders">See the orders</button></div></div>
+      <div class="line"><span class="n">1</span><div><b>Ship the late orders first: ${lateAll} ${lateAll === 1 ? "is" : "are"} past ${lateAll === 1 ? "its" : "their"} day by ${DAY}.</b> ${ok.length} orders, ${n0(sum(ok, o => o.baskets))} baskets can go out with lots in stock${wait.length ? `; ${wait.length} wait for ${esc(waitParts)}${waitNext ? `, next delivery ${waitNext < AS ? "overdue since " + fd(waitNext) : fd(waitNext)}` : ", none on order"}` : ""}. <button class="inl" id="wave1">Open the pick list</button></div></div>
+      <div class="line"><span class="n">2</span><div>${firstHum ? `<b>${esc(firstHum.title)}${firstHum.deadline ? " " + esc(firstHum.due) : ""}.</b> The ${esc(ZSHORT[firstHum.spell.zoneCode].toLowerCase())} reaches ${firstHum.spell.peakHumidity}% on ${fh(firstHum.spell.peakHour)}, ${firstHum.spell.riskLevel === "Critical" ? "over" : "under"} the ${firstHum.spell.criticalAbove}% limit for ${esc(firstHum.spell.limitCategory.toLowerCase())}.${humOpen.length > 1 ? ` ${humOpen.length - 1} more zone${humOpen.length > 2 ? "s" : ""} below.` : ""}` : `<b>No humid spell until ${DAY} night.</b>`} <button class="inl" data-go="humidity">See humidity</button></div></div>
+      <div class="line"><span class="n">3</span><div>${calls.length ? `<b>Call ${esc(calls[0].s.name)} first: ${calls[0].holds.length ? `its late delivery brings the ${esc(calls[0].holds.map(part).join(", "))} that ${waitFor(calls[0].holds[0])} orders wait for` : `${calls[0].late.length} late ${calls[0].late.length > 1 ? "deliveries" : "delivery"}, and its delays make ${n0(calls[0].s.lateBaskets)} baskets late`}.</b> ${late.length} deliveries are past the committed day, from ${calls.length} suppliers.` : "<b>No delivery is past its committed day.</b>"} <button class="inl" data-go="inbound">See the deliveries</button></div></div>
     </div></section>
     <div id="wkpis"><div class="kpis">
-      ${kpiBtn("suppliers", "Supplier deliveries on time", pct(supOnTime()), "vs committed", `<div class="meter"><b style="width:${supOnTime() * 100}%"></b></div>Task 1 KPI, by supplier`)}
-      ${kpiBtn("orders", "Late store orders", n0(S.alreadyLate), `of ${S.openOrders} open`, `${n0(sum(D.orders.filter(o => o.late), o => o.baskets))} baskets past their day`)}
+      ${kpiBtn("suppliers", "Supplier deliveries on time", pct(supOnTime()), "vs committed", `<div class="meter"><b style="width:${supOnTime() * 100}%"></b></div>Worst: ${esc(worstSup.name)}, ${pct(worstSup.com)}`)}
+      ${kpiBtn("orders", "Late store orders", n0(S.alreadyLate), `of ${S.openOrders} open`, `${lateAll} late by ${DAY}, ${okLate} with lots ready`)}
       ${kpiBtn("expiry", "Stock not store ready", pct(nr), "expired or under 21 days", `${usdk(D.shelf.totals.expiredValue + D.shelf.totals.under21Value)} of stock`)}
-      ${kpiBtn("orders:revenue", "Revenue by basket", usdk(sum(M.revenue, r => r.closed + r.open)), "shipped and open", `${usdk(revenueAtRisk())} of open revenue at risk`)}
-    </div>
-    <div class="dashlink"><a href="${DASHBOARD}" target="_blank" rel="noopener">Open the same KPIs in the SCO dashboard (IRIS BI)</a></div></div>
+      ${kpiBtn("humidity", "Humid spells to act on", n0(crit7.length), "next 7 days", "still open, each one an SCO issue")}
+    </div></div>
     <div class="grid g-main">
-      <section class="panel inbox"><div class="ph"><div><h2>Today's decisions</h2><div class="sub">By problem, most urgent first. Each one says what happens if you skip it.</div></div>
-        <div class="progress"><span class="note tn">${done.length} of ${all.length} done</span><div class="meter"><b style="width:${all.length ? done.length / all.length * 100 : 0}%;background:var(--good)"></b></div>${open.length ? `<button class="btn pri sm" id="start">${done.length ? "Continue" : "Start"}</button>` : ""}</div></div>
-        ${safeOnes.length > 1 && CAN ? `<div class="filters" style="background:var(--brand-soft)"><span style="font-size:13px">${safeOnes.length} of these cost nothing and only help.</span><button class="btn sm" id="bulk" style="margin-left:auto">Approve these ${safeOnes.length}</button></div>` : ""}
-        ${groups || `<div class="empty">Nothing waits for you. The next run is tomorrow morning.</div>`}
-        ${done.length ? `<div class="done-h">Already decided (${done.length}). Everything is in <button class="inl" data-go="history">History</button>.</div>${done.map(row).join("")}` : ""}</section>
+      <section class="panel inbox" id="dayplan"><div class="ph"><div><h2>${DAY}'s plan</h2><div class="sub">A suggested order. Each line says what to do and carries what you need: lot, zone, purchase order.</div></div>
+        <div class="progress"><span class="note tn">${done.length} of ${all.length} decided</span><div class="meter"><b style="width:${all.length ? done.length / all.length * 100 : 0}%;background:var(--good)"></b></div></div></div>
+        ${[[`07:30~`, block("07:30", "Dock: deliveries due today", arr.length ? `${arr.length} expected ${DAY}. Receive them in SCO; one that does not come goes on the call list.` : `Nothing expected ${DAY}.`,
+          arr.slice(0, 4).map(dockRow).join("") + (arr.length > 4 ? `<div class="more"><button class="btn ghost sm" data-go="inbound">All ${arr.length} due ${DAY}</button></div>` : ""), "b-dock")],
+        [`08:00~`, block("08:00", "Shipping: pick and send", `Late orders first, then the ones due ${DAY}. Lots first-expiry-first, each with ${WAVE.minDays}+ days left on ${fd(WAVE.shipDay)}.`,
+          `<div class="row" id="wave2">${icon("shelf", wait.length ? "warn" : "good")}<div><div class="t">Pick ${n0(sum(ok, o => o.baskets))} baskets for ${ok.length} store orders from ${sum(WAVE.parts, p => p.lots.length)} lots</div><div class="s">${okLate} already late go first.${wait.length ? ` ${wait.length} wait for ${esc([...new Set(wait.flatMap(o => o.short.map(s => part(s.item))))].join(", "))}.` : " Every order is covered."}</div></div><div class="impact"><b>${ok.length}</b><span>orders</span></div><div class="rowacts"><button class="btn pri sm">Pick list</button></div></div>` + ordOpen.map(row).join(""), "b-ship")],
+        [`09:00~`, block("09:00", "Phone: suppliers", calls.length ? `What Monday's waiting orders need first, then the biggest effect on your baskets. Log what they say: a new day goes to the delivery in SCO.` : "No delivery is late.",
+          calls.map(callRow).join("") + (supHtml ? `<div class="sub-h top">While you have them on the phone: purchases and changes</div>${supHtml}` : ""), "b-phone")],
+        [firstHum && firstHum.deadline ? hourOf(firstHum.deadline) : "10:30", block(firstHum && firstHum.deadline ? "by " + hourOf(firstHum.deadline) : "10:30", "Humidity: zones", humOpen.length ? "One line per zone, with what to do before the humid hours." : "Nothing to do in the zones.", hum.map(row).join(""), "b-hum")],
+        [`14:00~`, block("14:00", "Stock: expired and expiring", `${expW.length} lots expire by ${fd(workWeek()[4])}. Expired lots still count as stock in SCO until written off.`,
+          stockOpen.concat(done.filter(i => i.group === "stock")).map(row).join("") + `<div class="row" data-go="expiry:overview">${icon("shelf", "info")}<div><div class="t">Use the ${n0(D.shelf.useBeforeExpiry.length)} lots under 21 days in kits, or sell them</div><div class="s">They can no longer go to a store.</div></div><div class="impact"><b>${usdk(D.shelf.totals.under21Value)}</b><span>stock value</span></div><div class="rowacts"></div></div>`, "b-stock")]].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(b => b[1]).join("")}
+      </section>
       <div class="stackcol">
-        <section class="panel inbox" id="latecol"><div class="ph"><div><h2>Deliveries to chase</h2><div class="sub">Past the committed day, then the next due</div></div><button class="btn ghost sm" data-go="inbound">All ${INB.length}</button></div>
-          ${late.concat(soon).slice(0, 6).map(lateRow).join("") || `<div class="empty">Every delivery is on time.</div>`}</section>
+        <section class="panel" id="week"><div class="ph"><div><h2>The week</h2><div class="sub">What lands on each day</div></div></div><div class="weekl">${week}</div>
+          <div class="dashlink" style="padding:10px 16px"><a href="${DASHBOARD}" target="_blank" rel="noopener">The same KPIs in the SCO dashboard (IRIS BI)</a></div></section>
       </div>
     </div>`;
-  main.querySelectorAll(".inbox .row[data-k]").forEach(r => r.onclick = e => {
+  main.querySelectorAll("#dayplan .row[data-k]").forEach(r => r.onclick = e => {
     const it = all.find(i => i.key === r.dataset.k);
     if (e.target.closest("[data-ok]") && it.kind !== "order") { decide([it], "approve", "", false); return; }
     openItem(it);
   });
   main.querySelectorAll("[data-ship]").forEach(r => r.onclick = () => inboundDrawer(SHIP[r.dataset.ship]));
-  const st = main.querySelector("#start"); if (st) st.onclick = () => openItem(open.find(i => i.kind !== "order") || open[0]);
-  const bk = main.querySelector("#bulk"); if (bk) bk.onclick = () => bulkDrawer(safeOnes);
+  main.querySelectorAll("[data-sup]").forEach(r => r.onclick = () => callDrawer(calls.find(c => c.s.id === r.dataset.sup)));
+  main.querySelector("#wave1").onclick = waveDrawer; main.querySelector("#wave2").onclick = waveDrawer;
 }
-function bulkDrawer(list) {
-  openDrawer(`${dhead(chip("good", "No cost"), `Approve ${list.length} decisions at once`, "Each one gains baskets or fixes SCO without spending money.")}
-    <div class="db">${tableHtml({ head: ["Decision", "Effect"], rows: list.map(i => [i.title, i.impact + " " + i.impactL]) })}
-    <div class="note">Each one is saved on its own in History, with its own SCO issue.</div></div>
-    <div class="df"><div class="acts"><button class="btn" id="cancel">Cancel</button><button class="btn pri" id="all"${DIS}>Approve ${list.length}</button></div></div>`, dr => {
-    dr.querySelector("#cancel").onclick = closeDrawer;
-    dr.querySelector("#all").onclick = () => decide(list, "approve", `Approved together with ${list.length - 1} more`, false);
+/* A delivery expected on the working day; past its committed day by then, it says so. */
+function dockRow(x) {
+  const by = x.committed && x.committed < NEXTWORK ? days(x.committed, NEXTWORK) : 0;
+  return `<div class="row" data-ship="${esc(x.shipment)}">${icon("truck", by ? "serious" : "info")}
+    <div><div class="t">${esc(sup(x.supplier))}: ${esc(shipWhat(x))}</div><div class="s">${esc(shipPOs(x) || "No purchase order on the shipment")}, ${n0(shipUnits(x))} units, committed ${fd(x.committed)}</div></div>
+    <div class="impact"><b>${by ? by + " d" : "on time"}</b><span>${by ? "late by " + DOW[dt(NEXTWORK).getDay()] : "if it comes"}</span></div></div>`;
+}
+/* The calls to one supplier: each late delivery opens with the form to log what they said. */
+function callDrawer(r) {
+  if (!r) return;
+  const next = r.late.find(x => !x.lastCall);
+  openDrawer(`${dhead(chip(r.late[0].daysLate > 3 ? "crit" : "serious", r.late.length + " late"), "Call " + r.s.name, `${pct(r.s.delivered ? r.s.onTimeCommitted / r.s.delivered : 0)} on time vs committed. Its delays make ${n0(r.s.lateBaskets)} baskets late.`)}
+    <div class="db">${explain("Ask about each delivery below, oldest first, and log what they say. A new day goes to the delivery in SCO as its expected arrival; the committed day stays, so the on-time KPI keeps measuring the promise.")}
+    <div class="inbox">${r.late.map(x => `<div class="row" data-ship="${esc(x.shipment)}">${icon("truck", x.lastCall ? "good" : x.daysLate > 3 ? "crit" : "serious")}<div><div class="t">${esc(shipWhat(x))}</div><div class="s">${esc(shipPOs(x) || "shipment " + short(x.shipment))}, committed ${fd(x.committed)}${x.lastCall ? `. Called ${fd(x.lastCall.at)}${x.lastCall.eta ? ", new ETA " + fd(x.lastCall.eta) : ""}` : ""}</div></div><div class="impact"><b>${x.daysLate} d</b><span>late</span></div><div class="rowacts">${x.lastCall ? chip("good", "Called") : ""}</div></div>`).join("")}</div></div>
+    <div class="df"><div class="acts">${next ? `<button class="btn pri" id="first"${DIS}>Log the next call</button>` : `<button class="btn pri" id="fin">All called. Close</button>`}</div></div>`, dr => {
+    dr.querySelectorAll("[data-ship]").forEach(n => n.onclick = () => inboundDrawer(SHIP[n.dataset.ship]));
+    const f = dr.querySelector("#first"); if (f) f.onclick = () => inboundDrawer(next);
+    const c = dr.querySelector("#fin"); if (c) c.onclick = closeDrawer;
+  });
+}
+/* The pick list of the next shipping day (GET /board wave): what to pull, from where. */
+function waveRows() { return WAVE.parts.flatMap(p => p.lots.map(l => ({ item: part(p.item), lot: l.lot, where: ZSHORT[l.zone] || "Not placed", expires: l.expires, take: l.take }))); }
+function waveDrawer() {
+  const ok = waveOk(), wait = waveWait(), rows = waveRows();
+  openDrawer(`${dhead(chip(wait.length ? "warn" : "good", "Ships " + fdw(WAVE.shipDay)), `Pick list: ${ok.length} store orders, ${n0(sum(ok, o => o.baskets))} baskets`, `${ok.filter(o => o.late).length} already late go first. ${wait.length ? wait.length + " wait for stock." : "Every order is covered."}`)}
+    <div class="db">${explain(`Task 2's rule for the whole day: lots in stock, first expiry first, each still with ${WAVE.minDays} days of shelf life on ${fdw(WAVE.shipDay)}. An order gets lots only when it can ship whole, so a short order never holds stock another order could use.`)}
+      <div><h4>Lots to pull (${rows.length})</h4>${tableHtml({ head: ["Item", "Lot", "Where", "Expires", "Take"], rows: rows.map(r => [r.item, short(r.lot), r.where, r.expires.slice(0, 4) === AS.slice(0, 4) ? fd(r.expires) : fdy(r.expires), n0(r.take)]) })}</div>
+      ${wait.length ? `<div><h4>Waiting for stock (${wait.length})</h4>${tableHtml({ head: ["Store", "Due", "Baskets", "Missing", "Next delivery"], rows: wait.map(o => [o.customer || short(o.id), fd(o.due), String(o.baskets), o.short.map(s => n0(s.units) + " " + part(s.item)).join(", "), (ds => ds.some(d => !d) ? "none on order" : (d => d < AS ? "overdue since " + fd(d) : fd(d))(ds.sort().slice(-1)[0]))(o.short.map(s => nextIn(s.item)))]) })}</div>` : ""}
+      <div><h4>Orders on this list (${ok.length})</h4>${tableHtml({ head: ["Store", "Due", "Baskets", "Status"], rows: ok.map(o => [o.customer || short(o.id), fd(o.due), String(o.baskets), o.late ? `Late since ${fd(o.due)}` : "Due " + dayName(WAVE.shipDay)]) })}</div>
+      <div class="note">Shipping is recorded in SCO, as a sales shipment; the next morning's run sees the stock go.</div></div>
+    <div class="df"><div class="acts"><button class="btn" id="wcsv">Download CSV</button><button class="btn pri" id="wprint">Print for the floor</button></div></div>`, dr => {
+    dr.querySelector("#wcsv").onclick = () => csv({ noun: "pick list", cols: [{ key: "item", label: "Item" }, { key: "lot", label: "Lot" }, { key: "where", label: "Where" }, { key: "expires", label: "Expires" }, { key: "take", label: "Take" }] }, rows);
+    dr.querySelector("#wprint").onclick = () => {
+      const w = window.open("", "_blank"); if (!w) return toast("The browser blocked the print window.");
+      w.document.write(`<!DOCTYPE html><html><head><title>Pick list ${esc(WAVE.shipDay)}</title><style>body{font:13px system-ui,sans-serif;margin:24px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:6px 8px;text-align:left}td.r{text-align:right}h1{font-size:18px}</style></head><body><h1>Pick list, ${esc(fdw(WAVE.shipDay))}: ${ok.length} orders, ${n0(sum(ok, o => o.baskets))} baskets</h1><table><thead><tr><th>Item</th><th>Lot</th><th>Where</th><th>Expires</th><th>Take</th><th>Picked</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r.item)}</td><td>${esc(r.lot)}</td><td>${esc(r.where)}</td><td>${esc(r.expires)}</td><td class="r">${n0(r.take)}</td><td></td></tr>`).join("")}</tbody></table></body></html>`);
+      w.document.close(); w.focus(); w.print();
+    };
   });
 }
 const cookies = M.limits.find(l => l.category === "Cookies") || M.limits[0];
@@ -1045,14 +1141,24 @@ function renderInbound() {
 function inboundDrawer(x) {
   if (!x) return;
   const rush = D.suggestions.expedite.find(e => e.ref === x.shipment || x.lines.some(l => l.line === e.ref));
-  const ask = `Ask ${sup(x.supplier)} about ${shipPOs(x) || "shipment " + short(x.shipment)}: committed for ${fd(x.committed)}${x.daysLate ? `, now ${x.daysLate} days late` : ""}. Ask for the new arrival day and update it in SCO.`;
+  const ask = `Ask ${sup(x.supplier)} about ${shipPOs(x) || "shipment " + short(x.shipment)}: committed for ${fd(x.committed)}${x.daysLate ? `, now ${x.daysLate} days late` : ""}. Ask for the new arrival day and log it below: it goes to the delivery in SCO.`;
   openDrawer(`${dhead(x.daysLate ? chip(x.daysLate > 3 ? "crit" : "serious", x.daysLate + " days late") : chip("info", "Due " + fd(x.committed)), `${sup(x.supplier)}: ${shipWhat(x)}`, `Shipment ${short(x.shipment)}, ${x.status ? x.status.toLowerCase() : "not shipped"}. ${n0(shipUnits(x))} units.`)}
     <div class="db">${statsHtml([["Committed", x.committed ? fd(x.committed) : "-", "the day the supplier promised"], ["Requested", x.requested ? fd(x.requested) : "-", "the day we asked for"], ["Expected", x.eta ? fd(x.eta) : "-", "the carrier's estimate"], ["Lines", x.lines.length, n0(shipUnits(x)) + " units"]])}
     <div><h4>On the call</h4><p style="margin:0">${esc(ask)}</p></div>
     <div><h4>Lines</h4>${tableHtml({ head: ["Purchase order", "Item", "Units"], rows: x.lines.map(l => [poRef(l.po, l.line) || "-", part(l.item), n0(l.units)]) })}</div>
     ${rush ? `<div class="explain">${INFO}<div>Getting it sooner puts <b>${n1(rush.gainBaskets)} more baskets</b> on time. <button class="inl" id="rush">Open the request</button></div></div>` : `<div class="note">No request to deliver sooner is suggested for it: in the simulations its day does not change how many baskets ship on time.</div>`}
-    <div class="note">Supplier record: <button class="inl" id="sup">on-time history of ${esc(sup(x.supplier))}</button></div></div>`, dr => {
+    ${x.lastCall ? `<div class="result">Called by ${esc(x.lastCall.by)} on ${fd(x.lastCall.at)} at ${esc(String(x.lastCall.at).slice(11, 16))}${x.lastCall.eta ? ", new ETA " + fd(x.lastCall.eta) : ""}: ${esc(x.lastCall.note)} <button class="inl" id="callu">Open the call</button></div>` : ""}
+    <div class="note">Supplier record: <button class="inl" id="sup">on-time history of ${esc(sup(x.supplier))}</button></div></div>
+    <div class="df"><textarea id="note" placeholder="What did they say? It goes to History."></textarea>
+      <div class="acts"><label class="field" style="flex:1;min-width:150px;margin:0">New arrival day, if they gave one<input id="eta" type="date" min="${addDays(AS, 1)}" max="${addDays(AS, 90)}"></label><button class="btn pri" id="logc"${DIS}>${x.lastCall ? "Log another call" : "Log the call"}</button></div></div>`, dr => {
     const r = dr.querySelector("#rush"); if (r) r.onclick = () => openItem(rushItem(rush));
+    const cu = dr.querySelector("#callu"); if (cu) cu.onclick = () => actionDrawer(D.decided.find(a => a.uid === x.lastCall.uid));
+    dr.querySelector("#logc").onclick = () => {
+      const n = dr.querySelector("#note"), eta = dr.querySelector("#eta").value;
+      if (!n.value.trim()) { n.style.borderColor = "var(--crit)"; n.placeholder = "Write what they said first."; n.focus(); return; }
+      drawerBusy("Saving the call", eta ? "Writing the new ETA to the delivery in SCO" : "Writing it to History");
+      post("/actions", { kind: "chase", ref: x.shipment, decision: "approve", note: n.value.trim(), eta }, () => toast(eta ? `Call logged. ${sup(x.supplier)}'s delivery now expected ${fd(eta)} in SCO.` : "Call logged."));
+    };
     dr.querySelector("#sup").onclick = () => { const s = supRows().find(z => z.id === x.supplier); if (s) supplierDrawer(s); };
   });
 }
@@ -1240,16 +1346,16 @@ function renderHistory() {
 async function actionDrawer(a) {
   if (!a) return;
   const tone = a.status === "rejected" || a.status === "cancelled" || a.status === "withdrawn" ? "info" : "good";
-  const canUndo = CAN && (a.status === "approved" || a.status === "rejected");
+  const canUndo = CAN && (a.status === "approved" || a.status === "rejected" || (a.kind === "chase" && a.status === "done"));
   openDrawer(`${dhead(chip(tone, a.status[0].toUpperCase() + a.status.slice(1)), whatOf(a), `${KIND[a.kind] || a.kind}, decided by ${a.decidedBy} on ${fd(a.decidedAt)} at ${a.decidedAt.slice(11, 16)}`)}
     <div class="db">${a.kind === "buy" ? statsHtml([["Units", n0(a.units), part(a.item)], ["Order by", a.orderBy ? fd(a.orderBy) : "-", sup(a.supplier)], ["Arrives by", a.arriveBy ? fd(a.arriveBy) : "-", "9 in 10 deliveries"], ["Value", usd(a.value || 0), "at the last price paid"]]) : ""}
       ${a.effect ? `<div><h4>Effect measured when it was decided</h4><p style="margin:0">${esc(fixText(a.effect))}</p></div>` : ""}
       ${a.note ? `<div><h4>Note</h4><p style="margin:0">${esc(a.note)}</p></div>` : ""}
       <div><h4>Trail</h4><div id="trail" class="wait">Reading the trail</div></div>
       <div class="note">SCO issue ${esc(a.scoIssue || a.uid)}. ${a.purchaseOrderLine ? "Purchase order line " + esc(a.purchaseOrderLine) + "." : ""}</div></div>
-    ${canUndo ? `<div class="df"><textarea id="note" placeholder="Why undo it? It goes to History and to the SCO issue."></textarea><div class="acts"><button class="btn" id="undo">${a.status === "approved" ? "Cancel the approval" : "Withdraw the rejection"}</button></div></div>` : ""}`, dr => {
+    ${canUndo ? `<div class="df"><textarea id="note" placeholder="Why undo it? It goes to History and to the SCO issue."></textarea><div class="acts"><button class="btn" id="undo">${a.kind === "chase" ? "Undo the call" : a.status === "approved" ? "Cancel the approval" : "Withdraw the rejection"}</button></div></div>` : ""}`, dr => {
     const u = dr.querySelector("#undo");
-    if (u) u.onclick = () => { const n = dr.querySelector("#note"); if (!n.value.trim()) { n.style.borderColor = "var(--crit)"; n.focus(); return; } u.disabled = true; post("/actions/" + encodeURIComponent(a.uid) + "/undo", { note: n.value.trim() }, () => toast(a.status === "approved" ? "Approval cancelled; it counts as not bought again." : "Rejection withdrawn; the suggestion is open again.")); };
+    if (u) u.onclick = () => { const n = dr.querySelector("#note"); if (!n.value.trim()) { n.style.borderColor = "var(--crit)"; n.focus(); return; } u.disabled = true; post("/actions/" + encodeURIComponent(a.uid) + "/undo", { note: n.value.trim() }, () => toast(a.kind === "chase" ? "Call undone; the delivery has its old ETA in SCO again." : a.status === "approved" ? "Approval cancelled; it counts as not bought again." : "Rejection withdrawn; the suggestion is open again.")); };
   });
   try {
     const one = await call("/actions/" + encodeURIComponent(a.uid));

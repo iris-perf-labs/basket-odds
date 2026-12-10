@@ -1,0 +1,87 @@
+"""The pick list for the next shipping day: which lot each store order takes.
+
+Sam ships first the orders already past their day, then the ones due on the
+shipping day. A basket order ships whole, so an order gets lots only when every
+part of every basket is covered; otherwise it is left out and says what it
+misses, and its stock stays for the next order.
+
+Lots are taken first expired first out (FEFO). A lot is offered only when it
+still has min_days of shelf life on the shipping day (the store rule of the
+contest: skip expired lots and those with less than 3 weeks left; a lot that
+expires on day 21 itself is too soon, as in GET /lots/next). An order is late
+when its committed day is before the shipping day. Lots without an expiry date
+are left out.
+"""
+
+import datetime
+
+
+def _day(v):
+    if isinstance(v, datetime.date):
+        return v
+    return datetime.date.fromisoformat(str(v)[:10])
+
+
+def wave(orders, bom, lots, ship_day, min_days=21):
+    """orders: [{id, customer, due, late, lines: {product: baskets}}] in any order.
+    bom: {product: [(part, units per basket)]}.
+    lots: [{lot, item, units, expires, zone}].
+    Returns {shipDay, minDays, orders: [...], parts: [...]}."""
+    ship_day = _day(ship_day)
+    cutoff = ship_day + datetime.timedelta(days=min_days)
+    stock = {}
+    for lt in lots:
+        if lt["units"] > 0 and lt.get("expires") and _day(lt["expires"]) > cutoff:
+            stock.setdefault(lt["item"], []).append(dict(lt, left=int(lt["units"])))
+    for item in stock:
+        stock[item].sort(key=lambda x: (_day(x["expires"]), x["lot"]))
+
+    picked_orders, by_part = [], {}
+    for o in orders:
+        o["late"] = int(_day(o["due"]) < ship_day)
+    for o in sorted(orders, key=lambda o: (not o["late"], o["due"], o["id"])):
+        need = {}
+        for product, baskets in o["lines"].items():
+            for part, per in bom.get(product, []):
+                need[part] = need.get(part, 0) + int(round(per * baskets))
+        short = []
+        for part, units in sorted(need.items()):
+            have = sum(x["left"] for x in stock.get(part, []))
+            if have < units:
+                short.append({"item": part, "units": units - have})
+        missing_recipe = [p for p in o["lines"] if p not in bom]
+        row = {"id": o["id"], "customer": o.get("customer", ""), "due": o["due"], "late": o["late"],
+               "baskets": sum(o["lines"].values()), "lines": [{"product": p, "baskets": b} for p, b in sorted(o["lines"].items())],
+               "complete": not short and not missing_recipe, "short": short, "picks": []}
+        if row["complete"]:
+            for part, units in sorted(need.items()):
+                rest = units
+                for x in stock.get(part, []):
+                    if rest == 0:
+                        break
+                    take = min(rest, x["left"])
+                    if take == 0:
+                        continue
+                    x["left"] -= take
+                    rest -= take
+                    pick = {"item": part, "lot": x["lot"], "zone": x.get("zone", ""), "expires": str(x["expires"])[:10], "take": take}
+                    row["picks"].append(pick)
+                    p = by_part.setdefault(part, {"item": part, "units": 0, "lots": {}})
+                    p["units"] += take
+                    lot = p["lots"].setdefault(x["lot"], {"lot": x["lot"], "zone": x.get("zone", ""),
+                                                          "expires": str(x["expires"])[:10], "take": 0})
+                    lot["take"] += take
+        picked_orders.append(row)
+
+    parts = [{"item": p["item"], "units": p["units"],
+              "lots": sorted(p["lots"].values(), key=lambda x: (x["expires"], x["lot"]))}
+             for p in sorted(by_part.values(), key=lambda p: p["item"])]
+    return {"shipDay": ship_day.isoformat(), "minDays": min_days, "orders": picked_orders, "parts": parts}
+
+
+def next_work_day(as_of):
+    """The day after as_of, skipping Saturday and Sunday."""
+    d = _day(as_of) + datetime.timedelta(days=1)
+    while d.weekday() >= 5:
+        d += datetime.timedelta(days=1)
+    return d

@@ -40,6 +40,7 @@ done
 check "no password is refused"        401 "$BASE/status"
 check "wrong password is refused"     401 -u "viewer:wrong-password" "$BASE/status"
 check "default SYS password is gone"  401 -u "SuperUser:SYS" "$BASE/status"
+check "viewer cannot log a call"     403 -u "$V" -H "$J" -d '{"kind":"chase","ref":"x","decision":"approve","note":"x"}' "$BASE/actions"
 check "viewer cannot approve"         403 -u "$V" -H "$J" -d '{"kind":"discard","ref":"x","decision":"approve"}' "$BASE/actions"
 check "viewer cannot promise"         403 -u "$V" -H "$J" -d '{"customer":"CUST001","product":"PROD001","baskets":5,"by":"2026-12-18"}' "$BASE/orders"
 check "promise to no store is a 404"  404 -u "$V" "$BASE/promise?customer=NOBODY&product=PROD001&baskets=5&by=2026-12-18"
@@ -98,6 +99,10 @@ has "board lots carry their zone"     "board" '"zone":"\(DOCK\|PERIM\|CORE\)","s
 has "next lot says where it sits"     "lots/next?item=PART004&qty=500" '"zoneName":"[A-Z][a-z]'
 has "pick list covers the quantity"   "lots/next?item=PART004&qty=500" '"take":[0-9]'
 has "rush says its planned day"       "actions" '"plannedDay":"20[0-9-]*"'
+has "board has the shipping pick list" "board" '"wave":{"shipDay":"20[0-9-]*","minDays":21,"orders":\[{'
+has "pick list names lot and take"     "board" '"lots":\[{"lot":"[^"]*","zone":"[A-Z]*","expires":"[0-9-]*","take":[1-9]'
+has "orders say what they ship"        "board" '"lines":\[{"product":"PROD[0-9]*","baskets":[1-9]'
+check "a call needs what they said"   400 -u "sam:$BO_DEMO_PASSWORD" -H "$J" -d '{"kind":"chase","ref":"x","decision":"approve","note":""}' "$BASE/actions"
 
 # Field-level audit: an action's detail lists every field change, when there is one.
 uid=$(curl -s -m 30 -u "$V" "$BASE/actions" | grep -o '"uid":"BO-[A-Z]*-[0-9]*"' | head -1 | cut -d'"' -f4)
