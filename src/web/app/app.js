@@ -155,6 +155,7 @@ const STI = {
 };
 const chip = (k, t, big) => `<span class="chip ${k}${big ? " big" : ""}">${STI[k]}${esc(t)}</span>`;
 const IC = {
+  print: '<path d="M7 9V3h10v6M7 17H4v-7h16v7h-3"/><path d="M7 14h10v7H7z"/>',
   today: '<path d="M3 5h18M3 12h18M3 19h12"/>',
   sim: '<path d="M4 19l5-6 4 3 7-9"/><path d="M15 7h5v5"/>',
   orders: '<path d="M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"/>',
@@ -521,7 +522,7 @@ const revenueAtRisk = () => sum(M.revenue, r => r.atRisk);
 /* Five steps through the screens a first visitor should see; each "Show me" opens the
    next one. Closed once, it stays closed in this browser. */
 const TOUR = [
-  ["Sam's Monday", "The day as a list, each line ticked off.", () => { KEEP.how = true; go("today"); }, "#tlist",
+  ["Sam's Monday", "The day as a list, each line ticked off.", () => { KEEP.how = true; go("today"); }, "#main .headline",
     "The app opens on the next working day after the data, as a list in the order of the day: dock, pick, humid zones, calls, purchase decisions, expired stock. Each line names its lots, zones or purchase orders, and its box writes: a humidity tick closes the SCO issue, a call sets the delivery's ETA in SCO. Show how it works (on now) labels the SCO tables and API behind each line."],
   ["Task 1: late suppliers", "Deliveries past the committed day, and the on-time KPI.", () => go("inbound"), "#main .kpis",
     "Every delivery not received yet, against the day the supplier committed to, with what to say on the call. The On-time KPI tab is the SCO cube and Business KPIs, against the committed and the requested day."],
@@ -784,7 +785,7 @@ async function tickTask(t) {
 const kpiChip = (T, keys) => { const mine = T.filter(t => keys.some(k => t.key.includes(k))), open = mine.filter(t => !t.done), next = T.find(t => !t.done);
   if (!mine.length) return ["ok", "OK"]; if (!open.length) return ["ok", "Done"];
   return open[0] === next ? ["act", "Next, " + open[0].time] : ["at", open[0].time]; };
-const kpiS = (go_, l, v, small, c, st, tag) => `<button class="kpi" data-go="${go_}"><div class="l"><span>${l}</span><span class="kst ${st[0]}">${st[1]}</span></div><div class="v">${v}${small ? `<small>${small}</small>` : ""}</div><div class="c">${c}</div>${tag ? `<div class="ktag">${tag}</div>` : ""}</button>`;
+const kpiS = (go_, l, v, small, c, st, tag) => `<button class="kpi" data-go="${go_}"><div class="l"><span>${l}</span><span class="kst ${st[0]}">${st[1]}</span></div><div class="v">${v}${small ? `<small>${small}</small>` : ""}</div><div class="c">${c}</div>${tag && KEEP.how ? `<div class="ktag">${tag}</div>` : ""}</button>`;
 function renderToday() {
   const F = dayFacts(), T = todayTasks(F), DAY = dayName(NEXTWORK), all = items(), how = !!KEEP.how;
   const doneN = T.filter(t => t.done).length, total = WAVE.orders.length;
@@ -798,7 +799,7 @@ function renderToday() {
     (firstHum ? ` The ${esc(ZSHORT[firstHum.hum.spell.zoneCode].toLowerCase())} turns humid ${firstHum.hum.firstThing ? "before you open" : "by " + hourOf(firstHum.hum.deadline)}.` : "");
   const row = t => { const d = t.done, red = !d && t.time < "09:00";
     return `<div class="task${d ? " done" : ""}" data-t="${esc(t.key)}"><span class="tm${red ? " red" : ""}">${t.time}</span>
-      <button class="tick" data-tick aria-label="${d ? "Done" : esc(t.tickLabel || "Mark done")}" title="${d ? "Done" : esc(t.tickLabel || "Mark done")}"${d || !CAN ? " disabled" : ""}>${d ? '<svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>' : ""}</button>
+      <button class="tick" data-tick aria-label="${d ? "Done" : esc(t.tickLabel || "Mark done")}" title="${d ? "Done" : esc(t.tickLabel || "Mark done")}"${!CAN || (d && (!d.a || t.hum)) ? " disabled" : ""}>${d ? '<svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg>' : ""}</button>
       <div class="tb"><div class="t">${esc(t.title)}</div><div class="s">${d ? doneTxt(d) : t.sub}</div>${!d && t.effect ? `<div class="eff">${esc(t.effect)}</div>` : ""}${how ? `<div class="tech">${t.tech.map(x => `<span>${esc(x)}</span>`).join("")}</div>` : ""}</div>
       <div class="rowacts">${!d && t.tickLabel ? `<button class="btn pri sm" data-tick${DIS}>${esc(t.tickLabel)}</button>` : ""}<button class="btn sm" data-open>${d ? "See" : "Open"}</button></div></div>`; };
   /* Buyer work, folded away: purchases, asks to deliver sooner, cuts, promises at risk. */
@@ -817,12 +818,12 @@ function renderToday() {
     return `<div class="wd${d === NEXTWORK ? " on" : ""}"><b>${DOW[dt(d).getDay()]} ${dt(d).getDate()}</b><span>${ords.length} orders${d === NEXTWORK ? `, ${F.lateAll} past due` : ""}</span><span>${plural(inb, "delivery", "deliveries")}${d === NEXTWORK && inb > F.dueMon.length ? `, ${inb - F.dueMon.length} from before` : ""}</span><span>${plural(exp, "lot expires", "lots expire")}</span><span>${!inFc ? "no forecast yet" : hc.length ? "humid: " + hc.map(s => ZSHORT[s.zoneCode].toLowerCase()).join(", ") : hs.length ? "humid, under limits" : "dry"}</span></div>`;
   }).join("");
   main.innerHTML = head(`${DAY}, ${fd(NEXTWORK)}`, `Your list for the day. Figures from the run of ${fdw(AS)}, counted to ${DAY}.`,
-    `<button class="btn sm" id="printDay">Print the list</button>`) + (CAN ? "" : `<div class="ro">Signed in as a viewer: every screen reads, nothing can be ticked or saved.</div>`) + `
+    `<button class="btn pri printbtn" id="printDay"><svg viewBox="0 0 24 24" aria-hidden="true">${IC.print}</svg>Print the day's list</button>`) + (CAN ? "" : `<div class="ro">Signed in as a viewer: every screen reads, nothing can be ticked or saved.</div>`) + `
     <section class="panel mb headline"><p>${headline}</p></section>
-    <div class="dashl"><span><b>Warehouse dashboard</b> (Task 4)</span><span class="dl"><button class="inl" data-go="orders:revenue">Revenue by basket: ${usdk(sum(M.revenue, r => r.closed))} shipped, ${usdk(sum(M.revenue, r => r.open))} open</button><a class="inl" href="${DASHBOARD}" target="_blank" rel="noopener">SCO dashboard</a></span></div>
+    <div class="dashl"><span><b>Warehouse dashboard</b>${how ? " (Task 4)" : ""}</span><span class="dl"><button class="inl" data-go="orders:revenue">Revenue by basket: ${usdk(sum(M.revenue, r => r.closed))} shipped, ${usdk(sum(M.revenue, r => r.open))} open</button><a class="inl" href="${DASHBOARD}" target="_blank" rel="noopener">SCO dashboard</a></span></div>
     <div id="wkpis"><div class="kpis k5">
       ${kpiS("suppliers", "Supplier deliveries on time", pct(so), "vs committed", worstSup ? `Lowest: ${esc(worstSup.name)}, ${pct(worstSup.com)}` : "No delivery yet", kpiChip(T, ["call:", "|calls"]), "Task 1, same as the SCO KPI")}
-      ${kpiS("orders", `Store orders ready for ${DAY}`, `${F.ok.length}<small>of ${total}</small>`, "", `${F.wait.length} wait for ${esc(F.waitItems.map(part).join(", ") || "stock")}`, kpiChip(T, ["|receive"]), "Task 2 rule, whole day")}
+      ${kpiS("orders", `Store orders ready for ${DAY}`, `${F.ok.length}<small>of ${total}</small>`, "", `${F.wait.length} wait for ${esc(F.waitItems.map(part).join(", ") || "stock")}`, kpiChip(T, ["|receive", "call:", "|pick"]), "Task 2 rule, whole day")}
       ${kpiS("expiry", "Stock that cannot go to stores", pct(nr.share), "", `expired or 21 days or less left on ${DAY}, ${usdk(nr.expiredValue + nr.under21Value)}`, kpiChip(T, ["expired", "|kits"]), "Task 4, % expiring")}
       ${kpiS("humidity", "Humid zones to act on", n0(humAct.length), "", humAct.length ? `first ${humAct[0].time}, each one an SCO issue` : "none before " + DAY + " night", kpiChip(T, ["humz:"]), "Task 3, SCO issues")}
       ${kpiS("orders", "Store orders past due", n0(F.lateAll), `of ${total}`, `due before ${DAY}; ${F.okLate} of them ready to pick`, kpiChip(T, ["|pick"]), "Task 4, late orders")}
@@ -837,7 +838,7 @@ function renderToday() {
     <section class="panel" id="week"><div class="ph"><div><h2>The week</h2></div></div><div class="weekl wstrip">${week}</div></section>`;
   main.querySelectorAll(".task").forEach(r => r.onclick = e => {
     const t = T.find(x => x.key === r.dataset.t); if (!t) return;
-    if (e.target.closest("[data-tick]")) { if (!t.done) tickTask(t); return; }
+    if (e.target.closest("[data-tick]")) { if (!t.done) tickTask(t); else if (t.done.a && !t.hum) actionDrawer(t.done.a); return; }
     if (t.done && t.done.a && !t.hum && t.key !== "expired") return actionDrawer(t.done.a);
     t.open();
   });
@@ -918,8 +919,8 @@ function waveRows() { return WAVE.parts.flatMap(p => p.lots.map(l => ({ item: pa
 function waveDrawer() {
   const ok = waveOk(), wait = waveWait(), rows = waveRows();
   openDrawer(`${dhead(chip(wait.length ? "warn" : "good", "Ships " + fdw(WAVE.shipDay)), `Pick list: ${ok.length} store orders, ${n0(sum(ok, o => o.baskets))} baskets`, `${ok.filter(o => o.late).length} already late go first. ${wait.length ? wait.length + " wait for stock." : "Every order is covered."}`)}
-    <div class="db">${explain(`Task 2's rule for the whole day: lots in stock, first expiry first, each still with ${WAVE.minDays} days of shelf life on ${fdw(WAVE.shipDay)}. An order gets lots only when it can ship whole, so a short order never holds stock another order could use.`)}
-      <div><h4>Lots to pull (${rows.length})</h4>${tableHtml({ head: ["Item", "Take", "Where", "Lot", "Expires"], rows: rows.map(r => [r.item, n0(r.take), r.where, short(r.lot), r.expires.slice(0, 4) === AS.slice(0, 4) ? fd(r.expires) : fdy(r.expires)]) })}</div>
+    <div class="db">${explain(`${KEEP.how ? "Task 2's rule" : "The rule"} for the whole day: lots in stock, first expiry first, each still with ${WAVE.minDays} days of shelf life on ${fdw(WAVE.shipDay)}. An order gets lots only when it can ship whole, so a short order never holds stock another order could use.`)}
+      <div><h4>Lots to pull (${rows.length})</h4>${tableHtml({ head: ["Item", "Take", "Where", "Lot", "Expires"], rows: rows.map(r => [r.item, n0(r.take), r.where, short(r.lot), fd(r.expires)]) })}</div>
       ${wait.length ? `<div><h4>Waiting for stock (${wait.length})</h4>${tableHtml({ head: ["Store", "Due", "Baskets", "Missing", "Ships"], rows: wait.map(o => [o.customer || short(o.id), fd(o.due), String(o.baskets), o.short.map(s => n0(s.units) + " " + part(s.item)).join(", "), o.onArrival ? "once the deliveries due by " + DOW[dt(WAVE.shipDay).getDay()] + " are received" : (ds => ds.some(d => !d) ? "nothing on order" : "after " + fd(ds.sort().slice(-1)[0]))(o.short.map(s => nextIn(s.item)))]) })}</div>` : ""}
       <div><h4>Orders on this list (${ok.length})</h4>${tableHtml({ head: ["Store", "Due", "Baskets", "Status"], rows: ok.map(o => [o.customer || short(o.id), fd(o.due), String(o.baskets), o.late ? `Late since ${fd(o.due)}` : "Due " + dayName(WAVE.shipDay)]) })}</div>
       <div class="note">Shipping is recorded in SCO, as a sales shipment; the next morning's run sees the stock go.</div></div>
@@ -945,6 +946,7 @@ function ring(v, tone, size) {
   return `<svg class="ring" style="width:${s}px;height:${s}px" viewBox="0 0 ${s} ${s}" role="img" aria-label="${pct(v || 0)} chance"><circle cx="${s / 2}" cy="${s / 2}" r="${r}" fill="none" stroke="var(--track)" stroke-width="9"/><circle cx="${s / 2}" cy="${s / 2}" r="${r}" fill="none" stroke="${col}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${c * (v || 0)} ${c}" opacity="${v ? 1 : 0}" transform="rotate(-90 ${s / 2} ${s / 2})"/><text x="${s / 2}" y="${s / 2 + s / 14}" text-anchor="middle" font-size="${s / 4.6}" font-weight="700" fill="var(--ink)">${v == null ? "..." : pct(v)}</text></svg>`;
 }
 function renderSimulator() {
+  if (sim.by < NEXTWORK) sim.by = NEXTWORK;
   const cur = tab.simulator || "sim";
   main.innerHTML = head("Promise an order", "Ask whether a store order can be promised by a day and what you have to buy for it. Promising checks it against every accepted order and writes it to SCO as a sales order, checked every morning.") +
     tabsHtml("simulator", [["sim", "Simulator"], ["orders", "Promised orders", promised.length]]) + (cur === "sim" ? `
@@ -952,7 +954,7 @@ function renderSimulator() {
       <section class="panel"><div class="ph"><h2>The order</h2></div><div class="pb ctl">
         <label class="field">Basket<select id="sp">${BASKETS.map(p => `<option value="${p}">${esc(prod(p))}</option>`).join("")}</select></label>
         <label class="field">How many baskets<div class="stepq"><button type="button" data-q="-100" aria-label="100 fewer">-100</button><button type="button" data-q="-10" aria-label="10 fewer">-10</button><input id="sq" type="number" min="1" max="20000" step="10" inputmode="numeric" aria-label="Baskets"><button type="button" data-q="10" aria-label="10 more">+10</button><button type="button" data-q="100" aria-label="100 more">+100</button></div><span class="note">Up to 20,000.</span></label>
-        <label class="field">Ships by<div class="row2"><input id="sdr" type="range" min="0" max="${R.days.length - 1}" step="1" aria-label="Day"><select id="sd" aria-label="Ships by">${R.days.map(d => `<option value="${d}">${fdw(d)}</option>`).join("")}</select></div>
+        <label class="field">Ships by<div class="row2"><input id="sdr" type="range" min="${dayIx(NEXTWORK)}" max="${R.days.length - 1}" step="1" aria-label="Day"><select id="sd" aria-label="Ships by">${R.days.filter(d => d >= NEXTWORK).map(d => `<option value="${d}">${fdw(d)}</option>`).join("")}</select></div>
           <div class="presets">${[7, 12, 21, 35].map(n => addDays(R.asOf, n)).filter(d => d <= R.horizon).map(d => `<button data-d="${d}">${fd(d)}</button>`).join("")}</div></label>
         <button class="btn pri wide" id="ssave"${DIS}>Check and promise</button>
         <span class="note">The check runs the order against every accepted one before anything is written. The store and its PO come after, when you promise.</span>
@@ -1325,7 +1327,8 @@ function renderInbound() {
   const lateSup = [...new Set(late.map(x => x.supplier))];
   const asks = D.suggestions.expedite.filter(x => x.gainBaskets >= 10 && !decisions["exp:" + x.ref]);
   main.innerHTML = head("Late deliveries", "Every delivery not received yet, against the day the supplier committed to. Call from the top of the list.") + `
-    <div class="kpis">
+    <div class="kpis k5">
+      <button class="kpi" data-go="suppliers"><div class="l">On time vs committed</div><div class="v">${pct(supOnTime())}</div><div class="c">${KEEP.how ? "Task 1, s" : "S"}ame as the SCO KPI. By supplier: On-time KPI</div></button>
       <div class="kpi"><div class="l">Late now</div><div class="v">${late.length}<small>deliveries</small></div><div class="c">${n0(sum(late, shipUnits))} units past the committed day</div></div>
       <div class="kpi"><div class="l">Due in the next 7 days</div><div class="v">${soon.length}<small>deliveries</small></div><div class="c">${n0(sum(soon, shipUnits))} units</div></div>
       <div class="kpi"><div class="l">Suppliers to call</div><div class="v">${lateSup.length}</div><div class="c">${esc(lateSup.slice(0, 2).map(sup).join(", "))}${lateSup.length > 2 ? " and more" : ""}</div></div>
@@ -1374,7 +1377,7 @@ function renderSuppliers() {
   const sp = supRows();
   const all = sum(sp, s => s.delivered), allCom = sum(sp, s => s.onTimeCommitted) / all, allReq = sum(sp, s => s.onTimeRequested) / all;
   const worst = sp.slice().sort((a, b) => a.com - b.com)[0], risk = sp.slice().sort((a, b) => b.lateBaskets - a.lateBaskets)[0], mxL = Math.max(1, ...sp.map(z => z.lateBaskets));
-  main.innerHTML = head("Supplier on-time KPI", "Task 1: on-time delivery for each supplier, the same numbers as the SCO cube and the two Business KPIs, and how much of the risk to your baskets comes from each one.") + `
+  main.innerHTML = head("Supplier on-time KPI", (KEEP.how ? "Task 1: o" : "O") + "n-time delivery for each supplier, the same numbers as the SCO cube and the two Business KPIs, and how much of the risk to your baskets comes from each one.") + `
     <div class="kpis">
       <div class="kpi"><div class="l">On time vs committed date</div><div class="v">${pct(allCom)}</div><div class="c">${n0(sum(sp, s => s.onTimeCommitted))} of ${n0(all)} deliveries</div></div>
       <div class="kpi"><div class="l">On time vs requested date</div><div class="v">${pct(allReq)}</div><div class="c">${n0(sum(sp, s => s.onTimeRequested))} of ${n0(all)} deliveries</div></div>
@@ -1414,7 +1417,8 @@ function renderHumidity() {
   const zlim = z => { const ls = [...new Set(M.lots.filter(l => l.zone === z).map(l => CAT[l.item]))].map(c => LIM[c]).filter(Boolean); const m = ls.length ? ls.reduce((a, l) => l.criticalAbove < a.criticalAbove ? l : a) : cookies;
     const sp = D.spells.find(s => s.zoneCode === z && LIM[s.limitCategory]); return sp && LIM[sp.limitCategory].criticalAbove <= m.criticalAbove ? LIM[sp.limitCategory] : m; };
   const zstat = z => { const hs = M.humidityHours.filter(h => h[z] != null), L = zlim(z); if (!hs.length) return { now: 0, peak: { [z]: 0, hour: AS + " 00:00" }, L, over: 0 }; const peak = hs.reduce((a, h) => h[z] > a[z] ? h : a, hs[0]); return { now: hs[0][z], peak, L, over: hs.filter(h => h[z] > L.criticalAbove).length }; };
-  main.innerHTML = head("Humidity", "Task 3. Hourly forecast for the warehouse, estimated per zone, against the limit of each product category. Every humid spell becomes an SCO issue with what to do.") + `
+  main.innerHTML = head("Humidity", (KEEP.how ? "Task 3. " : "") + "Hourly forecast for the warehouse, estimated per zone, against the limit of each product category. Every humid spell becomes an SCO issue with what to do.") + `
+    ${(w => w && w.rows ? `<div class="feed">${icon("humidity", "info")}<div><b>Weather feed:</b> ${n0(w.rows)} hourly readings from Open-Meteo${(m => m ? ` (snapshot of ${fd(m[1])})` : " (live)")(/snapshot (\d{4}-\d\d-\d\d)/i.exec(w.source || ""))}, ${fh(w.fromHour)} to ${fh(w.toHour)}, loaded by the SCO Data Integration pipeline. Each zone is estimated from the outdoor reading.</div></div>` : "")((D.health || {}).weather)}
     <div class="zonecards">${["DOCK", "PERIM", "CORE"].map(z => { const s = zstat(z); const tone = s.over ? "crit" : s.peak[z] > s.L.warnAbove ? "warn" : "good"; return `<section class="panel zone"><div style="display:flex;justify-content:space-between;gap:8px"><h3><span class="sw" style="background:${ZCOL[z]}"></span>${esc(zname(z))}</h3>${chip(tone, tone === "crit" ? "Act" : tone === "warn" ? "Watch" : "Fine")}</div><p>${esc(ZONES[z].description)}</p>
       <div class="nums"><div><b>${Math.round(s.now)}%</b><span>now</span></div><div><b>${Math.round(s.peak[z])}%</b><span>peak, ${fh(s.peak.hour)}</span></div><div><b>${s.over}</b><span>hours above ${s.L.criticalAbove}%, ${esc(s.L.category.toLowerCase())}</span></div></div></section>`; }).join("")}</div>
     <section class="panel mb"><div class="ph"><h2>Next 7 days, hour by hour</h2><div class="legend">${["DOCK", "PERIM", "CORE"].map(z => `<span><i class="ln" style="background:${ZCOL[z]}"></i>${ZSHORT[z]}</span>`).join("")}<span><i class="dash" style="border-color:var(--ink3)"></i>Outdoor</span><span><i class="dash" style="border-color:var(--crit)"></i>Act above ${cookies.criticalAbove}% (cookies, snacks)</span></div></div><div class="pb"><div class="fig" id="hchart" style="height:280px"></div></div></section>
@@ -1456,7 +1460,7 @@ function humChart(host) {
 const lotState = l => l.expires.slice(0, 10) <= NEXTWORK ? "expired" : l.expires.slice(0, 10) <= addDays(NEXTWORK, 21) ? "under21" : "ok";
 function renderExpiry() {
   const cur = tab.expiry || "pick", U = shelfOn(NEXTWORK), T = D.shelf.totals, all = U.all, nr = U.share, DAY = dayName(NEXTWORK);
-  main.innerHTML = head("Stock and lots", `Task 2 and the expiring stock of Task 4. Pack the oldest good stock first. ${pct(nr)} of the stock cannot go to a store on ${DAY}: stores need 21 days of shelf life, so a lot shipped ${fdw(NEXTWORK)} must expire after ${fdy(U.end)}.`) +
+  main.innerHTML = head("Stock and lots", `${KEEP.how ? "Task 2 and the expiring stock of Task 4. " : ""}Pack the oldest good stock first. ${pct(nr)} of the stock cannot go to a store on ${DAY}: stores need 21 days of shelf life, so a lot shipped ${fdw(NEXTWORK)} must expire after ${fdy(U.end)}.`) +
     tabsHtml("expiry", [["pick", "Next lot to pick"], ["overview", "Expiring stock"], ["lots", "All lots", M.lots.length]]) + `<div id="ebody"></div>`;
   bindTabs("expiry");
   const host = main.querySelector("#ebody");

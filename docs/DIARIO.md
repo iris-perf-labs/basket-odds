@@ -1714,3 +1714,18 @@ cesta e o link para o dashboard do SCO. A tela Stock and lots e o KPI de estoque
 contar ate segunda, como a lista de separacao; a API da Task 2 segue contando da data dos
 dados, como pede o enunciado, e a tela diz isso. Store orders passou a ler a mesma lista de
 separacao: os 23 pedidos em espera dizem o que falta.
+
+Segunda revisao do dia (um teste no papel do Sam e um jurado) e o que mudou com ela. O atraso de
+cada entrega passou a ser contado ate segunda em todas as telas ("5 days late by Mon"), e
+"overdue" ficou so para entrega que passou do dia combinado. A gaveta de vencidos mostra os 14
+lotes (os 8 para baixa e os 6 que vencem ate segunda) e a linha ganhou caixa depois da baixa. O
+"Next lot to pick" conta a partir de segunda, mostra a chamada real da API e a resposta em JSON;
+a API aceita o nome do item, alem do codigo. Os pedidos para entregar antes seguem a mesma regra
+em todas as telas. Store orders nao mostra data de saida antes de segunda e as faixas de chance
+sao os tercos dos proprios pedidos (as chances ficam entre 65% e 80%, entao cortes fixos deixavam
+tudo numa faixa so). A tela Humidity mostra o feed do Data Integration (quantas horas, de onde,
+de quando a quando) e a categoria do limite e a mesma da Today. As etiquetas "Task 1" a "Task 4"
+aparecem com "Show how it works" (o tour liga), o chip do KPI so fica "Done" quando o trabalho
+que ele mede acabou, o check verde abre o registro com "Untick it", "Promise an order" nao
+oferece dias passados, Suppliers abre com o KPI de pontualidade e o botao de imprimir a lista
+ganhou icone e destaque.

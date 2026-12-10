@@ -30,9 +30,17 @@ ClassMethod Report() As %DynamicObject
         set t.score = $select(t.rows: $fnumber((1 - (fix / t.rows)) * 100, "", 1) + 0, 1: 100)
         do list.%Push(t)
     }
+    // The weather feed: what the Data Integration pipeline loaded, from where and when.
+    set weather = {"rows": 0}
+    set rs = ##class(BasketOdds.API.SQL).Run("SELECT COUNT(*) AS n, MIN(readingHour) AS fromHour, MAX(readingHour) AS toHour, "
+        _ "MAX(loadedAt) AS loaded, MAX(source) AS src FROM BasketOdds_Data.WeatherHour")
+    if rs.%Next() && (+rs.n > 0) {
+        set weather = {"rows": (+rs.n), "fromHour": (rs.fromHour), "toHour": (rs.toHour), "loadedAt": (rs.loaded), "source": (rs.src)}
+    }
     quit {
         "asOf": ($zdate(asOf, 3)),
         "checkedAt": (at),
+        "weather": (weather),
         "scoreMeaning": "Per table: share of its rows that break no rule (100 = nothing to fix). A row breaking two rules is counted twice, so the score can only be lower than the truth, never higher.",
         "tables": (list)
     }
