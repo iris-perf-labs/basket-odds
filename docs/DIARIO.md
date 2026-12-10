@@ -1729,3 +1729,9 @@ aparecem com "Show how it works" (o tour liga), o chip do KPI so fica "Done" qua
 que ele mede acabou, o check verde abre o registro com "Untick it", "Promise an order" nao
 oferece dias passados, Suppliers abre com o KPI de pontualidade e o botao de imprimir a lista
 ganhou icone e destaque.
+
+A impressao da lista ganhou duas opcoes. A curta e a de antes: uma linha por tarefa, com a
+caixa para marcar a mao. A detalhada traz, em cada tarefa, o que manusear: as entregas da doca
+com PO e status, a lista de separacao por zona, os lotes a mover e a puxar em ordem de zona e
+validade (o caminho no armazem), os fornecedores a ligar com cada PO atrasado e espaco para o
+novo dia, as decisoes de compra com o efeito, e linhas para anotar hora e leitura de umidade.

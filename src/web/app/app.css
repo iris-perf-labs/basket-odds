@@ -459,3 +459,10 @@ body.busyapp #main, body.busyapp #drawerWrap { pointer-events: none; opacity: .6
 .task .tick:not(:disabled) { cursor: pointer; }
 .feed { display: flex; gap: 12px; align-items: center; padding: 10px 14px; margin-bottom: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-size: 13px; color: var(--ink2); }
 .feed b { color: var(--ink); }
+.pmenu { position: relative; }
+.pmenu .pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 300px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.14); padding: 6px; }
+.pmenu .pop[hidden] { display: none; }
+.pmenu .pop button { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 7px; padding: 9px 10px; }
+.pmenu .pop button:hover { background: var(--hover); }
+.pmenu .pop b { display: block; font-size: 13.5px; }
+.pmenu .pop span { display: block; font-size: 12px; color: var(--ink2); margin-top: 2px; }

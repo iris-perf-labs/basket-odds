@@ -818,7 +818,7 @@ function renderToday() {
     return `<div class="wd${d === NEXTWORK ? " on" : ""}"><b>${DOW[dt(d).getDay()]} ${dt(d).getDate()}</b><span>${ords.length} orders${d === NEXTWORK ? `, ${F.lateAll} past due` : ""}</span><span>${plural(inb, "delivery", "deliveries")}${d === NEXTWORK && inb > F.dueMon.length ? `, ${inb - F.dueMon.length} from before` : ""}</span><span>${plural(exp, "lot expires", "lots expire")}</span><span>${!inFc ? "no forecast yet" : hc.length ? "humid: " + hc.map(s => ZSHORT[s.zoneCode].toLowerCase()).join(", ") : hs.length ? "humid, under limits" : "dry"}</span></div>`;
   }).join("");
   main.innerHTML = head(`${DAY}, ${fd(NEXTWORK)}`, `Your list for the day. Figures from the run of ${fdw(AS)}, counted to ${DAY}.`,
-    `<button class="btn pri printbtn" id="printDay"><svg viewBox="0 0 24 24" aria-hidden="true">${IC.print}</svg>Print the day's list</button>`) + (CAN ? "" : `<div class="ro">Signed in as a viewer: every screen reads, nothing can be ticked or saved.</div>`) + `
+    `<div class="pmenu"><button class="btn pri printbtn" id="printDay" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true">${IC.print}</svg>Print the day's list</button><div class="pop" id="printPop" hidden><button data-print="short"><b>Short</b><span>One line per job, a box to tick. One page.</span></button><button data-print="full"><b>Detailed</b><span>Each job with its deliveries, lots, calls and decisions, and room to write.</span></button></div></div>`) + (CAN ? "" : `<div class="ro">Signed in as a viewer: every screen reads, nothing can be ticked or saved.</div>`) + `
     <section class="panel mb headline"><p>${headline}</p></section>
     <div class="dashl"><span><b>Warehouse dashboard</b>${how ? " (Task 4)" : ""}</span><span class="dl"><button class="inl" data-go="orders:revenue">Revenue by basket: ${usdk(sum(M.revenue, r => r.closed))} shipped, ${usdk(sum(M.revenue, r => r.open))} open</button><a class="inl" href="${DASHBOARD}" target="_blank" rel="noopener">SCO dashboard</a></span></div>
     <div id="wkpis"><div class="kpis k5">
@@ -849,13 +849,40 @@ function renderToday() {
   });
   const ap = main.querySelector(".appr"); if (ap) ap.ontoggle = () => { KEEP.apprOpen = ap.open; };
   main.querySelector("#how").onchange = e => { KEEP.how = e.target.checked; render(); };
-  main.querySelector("#printDay").onclick = () => printDay(T);
+  const pb = main.querySelector("#printDay"), pop = main.querySelector("#printPop");
+  pb.onclick = e => { e.stopPropagation(); pop.hidden = !pop.hidden; pb.setAttribute("aria-expanded", String(!pop.hidden)); if (!pop.hidden) setTimeout(() => document.addEventListener("click", () => { pop.hidden = true; pb.setAttribute("aria-expanded", "false"); }, { once: true })); };
+  pop.querySelectorAll("[data-print]").forEach(b => b.onclick = () => { pop.hidden = true; printDay(T, F, b.dataset.print === "full"); });
 }
-/* The list on paper, with boxes to tick by hand. */
-function printDay(T) {
+/* The list on paper, with boxes to tick by hand. Short: one line per job. Detailed: each job
+   with what to handle (deliveries, lots, calls, decisions) and room to write on the floor. */
+function printDay(T, F, detailed) {
   const w = window.open("", "_blank"); if (!w) return toast("The browser blocked the print window.");
-  const txt = h => String(h).replace(/<[^>]+>/g, "");
-  w.document.write(`<!DOCTYPE html><html><head><title>${esc(dayName(NEXTWORK))} ${esc(NEXTWORK)}</title><style>body{font:14px system-ui,sans-serif;margin:28px}h1{font-size:20px;margin:0 0 4px}p{margin:0 0 16px;color:#555}.t{display:grid;grid-template-columns:56px 22px 1fr;gap:10px;padding:10px 0;border-bottom:1px solid #ccc}.b{width:16px;height:16px;border:1.5px solid #333;border-radius:3px}.s{color:#444;font-size:12.5px;margin-top:2px}</style></head><body><h1>${esc(dayName(NEXTWORK))}, ${esc(fd(NEXTWORK))}</h1><p>From the data of ${esc(fdw(AS))}. Basket Odds.</p>${T.map(t => `<div class="t"><b>${t.time}</b><div class="b">${t.done ? "&#10003;" : ""}</div><div><b>${esc(t.title)}</b><div class="s">${txt(t.sub)}</div></div></div>`).join("")}</body></html>`);
+  const txt = h => String(h).replace(/<[^>]+>/g, ""), DAY = dayName(NEXTWORK), BOX = '<span class="b"></span>';
+  const tbl = (head, rows, nobox) => rows.length ? `<table><thead><tr>${nobox ? "" : "<th></th>"}${head.map(h => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${nobox ? "" : `<td class="c">${BOX}</td>`}${r.map((c, i) => `<td${typeof c === "number" ? ' class="r"' : ""}>${esc(typeof c === "number" ? n0(c) : c)}</td>`).join("")}</tr>`).join("")}</tbody></table>` : "";
+  const fdp = d => String(d).slice(0, 4) === AS.slice(0, 4) ? fd(d) : fdy(d), ZO = { Dock: 0, Perimeter: 1, Core: 2 }, wh = l => ZSHORT[l.zone] || lotZone(l.lot);
+  // Lots by zone, then expiry: the order of a walk through the warehouse.
+  const lotRows = ls => ls.slice().sort((a, b) => ((ZO[wh(a)] ?? 3) - (ZO[wh(b)] ?? 3)) || String(a.expires).localeCompare(String(b.expires))).map(l => [wh(l), part(l.item), fdp(l.expires), +l.units, short(l.lot)]);
+  const LH = ex => ["Where", "Item", ex || "Expires", "Units", "Lot"];
+  const write = label => `<div class="w">${label}<span></span></div>`;
+  const ship = x => [sup(x.supplier), shipPOs(x) || "shipment " + short(x.shipment), shipWhat(x), +shipUnits(x), x.daysLate ? `committed ${fd(x.committed)}, ${x.daysLate} d late` : (x.eta || x.committed) < AS ? `expected ${fd(x.eta || x.committed)}, not here` : "expected " + fd(x.eta || x.committed)];
+  const detail = t => {
+    const k = t.key;
+    if (/\|receive$/.test(k)) { const need = new Set(F.arrW.map(a => a.shipment)); return tbl(["Supplier", "Purchase order", "What", "Units", "Status", "For"], F.dock.map(x => [...ship(x), need.has(x.shipment) ? "waiting orders" : ""])) + `<p class="n">Not here at the end of the day: call the supplier and write the new day.</p>`; }
+    if (/\|pick$/.test(k)) return tbl(["Where", "Item", "Lot", "Expires", "Take"], ["Dock", "Perimeter", "Core", "Not placed"].flatMap(z => waveRows().filter(r => r.where === z)).map(r => [r.where, r.item, short(r.lot), fdp(r.expires), +r.take])) + `<p class="n">${F.okLate} past due go first. One sheet per store order: Pick list, Print sheets.${F.wait.length ? ` ${F.wait.length} orders wait for ${F.waitItems.map(part).join(", ")}.` : ""}</p>`;
+    if (t.hum) { const ls = t.hum.lots || [], move = /^Move /.test(t.hum.title);
+      if (move) return tbl(LH(), lotRows(ls)) + write("Moved to the core racks at") + write("Note");
+      const by = Object.values(ls.reduce((m, l) => { const r = m[l.item] || (m[l.item] = { item: l.item, n: 0, u: 0 }); r.n++; r.u += l.units; return m; }, {})).sort((a, b) => b.u - a.u);
+      return tbl(["Item in the zone", "Lots", "Units"], by.map(r => [part(r.item), r.n, r.u]), true) + write("Dehumidifier on at") + write("Doors closed at") + write("Humidity read") + write("Note"); }
+    if (/^call:/.test(k) && F.first) { const x = F.first; return tbl(["Supplier", "Purchase order", "What", "Units", "Status"], [ship(x)]) + `<p class="n">Ask for the day it arrives. It brings the ${F.waitItems.map(part).join(", ")} that ${F.wait.length} store orders wait for.</p>` + write("New day they gave") + write("What they said"); }
+    if (/\|calls$/.test(k)) return (t.rest || []).map(r => `<h3>${esc(r.s.name)}</h3>${tbl(["Purchase order", "What", "Units", "Committed", "Late by " + DOW[dt(NEXTWORK).getDay()], "New day"], r.late.map(x => [shipPOs(x) || "shipment " + short(x.shipment), shipWhat(x), +shipUnits(x), fd(x.committed), x.daysLate + " d", ""]))}`).join("");
+    if (k === "appr") return tbl(["Decision", "Effect", "Approve or reject"], items().filter(i => (i.group === "sup" || i.group === "ord") && !i.done).map(i => [i.title, `${i.impact} ${i.impactL}`, ""]));
+    if (/expired$/.test(k)) { const now = D.shelf.discardNow.map(x => ({ ...x, zone: (LOT[x.lot] || {}).zone })), nl = new Set(now.map(x => x.lot)), later = F.expBy.filter(l => !nl.has(l.lot));
+      return (now.length ? `<h3>Already expired: write off</h3>${tbl(LH("Expired"), lotRows(now))}` : "") + (later.length ? `<h3>Expire by ${DAY} morning: pull</h3>${tbl(LH(), lotRows(later))}` : ""); }
+    if (/\|kits$/.test(k)) return tbl(LH(), lotRows(F.kits));
+    return "";
+  };
+  const css = `body{font:13.5px system-ui,sans-serif;margin:24px;color:#111}h1{font-size:20px;margin:0 0 4px}h3{font-size:13px;margin:10px 0 4px}p{margin:0 0 14px;color:#555}.t{display:grid;grid-template-columns:52px 22px 1fr;gap:10px;padding:10px 0;border-bottom:1px solid #bbb;break-inside:avoid}.b{display:inline-block;width:14px;height:14px;border:1.5px solid #333;border-radius:3px}.t>.b{width:16px;height:16px;margin-top:2px}.s{color:#444;font-size:12.5px;margin-top:2px}table{border-collapse:collapse;width:100%;margin:8px 0 4px;font-size:12px}th,td{border:1px solid #aaa;padding:4px 6px;text-align:left;vertical-align:top}th{background:#f2f2f2}td.r{text-align:right}td.c{width:16px}.n{font-size:12px;color:#333;margin:4px 0}.w{display:flex;gap:8px;font-size:12px;margin:8px 0 2px}.w span{flex:1;border-bottom:1px solid #555}${detailed ? ".t{break-inside:auto}" : ""}`;
+  w.document.write(`<!DOCTYPE html><html><head><title>${esc(DAY)} ${esc(NEXTWORK)}${detailed ? " detailed" : ""}</title><style>${css}</style></head><body><h1>${esc(DAY)}, ${esc(fd(NEXTWORK))}</h1><p>${detailed ? "Detailed list" : "The day's list"}, from the data of ${esc(fdw(AS))}. Basket Odds.</p>${T.map(t => `<div class="t"><b>${t.time}</b><div class="b">${t.done ? "&#10003;" : ""}</div><div><b>${esc(t.title)}</b><div class="s">${txt(t.sub)}</div>${detailed && !t.done ? detail(t) : ""}</div></div>`).join("")}</body></html>`);
   w.document.close(); w.focus(); w.print();
 }
 /* The dock: what is due, the deliveries the waiting orders need first. */
