@@ -409,6 +409,19 @@ ClassMethod FromSuggestion(kind As %String, ref As %String, supplierGiven As %Bo
             set a.effect = $case(what, "receive": "Deliveries received at the dock", "pick": "Store orders picked from the pick list",
                 "calls": "Suppliers with late deliveries called", "expired": "Expired lots pulled off the shelf",
                 : "Short-dated lots moved to the kit bench") _ " for " _ $zdate(day, 3) _ "."
+        } elseif (day '= "") && (day > asOf) && (day <= (asOf + 7)) && ($length(ref, "|") = 2) && ($piece(what, ":") = "receive") {
+            // One delivery of the dock list, ticked as it comes in: it must be an SCO delivery.
+            set ship = $piece(what, ":", 2)
+            &sql(SELECT supplierId INTO :sup FROM SC_Data.SupplyShipment WHERE uid = :ship)
+            if (ship '= "") && (SQLCODE = 0) {
+                set found = 1, a.arriveBy = day, a.supplierId = sup
+                // Named as Sam reads it on the dock list: supplier and purchase orders.
+                &sql(SELECT name INTO :supName FROM SC_Data.Supplier WHERE uid = :sup)
+                set:SQLCODE'=0 supName = sup
+                set pos = "", rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT DISTINCT purchaseOrderId FROM SC_Data.SupplyShipmentLine WHERE supplyShipmentId = ? AND purchaseOrderId IS NOT NULL", ship)
+                while rs.%Next() { set pos = pos _ $select(pos = "": "", 1: ", ") _ "PO " _ $zconvert($extract(rs.purchaseOrderId, 1, 8), "L") }
+                set a.effect = "Delivery from " _ supName _ $select(pos '= "": " (" _ pos _ ")", 1: "") _ " received at the dock for " _ $zdate(day, 3) _ "."
+            }
         }
     } elseif kind = "chase" {
         &sql(SELECT supplierId, estimatedTimeOfArrival, committedTimeOfArrival, actualTimeOfArrival INTO :sup, :eta, :com, :act

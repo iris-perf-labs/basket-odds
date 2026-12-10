@@ -1772,3 +1772,17 @@ agora falha se houver periodo critico sem nenhuma analise "protect". O painel do
 legiveis (Due this week, 21 days or less, Perimeter), vermelho para o que pede acao e verde para
 o que esta bem, e nao pede mais uma imagem inexistente. "Start the demo day over" desfaz tudo o
 que pode ser desfeito, para quem chega ver o dia do comeco.
+
+Quinta rodada, depois da quarta revisao (Sam 7/10; jurado 9/7/7/9/7). Os numeros falam a mesma
+lingua: a manchete e a doca dizem "late by Monday", o KPI de pedidos vencidos diz "due before
+Monday" e quantos ja podem ser separados, e o fornecedor menos confiavel e o mesmo no Today e em
+Suppliers. O card de estoque conta lotes (a puxar e para a bancada de kits), com o valor em
+dolar e a parte das unidades. A doca recebe entrega a entrega: cada linha tem "Here", que grava
+"Delivery from <fornecedor> (PO ...) received" no History, sem precisar esperar o caminhao todo.
+O pedido de loja tem filtros com nomes de trabalho (Ships Mon, Waits for stock, Late on Fri). A
+gaveta do fornecedor diz quando o SCO nao tem contato nem telefone. A impressao do dia funciona
+mesmo com bloqueador de pop-up (cai para um iframe). O texto da acao de umidade explica por que
+fechar as portas da doca, e as analises do SCO foram refeitas com o texto novo. O Today mostra
+a receita de todas as cestas e uma imagem do painel do SCO, com o link para abri-lo ao vivo.
+Achado da rodada: o History era montado antes da lista de entregas existir, e a tela quebrava
+ao abrir; a ordem foi corrigida.

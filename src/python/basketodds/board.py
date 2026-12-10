@@ -54,6 +54,7 @@ def board(query, as_of_h):
     out["parts"] = [{"id": p, "name": names.get(p, p), "category": cats.get(p, "")}
                     for (p,) in query("SELECT DISTINCT itemId FROM SC_Data.BOM ORDER BY itemId")]
     sup_names = {u: n for u, n in query("SELECT uid, name FROM SC_Data.Supplier")}
+    sup_contact = {u: {"contact": c or "", "phone": ph or ""} for u, c, ph in query("SELECT uid, primaryContact, primaryPhone FROM SC_Data.Supplier")}
 
     out["orders"] = [
         {"id": o, "customer": c or "", "due": _d(due), "baskets": b, "late": int(bool(lt)), "pParts": _f(pp),
@@ -74,7 +75,7 @@ def board(query, as_of_h):
     # Suppliers: delivered shipments on or before the committed and the requested day.
     sup = {}
     for uid, name in sup_names.items():
-        sup[uid] = {"id": uid, "name": name, "delivered": 0, "onTimeCommitted": 0, "onTimeRequested": 0,
+        sup[uid] = {"id": uid, "name": name, **sup_contact.get(uid, {}), "delivered": 0, "onTimeCommitted": 0, "onTimeRequested": 0,
                     "daysLate": [], "inTransit": 0, "weeks": defaultdict(lambda: [0, 0]),
                     "lateBaskets": impact.get(uid, (0.0, 0.0))[0], "lateOrders": impact.get(uid, (0.0, 0.0))[1]}
     for s, act, com, req, status in query(

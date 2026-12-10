@@ -115,7 +115,7 @@ ClassMethod Record(zone As %String, zoneName As %String, limits As %List, spell 
         set action = "Move " _ lots _ " lots (" _ units _ " units) of " _ categories _ " from " _ zoneName
             _ " to the core racks " _ $select(##class(BasketOdds.Cube.Fn).Day(start) = asOf && ($extract(start, 12, 16) = "00:00"): "now, the spell is already under way", 1: "before " _ ..Plain(start)) _ ". The core stays at or below " _ coreMax _ "% in this period."
     } else {
-        set action = "Run the dehumidifier in " _ zoneName _ " and keep the dock doors closed between trucks from "
+        set action = "Run the dehumidifier in " _ zoneName _ " and keep the dock doors shut between trucks (the damp air comes in there) from "
             _ ..Plain(start) _ " until " _ ..Plain(end) _ "."
     }
     set verification = "After " _ ..Plain(end) _ ": open one case per exposed lot, check texture and packaging, and write the result on this issue."

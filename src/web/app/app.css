@@ -476,11 +476,16 @@ a.linkbtn { display: block; text-decoration: none; }
 /* Revenue by basket in the dashboard strip */
 .dashl { align-items: center; }
 .dashl .dl { flex-wrap: nowrap; align-items: center; min-width: 0; }
-.dashl .rvb { display: inline-flex; flex-wrap: nowrap; gap: 12px; align-items: center; text-align: left; min-width: 0; overflow: hidden; }
-.dashl .rvb .rl { color: var(--ink2); }
-.dashl .rb { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-.dashl .rb i { display: inline-block; height: 8px; border-radius: 2px; background: var(--s1); }
-.dashl .rb.more { color: var(--ink3); }
+/* Revenue by basket: every basket, in a grid under the strip */
+.dashl .rvgrid { flex-basis: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 18px; background: none; border: 0; padding: 4px 0 0; text-align: left; cursor: pointer; font: inherit; color: var(--ink2); }
+.dashl .rvgrid .rh { grid-column: 1 / -1; }
+.dashl .rvgrid .rb { display: grid; grid-template-columns: minmax(0, 1fr) 64px; align-items: center; gap: 2px 8px; }
+.dashl .rvgrid .nm { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.dashl .rvgrid i { display: block; height: 6px; border-radius: 3px; background: var(--s1); }
+.dashl .rvgrid b { text-align: right; font-weight: 600; color: var(--ink); }
+.dashl .rvgrid:hover .nm { text-decoration: underline; }
+.scoshot { width: 100%; border: 1px solid var(--line); border-radius: 8px; }
+.rcvd { white-space: nowrap; align-self: center; }
 /* The value SCO computes for the KPI behind the screen */
 .feed.sco { margin-bottom: 14px; }
 /* Phone: the KPI row scrolls sideways; the fade says there is more */
