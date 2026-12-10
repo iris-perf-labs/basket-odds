@@ -21,7 +21,7 @@ Parameter OPEN = ",approved,ordered,";
 /// uid; approve = close its issue with the check result in the note), chase
 /// (SCO supply shipment uid; approve = log the call, note = what the supplier
 /// said, change.eta = the new day they gave, written to the delivery in SCO),
-/// task (ref "YYYY-MM-DD|receive", "|pick", "|calls" or "|kits": a line of the
+/// task (ref "YYYY-MM-DD|receive", "|pick", "|calls", "|expired" or "|kits": a line of the
 /// day's list ticked off; the note is optional).
 /// change (buy only): {units, supplier, orderBy} to approve a suggested
 /// purchase with another quantity, supplier or order day, or, with ref "new"
@@ -380,7 +380,7 @@ ClassMethod FromSuggestion(kind As %String, ref As %String, supplierGiven As %Bo
     } elseif kind = "task" {
         // A line of the day's list: the working day it belongs to and which line.
         set day = $zdateh($piece(ref, "|"), 3, , , , , , , ""), what = $piece(ref, "|", 2)
-        if (day '= "") && (day > asOf) && (day <= (asOf + 7)) && (",receive,pick,calls,kits," [ ("," _ what _ ",")) && ($length(ref, "|") = 2) && (what '= "") {
+        if (day '= "") && (day > asOf) && (day <= (asOf + 7)) && (",receive,pick,calls,expired,kits," [ ("," _ what _ ",")) && ($length(ref, "|") = 2) && (what '= "") {
             set found = 1, a.arriveBy = day
             set a.effect = $case(what, "receive": "Deliveries due received at the dock", "pick": "Store orders picked from the pick list",
                 "calls": "Suppliers with late deliveries called", : "Short-dated lots moved to the kit bench") _ ", " _ $zdate(day, 3) _ "."

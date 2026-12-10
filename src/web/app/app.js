@@ -734,10 +734,14 @@ function todayTasks(F) {
   const dis = all.find(i => i.key === "discard:all"), now = D.shelf.discardNow.map(x => x.lot), later = F.expBy.filter(l => !now.includes(l.lot));
   if (dis || later.length) {
     const lots = D.shelf.discardNow.map(x => ({ ...x, zone: (LOT[x.lot] || {}).zone })).sort((a, b) => b.units - a.units);
-    T.push({ key: "expired", time: "14:00", done: dis && dis.done && !later.length ? dis.done : null, title: `Pull ${plural(lots.length + later.length, "expired lot", "expired lots")} off the shelf`,
-      sub: (lots.length ? `${lots.length} already expired: write off ${usdk(sum(lots, x => x.value))} that SCO still counts.` : "") + (later.length ? ` ${later.length} more expire by ${DAY} morning.` : ""),
-      tick: dis && !dis.done ? { decide: dis } : null, tickLabel: dis && !dis.done ? "Write off" : null, effect: dis && !dis.done ? "Write-off: you confirm the lots in the next step; it goes to History" : "Pull them on the day",
-      tech: ["GET /shelf", "write-off approved in Basket Odds"], open: () => dis ? openItem(dis) : kitsDrawer(later, true) });
+    const pending = dis && !dis.done, wo = lots.length ? (dis && dis.done ? `${lots.length} already expired, written off.` : `${lots.length} already expired: write off ${usdk(sum(lots, x => x.value))} that SCO still counts.`) : "";
+    const pull = later.length ? ` ${later.length} more expire by ${DAY} morning${pending ? "" : ": pull them"}.` : "";
+    const base = { time: "14:00", title: `Pull ${plural(lots.length + later.length, "expired lot", "expired lots")} off the shelf`, sub: (wo + pull).trim(),
+      tech: ["GET /shelf", "write-off approved in Basket Odds"], open: () => pending ? openItem(dis) : kitsDrawer(later, true) };
+    // The write-off first (it needs a confirmation); after it, the lots that expire by the day are a line to tick.
+    if (pending) T.push({ ...base, key: "expired", done: null, tick: { decide: dis }, tickLabel: "Write off", effect: "Write-off: you confirm the lots in the next step; it goes to History" });
+    else if (later.length) T.push(task("expired", base));
+    else T.push({ ...base, key: "expired", done: dis.done, tick: null, effect: "" });
   }
   if (F.kits.length) T.push(task("kits", { time: "14:30", title: `Move ${plural(F.kits.length, "short-dated lot", "short-dated lots")} to the kit bench`,
     sub: `${WAVE.minDays} days or less left on ${DAY}, so no store takes them. Largest: ${esc(lotName(F.kits.slice().sort((a, b) => b.units - a.units)[0]))}.`,
@@ -873,12 +877,11 @@ function callsDrawer(rest) {
 }
 /* Lots under 21 days: the kit bench, by item, expiry, units and zone. */
 function kitsDrawer(kits, expired) {
-  const d = expired ? null : decisions["task:" + taskRef("kits")], rows = kits.slice().sort((a, b) => String(a.expires).localeCompare(String(b.expires)));
+  const w = expired ? "expired" : "kits", d = decisions["task:" + taskRef(w)], rows = kits.slice().sort((a, b) => String(a.expires).localeCompare(String(b.expires)));
   openDrawer(`${dhead(chip("warn", plural(kits.length, "lot", "lots")), expired ? "Lots that expire by " + dayName(NEXTWORK) : "Short-dated lots to the kit bench", expired ? "Pull them off the shelf on the day." : `${WAVE.minDays} days or less left on ${fdw(NEXTWORK)}: no store takes them. Use them in kits or sell them.`)}
     <div class="db">${tableHtml({ head: ["Item", "Expires", "Units", "Where", "Lot"], rows: rows.map(x => [part(x.item), fd(x.expires), n0(x.units), ZSHORT[x.zone] || lotZone(x.lot), short(x.lot)]) })}<div class="note">${n0(sum(kits, x => x.units))} units. Find each lot by item and expiry date on the label.</div></div>
-    <div class="df">${expired ? `<div class="acts"><button class="btn pri" id="kfin">Close</button></div>` : d ? `<div class="result">${doneTxt(d)}</div>` : `<div class="acts"><button class="btn pri" id="kdone"${DIS}>Moved: tick it off</button></div>`}</div>`, dr => {
-    const f = dr.querySelector("#kfin"); if (f) f.onclick = closeDrawer;
-    const k = dr.querySelector("#kdone"); if (k) k.onclick = () => { drawerBusy("Saving", "Ticking off the kit bench"); post("/actions", { kind: "task", ref: taskRef("kits"), decision: "approve", note: "" }, () => toast("Kit bench: done. Saved in History.")); };
+    <div class="df">${d ? `<div class="result">${doneTxt(d)}</div>` : `<div class="acts"><button class="btn pri" id="kdone"${DIS}>${expired ? "Pulled" : "Moved"}: tick it off</button></div>`}</div>`, dr => {
+    const k = dr.querySelector("#kdone"); if (k) k.onclick = () => { drawerBusy("Saving", expired ? "Ticking off the expired lots" : "Ticking off the kit bench"); post("/actions", { kind: "task", ref: taskRef(w), decision: "approve", note: "" }, () => toast(`${expired ? "Expired lots pulled" : "Kit bench"}: done. Saved in History.`)); };
   });
 }
 /* The calls to one supplier: each late delivery opens with the form to log what they said. */
