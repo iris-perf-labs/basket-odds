@@ -20,7 +20,9 @@ Parameter OPEN = ",approved,ordered,";
 /// uid), expedite (delivery ref), discard (expired lot uid), humidity (spell
 /// uid; approve = close its issue with the check result in the note), chase
 /// (SCO supply shipment uid; approve = log the call, note = what the supplier
-/// said, change.eta = the new day they gave, written to the delivery in SCO).
+/// said, change.eta = the new day they gave, written to the delivery in SCO),
+/// task (ref "YYYY-MM-DD|receive", "|pick", "|calls" or "|kits": a line of the
+/// day's list ticked off; the note is optional).
 /// change (buy only): {units, supplier, orderBy} to approve a suggested
 /// purchase with another quantity, supplier or order day, or, with ref "new"
 /// and item, a purchase the run did not suggest. Both are measured in the
@@ -32,11 +34,11 @@ ClassMethod Decide(kind As %String, ref As %String, decision As %String, note As
         if '$SYSTEM.Security.Check(..#RESOURCE, "USE") {
             throw ##class(BasketOdds.API.Error).New(403, "Approving needs the " _ ..#RESOURCE _ " resource")
         }
-        if ",buy,reduce,expedite,discard,humidity,chase," '[ ("," _ kind _ ",") {
-            throw ##class(BasketOdds.API.Error).New(400, "kind must be buy, reduce, expedite, discard, humidity or chase")
+        if ",buy,reduce,expedite,discard,humidity,chase,task," '[ ("," _ kind _ ",") {
+            throw ##class(BasketOdds.API.Error).New(400, "kind must be buy, reduce, expedite, discard, humidity, chase or task")
         }
-        if (kind = "chase") && (decision '= "approve") {
-            throw ##class(BasketOdds.API.Error).New(400, "A call is only logged: decision must be approve")
+        if ((kind = "chase") || (kind = "task")) && (decision '= "approve") {
+            throw ##class(BasketOdds.API.Error).New(400, $select(kind = "task": "A task is only ticked off", 1: "A call is only logged") _ ": decision must be approve")
         }
         if (decision '= "approve") && (decision '= "reject") {
             throw ##class(BasketOdds.API.Error).New(400, "decision must be approve or reject")
@@ -91,7 +93,7 @@ ClassMethod Decide(kind As %String, ref As %String, decision As %String, note As
         }
         set action.uid = ..NewUid(kind)
         set:action.origin="planned" action.ref = action.partId _ "|new|" _ action.uid
-        set action.status = $case(decision, "reject": "rejected", : $select((kind = "humidity") || (kind = "chase"): "done", 1: "approved"))
+        set action.status = $case(decision, "reject": "rejected", : $select((kind = "humidity") || (kind = "chase") || (kind = "task"): "done", 1: "approved"))
         set action.note = note
         set action.decidedBy = $username
         set action.decidedAt = $zdatetime($horolog, 3)
@@ -205,9 +207,9 @@ ClassMethod Undo(uid As %String, note As %String) As BasketOdds.Data.Action
     if action.status = "approved" {
         quit ..Cancel(uid, note)
     }
-    if (action.kind = "chase") && (action.status = "done") {
+    if ((action.kind = "chase") || (action.kind = "task")) && (action.status = "done") {
         // Puts the old ETA back, unless the delivery changed since.
-        if action.arriveBy '= "" {
+        if (action.kind = "chase") && (action.arriveBy '= "") {
             set ref = action.ref
             &sql(SELECT estimatedTimeOfArrival INTO :now FROM SC_Data.SupplyShipment WHERE uid = :ref)
             if (SQLCODE '= 0) || (##class(BasketOdds.Cube.Fn).Day(now) '= action.arriveBy) {
@@ -215,8 +217,8 @@ ClassMethod Undo(uid As %String, note As %String) As BasketOdds.Data.Action
             }
         }
         tstart
-        set sc = ..Move(action, "cancelled", "Call undone: " _ note, $username)
-        set:$$$ISOK(sc)&&(action.arriveBy'="") sc = ..SetEta(action.ref, action.previousDate)
+        set sc = ..Move(action, "cancelled", $select(action.kind = "task": "Ticked off by mistake: ", 1: "Call undone: ") _ note, $username)
+        set:$$$ISOK(sc)&&(action.kind="chase")&&(action.arriveBy'="") sc = ..SetEta(action.ref, action.previousDate)
         if $$$ISERR(sc) {
             trollback 1
             $$$ThrowStatus(sc)
@@ -375,6 +377,14 @@ ClassMethod FromSuggestion(kind As %String, ref As %String, supplierGiven As %Bo
             set:SQLCODE=0 a.value = $fnumber(qty * cost, "", 2)
             set a.effect = "Expired on " _ $zdate(##class(BasketOdds.Cube.Fn).Day(exp), 3) _ ": still counted as stock in SCO."
         }
+    } elseif kind = "task" {
+        // A line of the day's list: the working day it belongs to and which line.
+        set day = $zdateh($piece(ref, "|"), 3, , , , , , , ""), what = $piece(ref, "|", 2)
+        if (day '= "") && (day > asOf) && (day <= (asOf + 7)) && (",receive,pick,calls,kits," [ ("," _ what _ ",")) && ($length(ref, "|") = 2) && (what '= "") {
+            set found = 1, a.arriveBy = day
+            set a.effect = $case(what, "receive": "Deliveries due received at the dock", "pick": "Store orders picked from the pick list",
+                "calls": "Suppliers with late deliveries called", : "Short-dated lots moved to the kit bench") _ ", " _ $zdate(day, 3) _ "."
+        }
     } elseif kind = "chase" {
         &sql(SELECT supplierId, estimatedTimeOfArrival, committedTimeOfArrival, actualTimeOfArrival INTO :sup, :eta, :com, :act
              FROM SC_Data.SupplyShipment WHERE uid = :ref)
@@ -477,7 +487,7 @@ ClassMethod PlanEffect(runId As %Integer) As %String
 ClassMethod OpenFor(kind As %String, ref As %String, oddsRun As %String) As %String
 {
     set sql = "SELECT uid FROM BasketOdds_Data.Action WHERE kind = ? AND ref = ? AND status IN ('approved', 'ordered', 'done')"
-    set:kind'="humidity" sql = "SELECT uid FROM BasketOdds_Data.Action WHERE kind = ? AND ref = ? AND status IN ('approved', 'ordered')"
+    set:(kind'="humidity")&&(kind'="task") sql = "SELECT uid FROM BasketOdds_Data.Action WHERE kind = ? AND ref = ? AND status IN ('approved', 'ordered')"
     set:oddsRun'="" sql = sql _ " AND oddsRun = " _ +oddsRun
     set rs = ##class(%SQL.Statement).%ExecDirect(, sql, kind, ref)
     quit $select(rs.%Next(): rs.uid, 1: "")

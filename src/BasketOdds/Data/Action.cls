@@ -11,6 +11,9 @@
 ///             with what they said and, if they gave one, the new ETA written
 ///             to the SCO delivery (the committed day stays, for the KPI);
 ///             undo -> cancelled puts the old ETA back
+///   task      done when it is saved: a line of the day's list ticked off
+///             (deliveries received, orders picked, calls made, short-dated
+///             lots to the kit bench), with who and when; undo -> cancelled
 ///   any       rejected (not approved, with the reason) or cancelled
 ///   undo      approved -> cancelled, rejected -> withdrawn (the suggestion is
 ///             open again); always a new audit row, nothing is deleted
@@ -19,13 +22,13 @@ Class BasketOdds.Data.Action Extends %Persistent
 
 Property uid As %String(MAXLEN = 40) [ Required ];
 
-Property kind As %String(MAXLEN = 12, VALUELIST = ",buy,reduce,expedite,discard,humidity,chase") [ Required ];
+Property kind As %String(MAXLEN = 12, VALUELIST = ",buy,reduce,expedite,discard,humidity,chase,task") [ Required ];
 
 Property status As %String(MAXLEN = 12, VALUELIST = ",approved,rejected,ordered,arrived,done,cancelled,withdrawn") [ Required ];
 
 /// What it acts on: purchase order line uid (reduce), delivery ref (expedite),
 /// lot uid (discard), spell uid (humidity), part|purchase number (buy),
-/// supply shipment uid (chase).
+/// supply shipment uid (chase), day|task (task: "2026-12-14|pick").
 Property ref As %String(MAXLEN = 80);
 
 /// Odds run whose suggestion was approved.

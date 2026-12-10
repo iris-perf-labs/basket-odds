@@ -1637,3 +1637,43 @@ Furos achados na auditoria e corrigidos: pedidos com data de sexta a domingo fic
 de segunda (eram 45); a tela quebrava ao recarregar depois de uma ligacao; remessas que vencem no
 fim de semana apareciam como "no prazo" na doca; periodos umidos de sexta apareciam como "agora" no
 plano de segunda.
+
+## Etapa 12 - a Today vira a lista do dia
+
+Quatro revisoes independentes da Etapa 11 (um teste no papel do Sam, uma pesquisa de como produtos
+profissionais de armazem mostram o dia, uma leitura das telas dos outros projetos do concurso e uma
+avaliacao com os criterios do concurso) disseram a mesma coisa: a Today ainda era um relatorio com
+botoes no meio. O certo e uma lista do dia, uma linha por tarefa, com horario e caixa de marcar, e o
+detalhe na gaveta. E os numeros brigavam entre si (pedidos atrasados apareciam com seis numeros).
+
+O que mudou:
+- Uma frase no topo, com os mesmos numeros da lista: quantos pedidos de segunda saem com o estoque,
+  quantos esperam e o que destrava os outros. Com os dados do concurso: 117 de 140 saem; os outros
+  23 precisam de 50 Candy Canes, e 9 remessas previstas ate segunda trazem 2.198. A mensagem certa
+  nao e "ligue para o fornecedor", e "receba essas remessas na doca e os 23 saem".
+- Cinco KPIs com estado (Act now, Watch, OK): pontualidade dos fornecedores (o mesmo KPI do SCO),
+  pedidos prontos para o dia, estoque que nao serve para loja, zonas umidas para agir e a prova
+  contra o passado (23% melhor que um palpite simples, em 16 manhas).
+- A lista do dia: doca 07:30, umidade por zona no horario limite, separacao 08:00, a ligacao que
+  importa 09:00 (a remessa atrasada que traz o que falta), as demais ligacoes, vencidos 14:00 e
+  lotes com menos de 21 dias para a bancada de kits. Toda linha diz o objeto: lote por item,
+  validade, unidades e zona; pedido de compra com item e unidades.
+- Toda caixa grava. Umidade fecha a issue do SCO; a ligacao grava o novo dia na remessa do SCO; a
+  baixa de vencidos aprova a baixa; doca, separacao, ligacoes e kits viram a acao nova `task`
+  (quem, quando, nota), compartilhada entre aparelhos e no historico, com desfazer. O progresso
+  conta tarefas feitas, nao aprovacoes.
+- "Show how it works": um interruptor que poe em cada linha as etiquetas do que esta por tras
+  (issue do SCO, tabela, regra da API). Desligado o Sam ve so o trabalho; o tour liga para quem
+  avalia.
+- Compras, pedidos de entregar antes e cortes ficam em "Needs your approval", recolhido no fim: e
+  trabalho de comprador. A semana virou uma faixa compacta.
+- A lista de separacao diz, para cada pedido que espera, se as remessas previstas ate o dia o
+  cobrem (`onArrival` e `arrivals` no `wave`). Folha de separacao por pedido para imprimir.
+- Outras telas: remessa com previsao ja passada diz "expected Dec 8, not here"; periodos umidos que
+  terminam antes do dia util aparecem como "Over by Mon"; datas dos formularios viraram listas de
+  dias em ingles (o campo de data seguia o idioma do navegador).
+
+Conferencias: nova checagem de instalacao `TaskCheck` (marcar, segunda marcacao recusada, desfazer,
+marcar de novo, 6 pedidos invalidos recusados). Novo teste pytest das remessas que cobrem os pedidos
+em espera. Smoke confere que o leitor nao marca tarefa e que uma linha inexistente e recusada.
+Teste de clique: marcar e desmarcar a separacao, o contador do menu acompanha.

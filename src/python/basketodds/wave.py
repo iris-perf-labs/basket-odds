@@ -11,6 +11,11 @@ contest: skip expired lots and those with less than 3 weeks left; a lot that
 expires on day 21 itself is too soon, as in GET /lots/next). An order is late
 when its committed day is before the shipping day. Lots without an expiry date
 are left out.
+
+Deliveries expected by the shipping day (on a truck, not received yet) do not
+count as stock, since their lots and expiry dates are not known until they are
+received. They answer another question for each order that waits: would it
+ship once those deliveries are received at the dock?
 """
 
 import datetime
@@ -22,11 +27,12 @@ def _day(v):
     return datetime.date.fromisoformat(str(v)[:10])
 
 
-def wave(orders, bom, lots, ship_day, min_days=21):
+def wave(orders, bom, lots, ship_day, min_days=21, arrivals=None):
     """orders: [{id, customer, due, late, lines: {product: baskets}}] in any order.
     bom: {product: [(part, units per basket)]}.
     lots: [{lot, item, units, expires, zone}].
-    Returns {shipDay, minDays, orders: [...], parts: [...]}."""
+    arrivals: [{shipment, supplier, item, units, eta, daysLate}] expected by the shipping day.
+    Returns {shipDay, minDays, orders: [...], parts: [...], arrivals: [...]}."""
     ship_day = _day(ship_day)
     cutoff = ship_day + datetime.timedelta(days=min_days)
     stock = {}
@@ -76,7 +82,25 @@ def wave(orders, bom, lots, ship_day, min_days=21):
     parts = [{"item": p["item"], "units": p["units"],
               "lots": sorted(p["lots"].values(), key=lambda x: (x["expires"], x["lot"]))}
              for p in sorted(by_part.values(), key=lambda p: p["item"])]
-    return {"shipDay": ship_day.isoformat(), "minDays": min_days, "orders": picked_orders, "parts": parts}
+    # Waiting orders, in the same order: which ones the expected deliveries would cover.
+    pool = {}
+    for a in arrivals or []:
+        pool[a["item"]] = pool.get(a["item"], 0) + int(a["units"])
+    used = set()
+    for row in picked_orders:
+        if row["complete"] or not row["short"]:
+            row["onArrival"] = False
+            continue
+        ok = all(pool.get(s["item"], 0) >= s["units"] for s in row["short"])
+        row["onArrival"] = ok
+        if ok:
+            for s in row["short"]:
+                pool[s["item"]] -= s["units"]
+                used.add(s["item"])
+    waiting = {s["item"] for r in picked_orders for s in r["short"]}
+    arr = [dict(a) for a in (arrivals or []) if a["item"] in waiting]
+    arr.sort(key=lambda a: (str(a.get("eta") or ""), a["shipment"]))
+    return {"shipDay": ship_day.isoformat(), "minDays": min_days, "orders": picked_orders, "parts": parts, "arrivals": arr}
 
 
 def next_work_day(as_of):

@@ -64,6 +64,19 @@ def test_an_order_ships_whole_or_waits_and_keeps_the_stock_for_the_next():
     assert rows["SMALL"]["complete"] and sum(p["take"] for p in rows["SMALL"]["picks"]) == 15
 
 
+def test_waiting_orders_say_if_the_deliveries_due_by_the_shipping_day_cover_them():
+    lots = [lot("a", "COOKIE", 4, "2027-02-01"), lot("box", "BOX", 50, "2028-01-01")]
+    orders = [order("A", "2026-12-10", 1, late=1), order("B", "2026-12-11", 3), order("C", "2026-12-12", 5)]
+    arr = [{"shipment": "S1", "supplier": "X", "item": "COOKIE", "units": 8, "eta": "2026-12-13"},
+           {"shipment": "S2", "supplier": "Y", "item": "BOX", "units": 9, "eta": "2026-12-13"}]
+    w = wave(orders, BOM, lots, "2026-12-14", arrivals=arr)
+    rows = {o["id"]: o for o in w["orders"]}
+    assert rows["A"]["complete"] and not rows["A"]["onArrival"]
+    assert rows["B"]["short"] == [{"item": "COOKIE", "units": 4}] and rows["B"]["onArrival"]  # 4 of the 8 arriving
+    assert not rows["C"]["onArrival"]  # needs 10 more, 4 left on the truck
+    assert [a["shipment"] for a in w["arrivals"]] == ["S1"]  # only what a waiting order misses
+
+
 def test_never_takes_more_than_the_lot_has_and_a_product_without_recipe_waits():
     lots = [lot("a", "COOKIE", 40, "2027-02-01"), lot("box", "BOX", 20, "2028-01-01")]
     orders = [order(str(i), "2026-12-14", 5) for i in range(5)]

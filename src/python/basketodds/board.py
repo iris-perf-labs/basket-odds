@@ -186,8 +186,13 @@ def board(query, as_of_h):
              "lines": dict(lines[o["id"]])}
             for o in out["orders"] if lines[o["id"]] and o["due"] and o["due"] <= ship_day.isoformat()]
     # Orders due on the shipping day or before (late by then, weekend included) ship first.
+    expected = [{"shipment": x["shipment"], "supplier": x["supplier"], "item": l["item"], "units": l["units"],
+                 "eta": x["eta"] or x["committed"], "committed": x["committed"], "daysLate": x["daysLate"]}
+                for x in out["inbound"] for l in x["lines"]
+                if (x["eta"] or x["committed"]) and (x["eta"] or x["committed"]) <= ship_day.isoformat()]
     out["wave"] = wave(todo, dict(bom), [{"lot": x["lot"], "item": x["item"], "units": x["units"],
-                                          "expires": x["expires"], "zone": x["zone"]} for x in out["lots"]], ship_day)
+                                          "expires": x["expires"], "zone": x["zone"]} for x in out["lots"]], ship_day,
+                       arrivals=expected)
 
     # Revenue by basket: shipped (closed orders) and still open, with the part at risk.
     p_on = {o: (lt, p) for o, lt, p in query(
