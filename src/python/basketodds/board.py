@@ -254,7 +254,7 @@ def board(query, as_of_h):
         sp["scoAnalysis"] = next(({"recommendation": r or "", "path": pa or "", "status": st or ""}
                                   for r, pa, st in query(
             "SELECT TOP 1 a.recommendation, a.supportingData, a.status FROM SC_Core_Data_Internal.IssueAnalysis a "
-            "JOIN SC_Data.Issue i ON i.ID = a.issueId WHERE i.uid = ? ORDER BY a.ID DESC", sp["uid"])), None)
+            "JOIN SC_Data.Issue i ON i.ID = a.issueId WHERE i.uid = ? AND a.status = 'completed' ORDER BY a.ID DESC", sp["uid"])), None)
 
     out["issues"] = [{"uid": u, "category": c, "status": s, "severity": sv, "description": de,
                       "created": _d(t), "object": o}
