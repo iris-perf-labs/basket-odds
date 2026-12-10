@@ -600,6 +600,15 @@ const dayName = s => DAYL[dt(s).getDay()];
 const WAVE = M.wave || { shipDay: NEXTWORK, minDays: 21, orders: [], parts: [] };
 const waveOk = () => WAVE.orders.filter(o => o.complete), waveWait = () => WAVE.orders.filter(o => !o.complete);
 /* The next delivery that brings a part, for an order that waits for stock. */
+/* Monday's pick list by order, so every page tells the same story as Today. */
+const WSTAT = new Map(WAVE.orders.map(o => [o.id, o]));
+const waveShort = o => { const w = WSTAT.get(o.id); return w && !w.complete ? w.short : []; };
+const missItem = o => (waveShort(o)[0] || {}).item || o.part;
+function waveCell(o) {
+  const w = WSTAT.get(o.id); if (!w) return '<span class="note">Later</span>';
+  if (w.complete) return chip("good", "On the list");
+  return chip(w.onArrival ? "warn" : "crit", "Waits: " + w.short.map(s => n0(s.units) + " " + part(s.item)).join(", "));
+}
 const nextIn = item => INB.filter(x => x.lines.some(l => l.item === item)).map(x => x.eta || x.committed).filter(Boolean).sort()[0];
 /* Suppliers to call, the one whose delays cost the most baskets first. */
 const callList = () => M.suppliers.map(s => ({ s, late: lateNow().filter(x => x.supplier === s.id) })).filter(r => r.late.length).sort((a, b) => b.s.lateBaskets - a.s.lateBaskets || b.late.length - a.late.length);
@@ -1157,15 +1166,17 @@ function renderOrders() {
   const host = main.querySelector("#obody");
   if (cur === "revenue") return revenue(host);
   if (cur === "plan") { host.innerHTML = `<div class="ph"><h2>Demand plan baskets per week</h2><div class="legend"><span><i style="background:var(--s1)"></i>On time</span><span><i style="background:var(--s2)"></i>Late</span><span><i style="background:var(--s3)"></i>No parts</span></div></div><div class="pb"><div class="fig" id="weeks"></div></div>`; return weeks(host.querySelector("#weeks")); }
-  const held = [...new Set(D.orders.map(o => o.part).filter(Boolean))].sort((a, b) => part(a) < part(b) ? -1 : 1);
+  const held = [...new Set(D.orders.map(missItem).filter(Boolean))].sort((a, b) => part(a) < part(b) ? -1 : 1);
   dataTable(host, { rows: D.orders, noun: "orders", sort: "due",
     filters: [{ key: "q", type: "search", label: "Search store", test: (o, v) => (o.customer || "").toLowerCase().includes(v.toLowerCase()) },
       { key: "b", type: "chips", label: "Chance", options: [["late", "Late"], ["unlikely", "Under 50%"], ["risk", "50 to 89%"], ["safe", "Safe"]], test: (o, v) => band(o) === v },
-      { key: "h", type: "select", label: "Missing part", options: held.map(p => [p, part(p)]), test: (o, v) => o.part === v },
+      { key: "w", type: "select", label: "Pick list " + DOW[dt(NEXTWORK).getDay()], options: [["ok", "On the list"], ["wait", "Waiting for stock"]], test: (o, v) => { const w = WSTAT.get(o.id); return !!w && (v === "ok") === !!w.complete; } },
+      { key: "h", type: "select", label: "Missing part", options: held.map(p => [p, part(p)]), test: (o, v) => missItem(o) === v },
       { key: "d", type: "select", label: "Due", options: [["past", "Already past"], ["week", "Next 7 days"], ["two", "8 to 21 days"], ["later", "Later"]], test: (o, v) => { const n = days(AS, o.due); return v === "past" ? n < 0 : v === "week" ? n >= 0 && n <= 7 : v === "two" ? n > 7 && n <= 21 : n > 21; } }],
     cols: [{ key: "customer", label: "Store" }, { key: "due", label: "Due", render: o => `<span class="nw tn">${fd(o.due)}</span>`, csv: o => o.due }, { key: "baskets", label: "Baskets", r: true },
       { key: "p", label: "Chance on time", sortv: o => o.late ? -1 : o.p, render: chanceCell, csv: o => o.late ? "late" : o.p.toFixed(3) }, { key: "p50", label: "Likely ships", hide: true, render: o => `<span class="nw tn">${fd(o.p50)}</span>`, csv: o => o.p50 },
-      { key: "part", label: "Missing part", hide: true, sortv: o => part(o.part || "zz"), render: o => o.part ? esc(part(o.part)) : '<span class="note">No single part</span>' }],
+      { key: "wave", label: "Pick list " + DOW[dt(NEXTWORK).getDay()], sortv: o => { const w = WSTAT.get(o.id); return w ? (w.complete ? 0 : 1) : 2; }, render: waveCell, csv: o => { const w = WSTAT.get(o.id); return w ? (w.complete ? "on the list" : "waits: " + w.short.map(s => s.units + " " + part(s.item)).join(", ")) : "later"; } },
+      { key: "part", label: "Missing part", hide: true, sortv: o => part(missItem(o) || "zz"), render: o => missItem(o) ? esc(part(missItem(o))) : '<span class="note">No single part</span>', csv: o => missItem(o) ? part(missItem(o)) : "" }],
     onRow: openOrder });
 }
 function revenue(host) {
@@ -1177,18 +1188,19 @@ function revenue(host) {
   bindTips(host);
 }
 function openOrder(o) {
-  const why = [];
-  if (o.late) why.push(`Committed for ${fdw(o.due)}, already past: counted as due today.`);
-  else why.push(`All parts in hand by the committed day in ${pct(o.pParts)} of the simulations.`);
-  why.push(o.part ? `The part missing most often: ${part(o.part)}, short in ${pct(o.pBlocked)} of the simulations.` : "No single part holds it: the parts exist but not all in time for the committed day.");
-  const fix = o.part ? D.buy.buy.find(b => b.item === o.part) : null;
+  const why = [], w = WSTAT.get(o.id), ws = waveShort(o), mi = missItem(o);
+  if (w) why.push(w.complete ? `On ${dayName(NEXTWORK)}'s pick list: every part is in stock with more than ${WAVE.minDays} days left${o.late ? ", and late orders are picked first" : ""}.` : `Not on ${dayName(NEXTWORK)}'s pick list: short ${ws.map(s => n0(s.units) + " " + part(s.item)).join(", ")} in stock. ${w.onArrival ? `The deliveries due by ${dayName(NEXTWORK)} cover it once received.` : "No delivery due by then covers it."}`);
+  if (o.late) why.push(`Committed for ${fdw(o.due)}, already past.`);
+  else if (!w || !w.complete) why.push(`All parts in hand by the committed day in ${pct(o.pParts)} of the simulations.`);
+  if (!w) why.push(o.part ? `The part missing most often: ${part(o.part)}, short in ${pct(o.pBlocked)} of the simulations.` : "No single part holds it: the parts exist but not all in time for the committed day.");
+  const fix = mi ? D.buy.buy.find(b => b.item === mi) : null;
   /* What brings the missing part: the deliveries not received yet that carry it. */
-  const coming = o.part ? INB.filter(x => x.lines.some(l => l.item === o.part)).sort((a, b) => (a.eta || a.committed || "") < (b.eta || b.committed || "") ? -1 : 1).slice(0, 4) : [];
+  const coming = mi ? INB.filter(x => x.lines.some(l => l.item === mi)).sort((a, b) => (a.eta || a.committed || "") < (b.eta || b.committed || "") ? -1 : 1).slice(0, 4) : [];
   const now = o.p50 && o.p50 <= AS;
   openDrawer(`${dhead(o.late ? chip("crit", "Late") : chip(o.p >= 0.9 ? "good" : o.p >= 0.5 ? "warn" : "crit", pct(o.p) + " on time"), o.customer, `SCO sales order ${o.id}, ${o.baskets} basket${o.baskets > 1 ? "s" : ""}`)}
-    <div class="db">${o.late ? explain(now ? "<b>Likely ships today</b> in most simulations. Pack it first, it is already past its day." : `<b>Likely ships ${fd(o.p50)}</b>${o.part ? `, once ${esc(part(o.part))} arrives` : ""}. Tell the store the new day.`) : ""}
-    ${statsHtml([["Committed", fd(o.due), o.late ? "already past" : days(AS, o.due) + " days from today"], ["Chance on time", pct(o.p), "share of the simulations"], ["Likely ships", fd(o.p50), "the most typical simulation"], ["Ships by", fd(o.p90), "9 simulations in 10"]])}
-    ${coming.length ? `<div><h4>${esc(part(o.part))} on the way</h4>${tableHtml({ head: ["Supplier", "Purchase order", "Committed", "Status"], rows: coming.map(x => [sup(x.supplier), shipPOs(x) || "-", fd(x.committed), x.daysLate ? x.daysLate + " days late" : "on time"]) })}</div>` : ""}
+    <div class="db">${ws.length ? explain(`<b>Waits for ${esc(ws.map(s => n0(s.units) + " " + part(s.item)).join(", "))}.</b> It goes on ${dayName(NEXTWORK)}'s pick list once ${w.onArrival ? `the deliveries due by ${dayName(NEXTWORK)} are received` : "more stock is ordered and arrives"}. The figures below are the simulations from ${fdw(AS)}'s run, which count those deliveries arriving.`) : w ? explain(`<b>Ships ${fdw(NEXTWORK)}</b>, on the pick list.${o.late ? ` Tell the store: it was due ${fdw(o.due)}.` : ""}`) : o.late ? explain(now ? "<b>Likely ships today</b> in most simulations. Pack it first, it is already past its day." : `<b>Likely ships ${fd(o.p50)}</b>${mi ? `, once ${esc(part(mi))} arrives` : ""}. Tell the store the new day.`) : ""}
+    ${statsHtml([["Committed", fd(o.due), o.late ? "already past" : o.due < NEXTWORK ? "past due by " + dayName(NEXTWORK) : days(AS, o.due) + " days from " + fdw(AS)], ["Chance on time", pct(o.p), "share of the simulations"], ["Likely ships", fd(o.p50), "the most typical simulation"], ["Ships by", fd(o.p90), "9 simulations in 10"]])}
+    ${coming.length ? `<div><h4>${esc(part(mi))} on the way</h4>${tableHtml({ head: ["Supplier", "Purchase order", "Committed", "Status"], rows: coming.map(x => [sup(x.supplier), shipPOs(x) || "-", fd(x.committed), lateBy(x) ? lateBy(x) + " days late by " + dayName(NEXTWORK) : "on time"]) })}</div>` : ""}
     <div><h4>Why</h4><ul class="why">${why.map(w => `<li>${esc(w)}</li>`).join("")}</ul></div>
     ${fix ? `<div class="explain">${INFO}<div>The suggested purchase of <b>${n0(fix.units)} ${esc(part(fix.item))}</b> helps this order. <button class="inl" id="fix">Open it</button></div></div>` : ""}</div>`, dr => {
     const f = dr.querySelector("#fix"); if (f) f.onclick = () => openItem(buyItem(fix));
