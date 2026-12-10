@@ -1690,7 +1690,8 @@ function render() {
 const SELF = {
   render, closeDrawer,
   hash: () => { const h = location.hash.slice(1); if (PAGES[h] && h !== page) go(h); },
-  openNext: skip => { const n = nextOpen(skip); if (n) openItem(n); else { closeDrawer(); toast("All decisions of today are done."); } },
+  openNext: skip => { if (/^humz?:/.test(skip || "")) { const t = nextLine(skip); closeDrawer(); if (!t) return toast("Every line of the day is done."); return t.hum ? openItem(t.hum) : t.open(); }
+    const n = nextOpen(skip); if (n) openItem(n); else { closeDrawer(); toast("All decisions of today are done."); } },
 };
 const start = location.hash.slice(1);
 if (PAGES[start]) page = start;
