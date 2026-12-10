@@ -68,7 +68,7 @@ ClassMethod OnPreDispatch(pUrl As %String, pMethod As %String, ByRef pContinue A
     quit $$$OK
 }
 
-/// GET /lots/next?item=PART004[&asOf=YYYY-MM-DD][&minDays=21][&location=LOC-WARE-001][&qty=500]
+/// GET /lots/next?item=PART004 (or the item name)[&asOf=YYYY-MM-DD][&minDays=21][&location=LOC-WARE-001][&qty=500]
 ClassMethod NextLot() As %Status
 {
     try {

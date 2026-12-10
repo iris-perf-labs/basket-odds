@@ -18,7 +18,7 @@ Parameter DEFAULTMINDAYS = 21;
 /// Returns the answer as JSON. Throws BasketOdds.API.Error for bad input.
 ClassMethod Next(item As %String, asOfText As %String = "", minDays As %String = "", location As %String = "", qty As %String = "") As %DynamicObject
 {
-    set item = $zconvert($zstrip(item, "<>W"), "U")
+    set item = ..ResolveItem(item)
     if item = "" {
         throw ##class(BasketOdds.API.Error).New(400, "item is required, for example ?item=PART004")
     }
@@ -133,6 +133,21 @@ ClassMethod Next(item As %String, asOfText As %String = "", minDays As %String =
             1: "No lot can ship: every lot is empty, expired or expires too soon.")
     }
     quit answer
+}
+
+/// The item code (PART004) or its name ("Butter Sugar Cookies (12 ct)"), any case.
+/// Returns the code; an unknown name is returned as given, so the 404 names it.
+ClassMethod ResolveItem(item As %String) As %String
+{
+    set item = $zstrip(item, "<>W")
+    quit:item="" ""
+    set code = $zconvert(item, "U")
+    quit:..ItemName(code)'="" code
+    set rs = ##class(BasketOdds.API.SQL).Run("SELECT uid FROM SC_Data.Product WHERE UPPER(name) = ?", code)
+    if rs.%SQLCODE < 0 {
+        throw ##class(%Exception.SQL).CreateFromSQLCODE(rs.%SQLCODE, rs.%Message)
+    }
+    quit $select(rs.%Next(): rs.uid, 1: item)
 }
 
 ClassMethod ItemName(item As %String) As %String

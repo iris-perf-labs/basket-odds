@@ -267,6 +267,9 @@ function rushFacts(x) {
 }
 /* Friday's list covers the weekend: humidity up to the end of the next working day. */
 const NEXTWORK = addDays(AS, ({ 5: 3, 6: 2 })[dt(AS).getDay()] || 1);
+/* Days late counted to the day on screen, the same number on every page (late = past the committed day on the data day). */
+INB.forEach(x => { if (x.daysLate > 0 && x.committed) x.daysLate = days(String(x.committed).slice(0, 10), NEXTWORK); });
+const lateTxt = x => `${x.daysLate} ${x.daysLate === 1 ? "day" : "days"} late by ${DOW[dt(NEXTWORK).getDay()]}`;
 /* Writes: the API decides, then every screen reads the new state. */
 async function post(path, body, done) {
   try {
@@ -306,7 +309,7 @@ function humItem(s) {
 }
 function rushItem(x) {
   const f = rushFacts(x), ref = poRef(f.po, f.line);
-  const where = f.onTruck ? (f.daysLate > 0 ? `on a truck, ${f.daysLate} days past the committed ${fd(f.committed)}` : `on a truck, committed for ${fd(f.committed)}`) : `not shipped yet, due to ship ${fd(f.due)}`;
+  const where = f.onTruck ? (f.daysLate > 0 ? `on a truck, committed ${fd(f.committed)}, ${f.daysLate} ${f.daysLate === 1 ? "day" : "days"} late by ${DOW[dt(NEXTWORK).getDay()]}` : `on a truck, committed for ${fd(f.committed)}`) : `not shipped yet, due to ship ${fd(f.due)}`;
   return {
     key: "exp:" + x.ref, group: "sup", posts: [{ kind: "expedite", ref: x.ref }], done: decisions["exp:" + x.ref], kind: "expedite", icon: "rush", tone: f.daysLate > 0 ? "serious" : "warn", safe: true,
     title: `Ask ${sup(x.supplier)} to deliver ${n0(x.units)} ${part(x.item)} sooner`,
@@ -603,7 +606,7 @@ const shipPOs = x => [...new Set(x.lines.map(l => l.po).filter(Boolean))].map(p 
 function lateRow(x) {
   return `<div class="row" data-ship="${esc(x.shipment)}">${icon("truck", x.daysLate > 3 ? "crit" : x.daysLate ? "serious" : "info")}
     <div><div class="t">${esc(sup(x.supplier))}: ${esc(shipWhat(x))}</div><div class="s">${esc(shipPOs(x) || "No purchase order on the shipment")}, committed ${fd(x.committed)}${x.eta ? ", expected " + fd(x.eta) : ""}</div></div>
-    <div class="impact"><b>${x.daysLate ? x.daysLate + " d" : fd(x.committed)}</b><span>${x.daysLate ? "late" : "due"}</span></div></div>`;
+    <div class="impact"><b>${x.daysLate ? x.daysLate + " d" : fd(x.committed)}</b><span>${x.daysLate ? "late by " + DOW[dt(NEXTWORK).getDay()] : "due"}</span></div></div>`;
 }
 /* The day Sam works on: the next working day after the data (Friday's data, Monday's plan). */
 const DAYL = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -696,7 +699,7 @@ function todayTasks(F) {
   const task = (w, o) => ({ key: "task:" + taskRef(w), done: decisions["task:" + taskRef(w)], tick: { kind: "task", ref: taskRef(w) }, effect: "Tick: saved for everyone, with your name, in History", ...o });
   if (F.dock.length) {
     const bySup = Object.values(F.arrW.reduce((m, a) => { const k = m[a.supplier] || (m[a.supplier] = { s: a.supplier, u: 0, n: new Set() }); k.u += a.units; k.n.add(a.shipment); return m; }, {})).sort((a, b) => b.u - a.u);
-    const parts = [F.dueMon.length ? `${F.dueMon.length} due ${DAY}` : "", F.between ? `${F.between} due ${fd(AS)} to ${fd(addDays(NEXTWORK, -1))}` : "", F.overdue.length ? `${F.overdue.length} overdue` : ""].filter(Boolean);
+    const parts = [F.dueMon.length ? `${F.dueMon.length} due ${DAY}` : "", F.between ? `${F.between} due ${fd(AS)} to ${fd(addDays(NEXTWORK, -1))}` : "", F.overdue.length ? (n => n === F.overdue.length ? `${n} late` : `${F.overdue.length} expected before ${fd(AS)}${n ? `, ${n} of them late` : ""}`)(F.overdue.filter(x => x.daysLate > 0).length) : ""].filter(Boolean);
     T.push(task("receive", { time: "07:30", title: `Receive ${plural(F.dock.length, "delivery", "deliveries")} at the dock`,
       sub: (F.arrShip.length ? `${F.arrShip.length} of them bring the ${esc(F.waitItems.map(part).join(", "))} for the ${F.wait.length} waiting orders. ` : "") + parts.join(", ") + ".",
       bySup,
@@ -737,7 +740,7 @@ function todayTasks(F) {
     const pending = dis && !dis.done, wo = lots.length ? (dis && dis.done ? `${lots.length} already expired, written off.` : `${lots.length} already expired: write off ${usdk(sum(lots, x => x.value))} that SCO still counts.`) : "";
     const pull = later.length ? ` ${later.length} more expire by ${DAY} morning${pending ? "" : ": pull them"}.` : "";
     const base = { time: "14:00", title: `Pull ${plural(lots.length + later.length, "expired lot", "expired lots")} off the shelf`, sub: (wo + pull).trim(),
-      tech: ["GET /shelf", "write-off approved in Basket Odds"], open: () => pending ? openItem(dis) : kitsDrawer(later, true) };
+      tech: ["GET /shelf", "write-off approved in Basket Odds"], open: () => expiredDrawer(lots, later, dis) };
     // The write-off first (it needs a confirmation); after it, the lots that expire by the day are a line to tick.
     if (pending) T.push({ ...base, key: "expired", done: null, tick: { decide: dis }, tickLabel: "Write off", effect: "Write-off: you confirm the lots in the next step; it goes to History" });
     else if (later.length) T.push(task("expired", base));
@@ -790,7 +793,7 @@ function renderToday() {
   const so = supOnTime(), nr = shelfOn(NEXTWORK), humAct = humT.filter(t => t.hum.spell.riskLevel === "Critical");
   /* One sentence with the day's numbers, the same ones as in the list below. */
   const headline = `<b>${F.ok.length} of ${total} store orders can ship ${DAY}.</b> ` +
-    (F.wait.length ? (F.onArr.length ? (od => `${F.onArr.length === F.wait.length ? `The other ${F.wait.length}` : `${F.onArr.length} more`} ship once ${n0(F.need)} ${esc(F.waitItems.map(part).join(", "))} come in at the dock: ${plural(F.arrShip.length, "delivery brings", "deliveries bring")} ${n0(sum(F.arrW, a => a.units))}${od ? `, ${od} of them already overdue` : ""}.`)(F.arrShip.filter(sh => F.overdue.some(x => x.shipment === sh)).length) : "") +
+    (F.wait.length ? (F.onArr.length ? (od => `${F.onArr.length === F.wait.length ? `The other ${F.wait.length}` : `${F.onArr.length} more`} ship once ${n0(F.need)} ${esc(F.waitItems.map(part).join(", "))} come in at the dock: ${plural(F.arrShip.length, "delivery brings", "deliveries bring")} ${n0(sum(F.arrW, a => a.units))}${od ? `, ${od} of them already late` : ""}.`)(F.arrShip.filter(sh => (SHIP[sh] || {}).daysLate > 0).length) : "") +
       (F.wait.length > F.onArr.length ? ` ${F.wait.length - F.onArr.length} wait for stock no delivery brings by ${DAY}.` : "") : " Every order due is covered.") +
     (firstHum ? ` The ${esc(ZSHORT[firstHum.hum.spell.zoneCode].toLowerCase())} turns humid ${firstHum.hum.firstThing ? "before you open" : "by " + hourOf(firstHum.hum.deadline)}.` : "");
   const row = t => { const d = t.done, red = !d && t.time < "09:00";
@@ -859,7 +862,7 @@ function dockDrawer(F) {
   const need = new Set(F.arrW.map(a => a.shipment)), d = decisions["task:" + taskRef("receive")];
   openDrawer(`${dhead(chip(F.arrW.length ? "warn" : "info", F.dock.length + " due by " + dayName(NEXTWORK)), "Receive at the dock", F.arrW.length ? `${F.arrW.length} of them bring the ${F.waitItems.map(part).join(", ")} that ${F.wait.length} store orders wait for.` : "")}
     <div class="db">${explain("Receive each delivery in SCO as usual: the next morning's run reads the new stock. One that does not come: open it and log the call, the new day goes to the delivery in SCO.")}
-    <div class="inbox">${F.dock.map(x => `<div class="row" data-ship="${esc(x.shipment)}">${icon("truck", need.has(x.shipment) ? "warn" : "info")}<div><div class="t">${esc(sup(x.supplier))}: ${esc(shipWhat(x))}</div><div class="s">${need.has(x.shipment) ? "<b>Needed for the waiting orders.</b> " : ""}${esc(shipPOs(x) || "shipment " + short(x.shipment))}, ${n0(shipUnits(x))} units, ${x.daysLate ? `committed ${fd(x.committed)}, not here` : (x.eta || x.committed) < AS ? `expected ${fd(x.eta || x.committed)}, not here; committed ${fd(x.committed)}` : "expected " + fd(x.eta || x.committed)}${x.lastCall ? ". Called" + (x.lastCall.eta ? ", new ETA " + fd(x.lastCall.eta) : "") : ""}</div></div><div class="impact"><b>${x.daysLate ? x.daysLate + " d" : fd(x.eta || x.committed)}</b><span>${x.daysLate ? "late" : (x.eta || x.committed) < AS ? "expected, not here" : "expected"}</span></div></div>`).join("")}</div></div>
+    <div class="inbox">${F.dock.map(x => `<div class="row" data-ship="${esc(x.shipment)}">${icon("truck", need.has(x.shipment) ? "warn" : "info")}<div><div class="t">${esc(sup(x.supplier))}: ${esc(shipWhat(x))}</div><div class="s">${need.has(x.shipment) ? "<b>Needed for the waiting orders.</b> " : ""}${esc(shipPOs(x) || "shipment " + short(x.shipment))}, ${n0(shipUnits(x))} units, ${x.daysLate ? `committed ${fd(x.committed)}, not here` : (x.eta || x.committed) < AS ? `expected ${fd(x.eta || x.committed)}, not here; committed ${fd(x.committed)}` : "expected " + fd(x.eta || x.committed)}${x.lastCall ? ". Called" + (x.lastCall.eta ? ", new ETA " + fd(x.lastCall.eta) : "") : ""}</div></div><div class="impact"><b>${x.daysLate ? x.daysLate + " d" : fd(x.eta || x.committed)}</b><span>${x.daysLate ? "late by " + DOW[dt(NEXTWORK).getDay()] : (x.eta || x.committed) < AS ? "expected, not here" : "expected"}</span></div></div>`).join("")}</div></div>
     <div class="df">${d ? `<div class="result">${doneTxt(d)}</div>` : `<div class="acts"><button class="btn pri" id="rcv"${DIS}>All received: tick it off</button></div>`}</div>`, dr => {
     dr.querySelectorAll("[data-ship]").forEach(n => n.onclick = () => inboundDrawer(SHIP[n.dataset.ship]));
     const r = dr.querySelector("#rcv"); if (r) r.onclick = () => { drawerBusy("Saving", "Ticking off the dock"); post("/actions", { kind: "task", ref: taskRef("receive"), decision: "approve", note: "" }, () => toast("Dock: done. Logged in History.")); };
@@ -869,10 +872,23 @@ function dockDrawer(F) {
 function callsDrawer(rest) {
   const d = decisions["task:" + taskRef("calls")];
   openDrawer(`${dhead(chip("serious", sum(rest, r => r.late.length) + " late"), "Calls to make", "Each one opens with the deliveries to ask about and the form to log what they say.")}
-    <div class="db"><div class="inbox">${rest.map(r => { const called = r.late.filter(x => x.lastCall).length; return `<div class="row" data-sup="${esc(r.s.id)}">${icon("truck", called === r.late.length ? "good" : r.late[0].daysLate > 3 ? "crit" : "serious")}<div><div class="t">${esc(r.s.name)}: ${r.late.length} late, up to ${r.late[0].daysLate} days</div><div class="s">${esc(r.late.map(x => shipPOs(x) || "shipment " + short(x.shipment)).slice(0, 3).join(", "))}${r.late.length > 3 ? " and more" : ""}. ${pct(r.s.delivered ? r.s.onTimeCommitted / r.s.delivered : 0)} on time vs committed.</div></div><div class="impact"><b>${n0(r.s.lateBaskets)}</b><span>baskets late by its delays</span></div><div class="rowacts">${called ? chip(called === r.late.length ? "good" : "info", `${called} of ${r.late.length} called`) : ""}</div></div>`; }).join("")}</div></div>
+    <div class="db"><div class="inbox">${rest.map(r => { const called = r.late.filter(x => x.lastCall).length; return `<div class="row" data-sup="${esc(r.s.id)}">${icon("truck", called === r.late.length ? "good" : r.late[0].daysLate > 3 ? "crit" : "serious")}<div><div class="t">${esc(r.s.name)}: ${r.late.length} late, up to ${lateTxt(r.late[0])}</div><div class="s">${esc(r.late.map(x => shipPOs(x) || "shipment " + short(x.shipment)).slice(0, 3).join(", "))}${r.late.length > 3 ? " and more" : ""}. ${pct(r.s.delivered ? r.s.onTimeCommitted / r.s.delivered : 0)} on time vs committed.</div></div><div class="impact"><b>${n0(r.s.lateBaskets)}</b><span>baskets late by its delays</span></div><div class="rowacts">${called ? chip(called === r.late.length ? "good" : "info", `${called} of ${r.late.length} called`) : ""}</div></div>`; }).join("")}</div></div>
     <div class="df">${d ? `<div class="result">${doneTxt(d)}</div>` : `<div class="acts"><button class="btn pri" id="cdone"${DIS}>Calls done: tick it off</button></div>`}</div>`, dr => {
     dr.querySelectorAll("[data-sup]").forEach(n => n.onclick = () => callDrawer(rest.find(r => r.s.id === n.dataset.sup)));
     const c = dr.querySelector("#cdone"); if (c) c.onclick = () => { drawerBusy("Saving", "Ticking off the calls"); post("/actions", { kind: "task", ref: taskRef("calls"), decision: "approve", note: "" }, () => toast("Calls: done. Logged in History.")); };
+  });
+}
+/* Expired by the day: the lots already expired (a write-off, confirmed in its own drawer) and
+   the ones that expire by the day's morning, to pull; one box for the pulling. */
+function expiredDrawer(now, later, dis) {
+  const d = decisions["task:" + taskRef("expired")], pending = dis && !dis.done, rows = l => [part(l.item), fd(l.expires), n0(l.units), ZSHORT[l.zone] || lotZone(l.lot), short(l.lot)];
+  openDrawer(`${dhead(chip("warn", plural(now.length + later.length, "lot", "lots")), "Expired lots off the shelf", `Expired or expiring by ${fdw(NEXTWORK)} morning: none can ship.`)}
+    <div class="db">${now.length ? `<div><h4>Already expired: ${now.length}, ${usdk(sum(now, x => x.value))} that SCO still counts</h4>${tableHtml({ head: ["Item", "Expired", "Units", "Where", "Lot"], rows: now.map(rows) })}<div class="note">${pending ? "Write them off first: SCO still counts them as stock." : "Written off: " + esc(doneTxt(dis.done).replace(/<[^>]+>/g, ""))}</div></div>` : ""}
+    ${later.length ? `<div><h4>Expire by ${dayName(NEXTWORK)} morning: ${later.length}</h4>${tableHtml({ head: ["Item", "Expires", "Units", "Where", "Lot"], rows: later.slice().sort((a, b) => String(a.expires).localeCompare(String(b.expires))).map(rows) })}</div>` : ""}
+    <div class="note">Find each lot by item and expiry date on the label.</div></div>
+    <div class="df">${pending ? `<div class="acts"><button class="btn pri" id="wo"${DIS}>Write off the ${now.length} expired</button></div>` : d ? `<div class="result">${doneTxt(d)}</div>` : later.length ? `<div class="acts"><button class="btn pri" id="pull"${DIS}>Pulled: tick it off</button></div>` : ""}</div>`, dr => {
+    const w = dr.querySelector("#wo"); if (w) w.onclick = () => openItem(dis);
+    const p = dr.querySelector("#pull"); if (p) p.onclick = () => { drawerBusy("Saving", "Ticking off the expired lots"); post("/actions", { kind: "task", ref: taskRef("expired"), decision: "approve", note: "" }, () => toast("Expired lots pulled: done. Saved in History.")); };
   });
 }
 /* Lots under 21 days: the kit bench, by item, expiry, units and zone. */
@@ -890,7 +906,7 @@ function callDrawer(r) {
   const next = r.late.find(x => !x.lastCall);
   openDrawer(`${dhead(chip(r.late[0].daysLate > 3 ? "crit" : "serious", r.late.length + " late"), "Call " + r.s.name, `${pct(r.s.delivered ? r.s.onTimeCommitted / r.s.delivered : 0)} on time vs committed. Its delays make ${n0(r.s.lateBaskets)} baskets late.`)}
     <div class="db">${explain("Ask about each delivery below, oldest first, and log what they say. A new day goes to the delivery in SCO as its expected arrival; the committed day stays, so the on-time KPI keeps measuring the promise.")}
-    <div class="inbox">${r.late.map(x => `<div class="row" data-ship="${esc(x.shipment)}">${icon("truck", x.lastCall ? "good" : x.daysLate > 3 ? "crit" : "serious")}<div><div class="t">${esc(shipWhat(x))}</div><div class="s">${esc(shipPOs(x) || "shipment " + short(x.shipment))}, committed ${fd(x.committed)}${x.lastCall ? `. Called ${fd(x.lastCall.at)}${x.lastCall.eta ? ", new ETA " + fd(x.lastCall.eta) : ""}` : ""}</div></div><div class="impact"><b>${x.daysLate} d</b><span>late</span></div><div class="rowacts">${x.lastCall ? chip("good", "Called") : ""}</div></div>`).join("")}</div></div>
+    <div class="inbox">${r.late.map(x => `<div class="row" data-ship="${esc(x.shipment)}">${icon("truck", x.lastCall ? "good" : x.daysLate > 3 ? "crit" : "serious")}<div><div class="t">${esc(shipWhat(x))}</div><div class="s">${esc(shipPOs(x) || "shipment " + short(x.shipment))}, committed ${fd(x.committed)}${x.lastCall ? `. Called ${fd(x.lastCall.at)}${x.lastCall.eta ? ", new ETA " + fd(x.lastCall.eta) : ""}` : ""}</div></div><div class="impact"><b>${x.daysLate} d</b><span>late by ${DOW[dt(NEXTWORK).getDay()]}</span></div><div class="rowacts">${x.lastCall ? chip("good", "Called") : ""}</div></div>`).join("")}</div></div>
     <div class="df"><div class="acts">${next ? `<button class="btn pri" id="first"${DIS}>Log the next call</button>` : `<button class="btn pri" id="fin">All called. Close</button>`}</div></div>`, dr => {
     dr.querySelectorAll("[data-ship]").forEach(n => n.onclick = () => inboundDrawer(SHIP[n.dataset.ship]));
     const f = dr.querySelector("#first"); if (f) f.onclick = () => inboundDrawer(next);
@@ -1179,7 +1195,13 @@ function reach(host) {
 }
 
 /* ===== Store orders ===== */
-const band = o => o.late ? "late" : o.p >= 0.9 ? "safe" : o.p >= 0.5 ? "risk" : "unlikely";
+/* Nothing ships before the working day on screen: a simulated day before it reads as that day. */
+const onOrAfter = d => d && d < NEXTWORK ? NEXTWORK : d;
+/* Chance bands from the orders themselves (lowest, middle, highest third): fixed cut-offs put every order in one band. */
+const BANDS = (() => { const ps = D.orders.filter(o => !o.late).map(o => o.p).sort((a, b) => a - b); if (!ps.length) return null;
+  const q = f => ps[Math.min(ps.length - 1, Math.floor(ps.length * f))], lo = q(1 / 3), hi = q(2 / 3);
+  return { lo, hi, label: [["low", `Lowest third, ${pct(ps[0])} to ${pct(lo)}`], ["mid", `Middle, to ${pct(hi)}`], ["high", `Highest, to ${pct(ps[ps.length - 1])}`]] }; })();
+const band = o => o.late ? "late" : !BANDS ? "mid" : o.p < BANDS.lo ? "low" : o.p < BANDS.hi ? "mid" : "high";
 function chanceCell(o) {
   if (o.late) return chip("crit", "Late");
   const col = o.p >= 0.9 ? "var(--good)" : o.p >= 0.5 ? "var(--warn)" : "var(--crit)";
@@ -1201,12 +1223,12 @@ function renderOrders() {
   const held = [...new Set(D.orders.map(missItem).filter(Boolean))].sort((a, b) => part(a) < part(b) ? -1 : 1);
   dataTable(host, { rows: D.orders, noun: "orders", sort: "due",
     filters: [{ key: "q", type: "search", label: "Search store", test: (o, v) => (o.customer || "").toLowerCase().includes(v.toLowerCase()) },
-      { key: "b", type: "chips", label: "Chance", options: [["late", "Late"], ["unlikely", "Under 50%"], ["risk", "50 to 89%"], ["safe", "Safe"]], test: (o, v) => band(o) === v },
+      { key: "b", type: "chips", label: "Chance", options: [["late", "Late"]].concat(BANDS ? BANDS.label : []), test: (o, v) => band(o) === v },
       { key: "w", type: "select", label: "Pick list " + DOW[dt(NEXTWORK).getDay()], options: [["ok", "On the list"], ["wait", "Waiting for stock"]], test: (o, v) => { const w = WSTAT.get(o.id); return !!w && (v === "ok") === !!w.complete; } },
       { key: "h", type: "select", label: "Missing part", options: held.map(p => [p, part(p)]), test: (o, v) => missItem(o) === v },
       { key: "d", type: "select", label: "Due", options: [["past", "Already past"], ["week", "Next 7 days"], ["two", "8 to 21 days"], ["later", "Later"]], test: (o, v) => { const n = days(AS, o.due); return v === "past" ? n < 0 : v === "week" ? n >= 0 && n <= 7 : v === "two" ? n > 7 && n <= 21 : n > 21; } }],
     cols: [{ key: "customer", label: "Store" }, { key: "due", label: "Due", render: o => `<span class="nw tn">${fd(o.due)}</span>`, csv: o => o.due }, { key: "baskets", label: "Baskets", r: true },
-      { key: "p", label: "Chance on time", sortv: o => o.late ? -1 : o.p, render: chanceCell, csv: o => o.late ? "late" : o.p.toFixed(3) }, { key: "p50", label: "Likely ships", hide: true, render: o => `<span class="nw tn">${fd(o.p50)}</span>`, csv: o => o.p50 },
+      { key: "p", label: "Chance on time", sortv: o => o.late ? -1 : o.p, render: chanceCell, csv: o => o.late ? "late" : o.p.toFixed(3) }, { key: "p50", label: "Likely ships", hide: true, render: o => `<span class="nw tn">${fd(onOrAfter(o.p50))}</span>`, csv: o => onOrAfter(o.p50) },
       { key: "wave", label: "Pick list " + DOW[dt(NEXTWORK).getDay()], sortv: o => { const w = WSTAT.get(o.id); return w ? (w.complete ? 0 : 1) : 2; }, render: waveCell, csv: o => { const w = WSTAT.get(o.id); return w ? (w.complete ? "on the list" : "waits: " + w.short.map(s => s.units + " " + part(s.item)).join(", ")) : "later"; } },
       { key: "part", label: "Missing part", hide: true, sortv: o => part(missItem(o) || "zz"), render: o => missItem(o) ? esc(part(missItem(o))) : '<span class="note">No single part</span>', csv: o => missItem(o) ? part(missItem(o)) : "" }],
     onRow: openOrder });
@@ -1228,10 +1250,10 @@ function openOrder(o) {
   const fix = mi ? D.buy.buy.find(b => b.item === mi) : null;
   /* What brings the missing part: the deliveries not received yet that carry it. */
   const coming = mi ? INB.filter(x => x.lines.some(l => l.item === mi)).sort((a, b) => (a.eta || a.committed || "") < (b.eta || b.committed || "") ? -1 : 1).slice(0, 4) : [];
-  const now = o.p50 && o.p50 <= AS;
+  const now = o.p50 && o.p50 <= NEXTWORK;
   openDrawer(`${dhead(o.late ? chip("crit", "Late") : chip(o.p >= 0.9 ? "good" : o.p >= 0.5 ? "warn" : "crit", pct(o.p) + " on time"), o.customer, `SCO sales order ${o.id}, ${o.baskets} basket${o.baskets > 1 ? "s" : ""}`)}
     <div class="db">${ws.length ? explain(`<b>Waits for ${esc(ws.map(s => n0(s.units) + " " + part(s.item)).join(", "))}.</b> It goes on ${dayName(NEXTWORK)}'s pick list once ${w.onArrival ? `the deliveries due by ${dayName(NEXTWORK)} are received` : "more stock is ordered and arrives"}. The figures below are the simulations from ${fdw(AS)}'s run, which count those deliveries arriving.`) : w ? explain(`<b>Ships ${fdw(NEXTWORK)}</b>, on the pick list.${o.late ? ` Tell the store: it was due ${fdw(o.due)}.` : ""}`) : o.late ? explain(now ? "<b>Likely ships today</b> in most simulations. Pack it first, it is already past its day." : `<b>Likely ships ${fd(o.p50)}</b>${mi ? `, once ${esc(part(mi))} arrives` : ""}. Tell the store the new day.`) : ""}
-    ${statsHtml([["Committed", fd(o.due), o.late ? "already past" : o.due < NEXTWORK ? "past due by " + dayName(NEXTWORK) : days(AS, o.due) + " days from " + fdw(AS)], ["Chance on time", pct(o.p), "share of the simulations"], ["Likely ships", fd(o.p50), "the most typical simulation"], ["Ships by", fd(o.p90), "9 simulations in 10"]])}
+    ${statsHtml([["Committed", fd(o.due), o.late ? "already past" : o.due < NEXTWORK ? "past due by " + dayName(NEXTWORK) : days(AS, o.due) + " days from " + fdw(AS)], ["Chance on time", pct(o.p), "share of the simulations"], ["Likely ships", fd(w && w.complete ? NEXTWORK : onOrAfter(o.p50)), w && w.complete ? "on the pick list" : "the most typical simulation"], ["Ships by", fd(onOrAfter(o.p90)), "9 simulations in 10"]])}
     ${coming.length ? `<div><h4>${esc(part(mi))} on the way</h4>${tableHtml({ head: ["Supplier", "Purchase order", "Committed", "Status"], rows: coming.map(x => [sup(x.supplier), shipPOs(x) || "-", fd(x.committed), lateBy(x) ? lateBy(x) + " days late by " + dayName(NEXTWORK) : "on time"]) })}</div>` : ""}
     <div><h4>Why</h4><ul class="why">${why.map(w => `<li>${esc(w)}</li>`).join("")}</ul></div>
     ${fix ? `<div class="explain">${INFO}<div>The suggested purchase of <b>${n0(fix.units)} ${esc(part(fix.item))}</b> helps this order. <button class="inl" id="fix">Open it</button></div></div>` : ""}</div>`, dr => {
@@ -1312,7 +1334,7 @@ function renderInbound() {
   dataTable(main.querySelector("#ib"), { rows: INB, noun: "deliveries", sort: "late", dir: -1, page: 20,
     filters: [{ key: "w", type: "chips", label: "When", options: [["late", "Late now"], ["week", "Due in 7 days"], ["later", "Later"]], test: (x, v) => when(x) === v },
       { key: "s", type: "select", label: "Supplier", options: [...new Set(INB.map(x => x.supplier))].map(s => [s, sup(s)]), test: (x, v) => x.supplier === v }],
-    cols: [{ key: "late", label: "Status", sortv: x => x.daysLate || -days(AS, x.committed || AS) / 1000, render: x => x.daysLate ? chip(x.daysLate > 3 ? "crit" : "serious", x.daysLate + " days late") : x.eta && x.eta < AS ? chip("warn", "Expected " + fd(x.eta) + ", not here") : chip("info", "Due " + fd(x.committed)), csv: x => x.daysLate },
+    cols: [{ key: "late", label: "Status", sortv: x => x.daysLate || -days(AS, x.committed || AS) / 1000, render: x => x.daysLate ? chip(x.daysLate > 3 ? "crit" : "serious", lateTxt(x)) : x.eta && x.eta < AS ? chip("warn", "Expected " + fd(x.eta) + ", not here") : chip("info", "Due " + fd(x.committed)), csv: x => x.daysLate },
       { key: "supplier", label: "Supplier", sortv: x => sup(x.supplier), render: x => esc(sup(x.supplier)), csv: x => sup(x.supplier) },
       { key: "what", label: "What", nosort: true, render: x => `<b>${esc(shipWhat(x))}</b><div class="note">${esc(shipPOs(x))}</div>`, csv: x => shipWhat(x) + " " + shipPOs(x) },
       { key: "committed", label: "Committed", render: x => `<span class="nw tn">${fd(x.committed)}</span>`, csv: x => x.committed },
@@ -1325,7 +1347,7 @@ function inboundDrawer(x) {
   const rush = D.suggestions.expedite.find(e => e.ref === x.shipment || x.lines.some(l => l.line === e.ref));
   const carry = x.lines.filter(l => waitingFor().has(l.item)), nWait = ((M.wave || {}).orders || []).filter(o => !o.complete).length;
   const ask = (carry.length ? `It carries ${n0(sum(carry, l => l.units))} ${part(carry[0].item)}: ${nWait} store orders for ${dayName(NEXTWORK)} wait for it. ` : "") + `Ask ${sup(x.supplier)} about ${shipPOs(x) || "shipment " + short(x.shipment)}: committed for ${fd(x.committed)}${lateBy(x) ? `, ${lateBy(x)} days late by ${dayName(NEXTWORK)}` : ""}. Ask for the new arrival day and log it below: it goes to the delivery in SCO.`;
-  openDrawer(`${dhead(x.daysLate ? chip(x.daysLate > 3 ? "crit" : "serious", x.daysLate + " days late") : chip("info", "Due " + fd(x.committed)), `${sup(x.supplier)}: ${shipWhat(x)}`, `Shipment ${short(x.shipment)}, ${x.status ? "in SCO: " + x.status.toLowerCase() + ", not received" : "not shipped"}. ${n0(shipUnits(x))} units.`)}
+  openDrawer(`${dhead(x.daysLate ? chip(x.daysLate > 3 ? "crit" : "serious", lateTxt(x)) : chip("info", "Due " + fd(x.committed)), `${sup(x.supplier)}: ${shipWhat(x)}`, `Shipment ${short(x.shipment)}, ${x.status ? "in SCO: " + x.status.toLowerCase() + ", not received" : "not shipped"}. ${n0(shipUnits(x))} units.`)}
     <div class="db">${statsHtml([["Committed", x.committed ? fd(x.committed) : "-", "the day the supplier promised"], ["Requested", x.requested ? fd(x.requested) : "-", "the day we asked for"], ["Expected", x.eta ? fd(x.eta) : "-", "the carrier's estimate"], ["Lines", x.lines.length, n0(shipUnits(x)) + " units"]])}
     <div><h4>On the call</h4><p style="margin:0">${esc(ask)}</p></div>
     <div><h4>Lines</h4>${tableHtml({ head: ["Purchase order", "Item", "Units"], rows: x.lines.map(l => [poRef(l.po, l.line) || "-", part(l.item), n0(l.units)]) })}</div>
@@ -1347,7 +1369,7 @@ function inboundDrawer(x) {
 }
 
 /* ===== Suppliers ===== */
-const supRows = () => M.suppliers.map(s => ({ ...s, com: s.delivered ? s.onTimeCommitted / s.delivered : 0, req: s.delivered ? s.onTimeRequested / s.delivered : 0, openValue: sum(M.openPurchases.filter(p => p.supplier === s.id), p => p.value), openLines: M.openPurchases.filter(p => p.supplier === s.id).length, rush: D.suggestions.expedite.filter(x => x.supplier === s.id), lateNow: INB.filter(x => x.supplier === s.id && x.daysLate > 0).length }));
+const supRows = () => M.suppliers.map(s => ({ ...s, com: s.delivered ? s.onTimeCommitted / s.delivered : 0, req: s.delivered ? s.onTimeRequested / s.delivered : 0, openValue: sum(M.openPurchases.filter(p => p.supplier === s.id), p => p.value), openLines: M.openPurchases.filter(p => p.supplier === s.id).length, rush: D.suggestions.expedite.filter(x => x.supplier === s.id && x.gainBaskets >= 10 && !decisions["exp:" + x.ref]), lateNow: INB.filter(x => x.supplier === s.id && x.daysLate > 0).length }));
 function renderSuppliers() {
   const sp = supRows();
   const all = sum(sp, s => s.delivered), allCom = sum(sp, s => s.onTimeCommitted) / all, allReq = sum(sp, s => s.onTimeRequested) / all;
@@ -1389,7 +1411,8 @@ function renderHumidity() {
   const lim = M.limits;
   /* Each zone against the lowest limit of the stock it holds (packaging at the dock tolerates more than cookies). */
   const LIM = Object.fromEntries(lim.map(l => [l.category, l]));
-  const zlim = z => { const ls = [...new Set(M.lots.filter(l => l.zone === z).map(l => CAT[l.item]))].map(c => LIM[c]).filter(Boolean); return ls.length ? ls.reduce((a, l) => l.criticalAbove < a.criticalAbove ? l : a) : cookies; };
+  const zlim = z => { const ls = [...new Set(M.lots.filter(l => l.zone === z).map(l => CAT[l.item]))].map(c => LIM[c]).filter(Boolean); const m = ls.length ? ls.reduce((a, l) => l.criticalAbove < a.criticalAbove ? l : a) : cookies;
+    const sp = D.spells.find(s => s.zoneCode === z && LIM[s.limitCategory]); return sp && LIM[sp.limitCategory].criticalAbove <= m.criticalAbove ? LIM[sp.limitCategory] : m; };
   const zstat = z => { const hs = M.humidityHours.filter(h => h[z] != null), L = zlim(z); if (!hs.length) return { now: 0, peak: { [z]: 0, hour: AS + " 00:00" }, L, over: 0 }; const peak = hs.reduce((a, h) => h[z] > a[z] ? h : a, hs[0]); return { now: hs[0][z], peak, L, over: hs.filter(h => h[z] > L.criticalAbove).length }; };
   main.innerHTML = head("Humidity", "Task 3. Hourly forecast for the warehouse, estimated per zone, against the limit of each product category. Every humid spell becomes an SCO issue with what to do.") + `
     <div class="zonecards">${["DOCK", "PERIM", "CORE"].map(z => { const s = zstat(z); const tone = s.over ? "crit" : s.peak[z] > s.L.warnAbove ? "warn" : "good"; return `<section class="panel zone"><div style="display:flex;justify-content:space-between;gap:8px"><h3><span class="sw" style="background:${ZCOL[z]}"></span>${esc(zname(z))}</h3>${chip(tone, tone === "crit" ? "Act" : tone === "warn" ? "Watch" : "Fine")}</div><p>${esc(ZONES[z].description)}</p>
@@ -1466,28 +1489,31 @@ function pickLot(host) {
   const list = [...new Set(M.lots.map(l => l.item))].map(i => ({ item: i, itemName: part(i) })).sort((a, b) => a.itemName < b.itemName ? -1 : 1);
   if (!list.length) { host.innerHTML = `<section class="panel"><div class="empty">No lots in stock.</div></section>`; return; }
   const cur = tab.lotItem && list.find(l => l.item === tab.lotItem) ? tab.lotItem : list[0].item;
-  host.innerHTML = explain(`Task 2, the same answer as the API <span class="tn">GET /lots/next?item=</span>: in stock, not expired, and expiring after ${fdy(MIN21)} (21 days from the data day, ${fdw(AS)}); the earliest of those first, so good stock does not sit until it expires. Monday's pick list applies the same rule counted from ${fdw(NEXTWORK)}. Give the units to pick and it lists the lots that cover them.`) +
+  host.innerHTML = explain(`The lot to pick first for a shipment on ${fdw(NEXTWORK)}: in stock, not expired, and expiring after ${fdy(addDays(NEXTWORK, 21))} (21 days of shelf life on arrival); the earliest of those first, so good stock does not sit until it expires. The same rule as Monday's pick list. Give the units to pick and it lists the lots that cover them.`) +
     `<section class="panel"><div class="ph" style="gap:12px;flex-wrap:wrap"><label class="field" style="flex:1;min-width:220px;max-width:420px">Item<select id="li">${list.map(l => `<option value="${l.item}"${l.item === cur ? " selected" : ""}>${esc(l.itemName)}</option>`).join("")}</select></label>
       <label class="field" style="width:160px">Units to pick<input id="lq" type="number" min="1" step="10" inputmode="numeric" placeholder="optional" value="${esc(tab.lotQty || "")}"></label></div><div id="lr"></div></section>`;
   const where = l => l.zoneName ? `${esc(l.zoneName)}` : "zone not recorded";
+  const lotUrl = (item, q) => "/lots/next?item=" + encodeURIComponent(item) + "&asOf=" + NEXTWORK + (q ? "&qty=" + q : "");
   const draw = async () => {
     const item = host.querySelector("#li").value, qv = Math.round(+host.querySelector("#lq").value) || 0, q = qv > 0 ? qv : "", key = item + "|" + q, c = KEEP.cache.lot;
     tab.lotItem = item; tab.lotQty = q;
     if (!c[key]) {
       host.querySelector("#lr").innerHTML = `<div class="pb wait">Asking GET /lots/next for ${esc(part(item))}</div>`;
-      try { c[key] = await call("/lots/next?item=" + encodeURIComponent(item) + (q ? "&qty=" + q : "")); } catch (e) { host.querySelector("#lr").innerHTML = `<div class="pb bad">${esc(e.message)}</div>`; return; }
+      try { c[key] = await call(lotUrl(item, q)); } catch (e) { host.querySelector("#lr").innerHTML = `<div class="pb bad">${esc(e.message)}</div>`; return; }
       if (!host.isConnected || host.querySelector("#li").value !== item) return;
     }
     const r = c[key], skipped = r.skipped || [];
     const REASON = { expired: "Expired", "too soon to ship": "Expires within 21 days", empty: "No units left" };
     const pick = r.pick || [];
-    host.querySelector("#lr").innerHTML = (r.lot ? `<div class="lotcard">${icon("shelf", "good")}<div>${chip("good", "Pick this lot first")}<div class="big tn" style="margin-top:6px">${esc(part(item))}, expires ${fdy(r.lot.expirationDate)}</div><div class="muted">Lot ${esc(short(r.lot.lotId))}, ${n0(r.lot.quantity)} ${esc(String(r.lot.unit || "units").toLowerCase())}, ${r.lot.daysLeft} days left, in the ${where(r.lot)}</div></div></div>`
+    host.querySelector("#lr").innerHTML = `<div class="apiurl"><span class="tn">GET ${esc(API + lotUrl(item, q))}</span> <button class="inl" id="ljson">See the JSON answer</button></div>` + (r.lot ? `<div class="lotcard">${icon("shelf", "good")}<div>${chip("good", "Pick this lot first")}<div class="big tn" style="margin-top:6px">${esc(part(item))}, expires ${fdy(r.lot.expirationDate)}</div><div class="muted">Lot ${esc(short(r.lot.lotId))}, ${n0(r.lot.quantity)} ${esc(String(r.lot.unit || "units").toLowerCase())}, ${r.lot.daysLeft} days left, in the ${where(r.lot)}</div></div></div>`
       : `<div class="lotcard">${icon("shelf", "crit")}<div>${chip("crit", "No lot can ship")}<div class="muted" style="margin-top:6px">Every lot in stock is expired or expires within 21 days.</div></div></div>`) +
       (q ? `<div class="ph" style="border-top:1px solid var(--line2)"><h2>Pick list for ${n0(q)} units</h2>${r.notCovered ? chip("crit", n0(r.notCovered) + " units not covered") : chip("good", "Covered")}</div>${pick.length ? tableHtml({ head: ["Lot", "Where", "Expires", "In the lot", "Take"], rows: pick.map(p => [short(p.lotId), p.zoneName || "-", fdy(p.expirationDate), n0(p.quantity), n0(p.take)]) }) : ""}` : "") +
       `<div class="facts"><div><span>Lots checked</span><b>${r.lotsChecked}</b></div><div><span>Skipped</span><b>${skipped.length}</b></div><div><span>Other lots that can ship</span><b>${r.otherUsableLots}</b></div></div>` +
       (skipped.length ? `<div class="ph" style="border-top:1px solid var(--line2)"><h2>Skipped, and why</h2></div>${tableHtml({ head: ["Lot", "Where", "Expires", "Units", "Reason"], rows: skipped.map(s => [short(s.lotId), s.zoneName || "-", fdy(s.expirationDate), n0(s.quantity), REASON[s.reason] || (s.reason[0].toUpperCase() + s.reason.slice(1))]) })}` : "") +
       `<div class="note" style="padding:10px 16px">The lot code is the start of its SCO inventory id; on the floor, find the lot by item and expiry date. Where a lot sits comes from its category until a move is marked in Humidity.</div>`;
   };
+  host.addEventListener("click", e => { if (!e.target.closest("#ljson")) return; const item = host.querySelector("#li").value, qv = Math.round(+host.querySelector("#lq").value) || 0, r = KEEP.cache.lot[item + "|" + (qv > 0 ? qv : "")]; if (!r) return;
+    const w = window.open("", "_blank"); if (!w) return toast("The browser blocked the new window."); w.document.write(`<!DOCTYPE html><title>GET ${esc(API + lotUrl(item, qv || ""))}</title><pre style="font:13px ui-monospace,monospace;white-space:pre-wrap">GET ${esc(API + lotUrl(item, qv || ""))}\n\n${esc(JSON.stringify(r, null, 2))}</pre>`); w.document.close(); });
   host.querySelector("#li").onchange = draw;
   let t = null; host.querySelector("#lq").oninput = () => { clearTimeout(t); t = setTimeout(draw, 400); };
   draw();
