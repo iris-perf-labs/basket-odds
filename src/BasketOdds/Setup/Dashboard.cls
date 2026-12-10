@@ -61,8 +61,13 @@ ClassMethod Create() As %Status
             set widget.colSpanL = def.at.%Get(2), widget.rowSpanL = def.at.%Get(3)
             set widget.showToolbar = 1
             // Fixed colors where a color means something: red is what to act on, green is fine.
+            // The viewer looks the override up by subtypeClass (the chart class), so both are set;
+            // a stacked bar is a barChart with chartStacked.
+            if def.chart '= "pivot" {
+                set widget.subtypeClass = $case(def.chart, "barChartStacked": "barChart", "columnChartStacked": "columnChart", : def.chart)
+            }
             if def.colors '= "" {
-                do widget.overrides.SetAt("{legendVisible:'true',seriesColorsOverride:'" _ def.colors _ "',_type:'" _ def.chart _ "'}", def.chart)
+                do widget.overrides.SetAt("{legendVisible:'false',seriesColorsOverride:'" _ def.colors _ "'," _ $select(def.chart [ "Stacked": "chartStacked:true,", 1: "") _ "_type:'" _ widget.subtypeClass _ "'}", widget.subtypeClass)
             }
             do widgets.Insert(widget)
         }

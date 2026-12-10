@@ -1786,3 +1786,17 @@ fechar as portas da doca, e as analises do SCO foram refeitas com o texto novo. 
 a receita de todas as cestas e uma imagem do painel do SCO, com o link para abri-lo ao vivo.
 Achado da rodada: o History era montado antes da lista de entregas existir, e a tela quebrava
 ao abrir; a ordem foi corrigida.
+
+Sexta rodada, depois da quinta revisao (Sam 6/10; jurado 9/7/7/9/7). Receber agora conta: uma
+entrega marcada "Here" (ou a doca inteira) cobre os pedidos em espera na ordem da lista, a
+manchete e o card passam a dizer quantos saem com o que ja chegou, e a doca continua mostrando
+todas as entregas da manha. A umidade fala os dois limites (vigiar e agir) no app e na issue do
+SCO, e as horas de cada periodo dizem acima de qual limite contam. O fornecedor menos confiavel
+diz sobre quantas entregas e quem tem mais atrasos agora. O simulador mostra o dia de pedir e,
+embaixo, o ultimo dia seguro, igual ao texto. Aprovar o write-off leva para a linha seguinte do
+dia e o aviso conta uma decisao. Compra nao cita mais fornecedor cujo prazo ja passou. O
+historico de cada linha diz o que aconteceu em cada passo, e "feito" mostra o dia em que foi
+salvo quando nao e o dia do plano. O painel do SCO passou a usar as cores definidas (o viewer
+procura o override pela subtypeClass do widget, que nao era preenchida) e a imagem no Today foi
+refeita em ingles. Nome de KPI, cubo e o detalhe do asOf ficam em "Show how it works". Achado:
+a issue de umidade marcava "Checked" mesmo depois de desfeita.

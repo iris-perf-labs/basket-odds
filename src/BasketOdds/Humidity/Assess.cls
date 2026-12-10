@@ -159,7 +159,7 @@ ClassMethod Record(zone As %String, zoneName As %String, limits As %List, spell 
     set issue = {
         "uid": (uid),
         "description": ($extract("Humidity " _ $select(crit: "critical", 1: "watch") _ ": " _ zoneName _ " " _ peak
-            _ "% " _ ..Plain(peakHour) _ " (" _ category _ " limit " _ warn _ "%), " _ lots _ " lots", 1, 128)),
+            _ "% " _ ..Plain(peakHour) _ " (" _ category _ ": watch " _ warn _ "%, act " _ critical _ "%), " _ lots _ " lots", 1, 128)),
         "triggerType": "externalEvent",
         "triggerObjectId": "BasketOdds.Humidity.Assess",
         "impactedObjectType": "Location",
