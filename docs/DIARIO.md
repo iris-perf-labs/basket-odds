@@ -1735,3 +1735,20 @@ caixa para marcar a mao. A detalhada traz, em cada tarefa, o que manusear: as en
 com PO e status, a lista de separacao por zona, os lotes a mover e a puxar em ordem de zona e
 validade (o caminho no armazem), os fornecedores a ligar com cada PO atrasado e espaco para o
 novo dia, as decisoes de compra com o efeito, e linhas para anotar hora e leitura de umidade.
+
+Terceira rodada de ajustes, sobre o que a segunda revisao apontou. O menu mostra as etiquetas
+Task 1 a Task 4 sem precisar do tour, History virou item proprio e o rodape tem o link para a
+documentacao da API (a ferramenta "Next lot" tambem). "Late" passou a ter um sentido so: passou
+do dia que o fornecedor combinou, como no KPI de pontualidade. Entrega que passou do dia
+esperado mas nao do combinado aparece como "past their expected day but not late yet", e a
+checagem de dados do Proof fala em "past their ETA". Os dois numeros de pedidos atrasados dizem
+o que contam: 82 atrasados na sexta, 127 vencidos ate segunda, e cada tela cita o outro. A faixa
+da semana conta na segunda os 6 lotes que vencem ate la. A caixa da doca abre a lista de
+entregas antes de marcar. A umidade mostra o codigo da issue do SCO (HUM-...) na gaveta e no
+aviso, e pode ser desmarcada: a issue volta a abrir e os lotes movidos voltam para a zona. O
+"proximo" da gaveta segue a ordem da lista do dia, e as horas de feito nao mostram mais a data
+do servidor. Em Store orders, pedido pronto mostra "-" na peca que falta e o KPI de pedidos da
+Today abre a tabela ja filtrada nos 23 em espera. Saiu a coluna "Typical delay" (igual para
+todos), o grafico de umidade tem a linha de limite de cada zona (doca 85, perimetro 65, nucleo
+70), itens com $0 sairam de "Where the money expires" e o KPI de estoque aponta as linhas das
+14:00 e 14:30. O KPI de pontualidade explica por que "vs requested" fica acima de "vs committed".

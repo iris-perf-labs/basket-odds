@@ -58,10 +58,10 @@ ClassMethod Rules() As %List
         "SELECT COUNT(*) FROM SC_Data.PurchaseOrderLine l JOIN SC_Data.PurchaseOrder o ON o.uid = l.purchaseOrderId WHERE " _ open _ " AND NOT (" _ poRest _ ")",
         "Not expected again: nothing left to arrive. The status should be closed in SCO."))
     set r = r _ $listbuild($listbuild("SC_Data.SupplyShipment", "overdueInTransit",
-        "Shipments in transit whose ETA has passed.",
+        "Shipments in transit past their ETA (a data check; late in Suppliers counts from the committed day).",
         "SELECT COUNT(*) FROM SC_Data.SupplyShipment WHERE status = 'SHIPPED'",
         "SELECT COUNT(*) FROM SC_Data.SupplyShipment WHERE status = 'SHIPPED' AND CAST(estimatedTimeOfArrival AS DATE) < ?",
-        "Kept, with only the delays they can still have: a shipment already 3 days late draws from the supplier's delays of 3 days or more."))
+        "Kept, with only the delays they can still have: a shipment already 3 days past its ETA draws from the supplier's delays of 3 days or more."))
     set r = r _ $listbuild($listbuild("SC_Data.SupplyShipment", "deliveredNoDate",
         "Shipments marked delivered without an arrival date.",
         "SELECT COUNT(*) FROM SC_Data.SupplyShipment WHERE status = 'DELIVERED'",
