@@ -42,8 +42,10 @@ ClassMethod Create() As %Status
             set pivot.fullName = full
             set pivot.title = def.name
             set pivot.cubeName = def.cube
+            // In manual mode the dashboard viewer runs userMDX; mdx alone renders "All / Count".
             set pivot.manualMode = 1
             set pivot.mdx = def.mdx
+            set pivot.userMDX = def.mdx
             set pivot.public = 1
             $$$ThrowOnError(pivot.%Save())
 
@@ -119,7 +121,12 @@ ClassMethod Problems(missing As %String = "", skew As %Integer = 0) As %List
             set errors = errors _ $listbuild(source _ " not found")
             continue
         }
-        set result = ##class(%DeepSee.ResultSet).%ExecuteDirect(pivot.mdx, , .sc)
+        // Run the query the viewer runs: userMDX in manual mode.
+        if 'pivot.manualMode || (pivot.userMDX = "") {
+            set errors = errors _ $listbuild(source _ ": no manual query for the viewer")
+            continue
+        }
+        set result = ##class(%DeepSee.ResultSet).%ExecuteDirect(pivot.userMDX, , .sc)
         if $$$ISERR(sc) {
             set errors = errors _ $listbuild(source _ ": " _ $system.Status.GetErrorText(sc))
             continue
