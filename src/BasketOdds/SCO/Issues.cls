@@ -98,4 +98,32 @@ ClassMethod Close(uid As %String, note As %String, user As %String, resolutionTy
     quit sc
 }
 
+/// Opens a closed issue again (a check undone by mistake), with the reason as
+/// its resolution note. An issue that is already open is left as it is.
+ClassMethod Reopen(uid As %String, note As %String) As %Status
+{
+    set sc = $$$OK
+    new %response
+    try {
+        set api = "SC.Core.API.Data.IssueApiImpl"
+        set %response = ##class(%CSP.Response).%New()
+        set issue = $classmethod(api, "GetIssueById", uid, .code)
+        if $get(code) '= 200 {
+            $$$ThrowStatus($$$ERROR($$$GeneralError, "Issue " _ uid _ " lookup answered " _ $get(code)))
+        }
+        quit:issue.status'="closed"
+        set body = {"status": "open", "resolutionType": "", "resolutionNote": ($extract("Reopened: " _ note, 1, 500)), "resolutionUser": ""}
+        do body.%Set("closeTime", "", "null")
+        set %response = ##class(%CSP.Response).%New()
+        set reply = $classmethod(api, "UpdateIssue", uid, body)
+        set status = +%response.Status
+        if (status < 200) || (status >= 300) {
+            set sc = $$$ERROR($$$GeneralError, "Issue " _ uid _ " not reopened: " _ %response.Status _ " " _ $select($isobject($get(reply)): reply.%ToJSON(), 1: ""))
+        }
+    } catch ex {
+        set sc = ex.AsStatus()
+    }
+    quit sc
+}
+
 }

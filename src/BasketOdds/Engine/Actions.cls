@@ -161,6 +161,16 @@ ClassMethod MoveLots(spellUid As %String, actionUid As %String) As %Status
     quit $select(SQLCODE < 0: $$$ERROR($$$SQLError, SQLCODE, $get(%msg)), 1: $$$OK)
 }
 
+/// Puts back in their zone the lots a humidity check marked moved.
+ClassMethod UnmoveLots(spellUid As %String, actionUid As %String) As %Status
+{
+    set spell = ##class(BasketOdds.Data.HumiditySpell).UidIndexOpen(spellUid)
+    quit:'$isobject(spell) $$$OK
+    set zone = spell.zoneCode, was = "moved by " _ actionUid, now = "move undone, " _ actionUid
+    &sql(UPDATE BasketOdds_Data.LotSlot SET zoneCode = :zone, reason = :now WHERE reason = :was)
+    quit $select(SQLCODE < 0: $$$ERROR($$$SQLError, SQLCODE, $get(%msg)), 1: $$$OK)
+}
+
 ClassMethod Cancel(uid As %String, note As %String) As BasketOdds.Data.Action
 {
     if '$SYSTEM.Security.Check(..#RESOURCE, "USE") {
@@ -206,6 +216,20 @@ ClassMethod Undo(uid As %String, note As %String) As BasketOdds.Data.Action
     }
     if action.status = "approved" {
         quit ..Cancel(uid, note)
+    }
+    if (action.kind = "humidity") && (action.status = "done") {
+        // A check ticked by mistake: the spell's SCO issue opens again and lots
+        // marked moved go back to the zone they were in.
+        tstart
+        set sc = ..Move(action, "cancelled", "Check undone: " _ note, $username)
+        set:$$$ISOK(sc) sc = ##class(BasketOdds.SCO.Issues).Reopen(action.ref, note)
+        set:$$$ISOK(sc) sc = ..UnmoveLots(action.ref, action.uid)
+        if $$$ISERR(sc) {
+            trollback 1
+            $$$ThrowStatus(sc)
+        }
+        tcommit
+        quit action
     }
     if ((action.kind = "chase") || (action.kind = "task")) && (action.status = "done") {
         // Puts the old ETA back, unless the delivery changed since.

@@ -3,7 +3,8 @@
 ///      withdrawn, the list shows it open again and the audit has both rows;
 ///   2. an approved purchase undone is cancelled, its SCO issue is closed as no
 ///      longer valid, and the buy plan suggests the units again;
-///   3. negative tests: undo twice, undo without a note, undo of a missing
+///   3. a humidity check undone is cancelled and its SCO issue opens again;
+///   4. negative tests: undo twice, undo without a note, undo of a missing
 ///      action and undo of a purchase SCO already ordered are refused.
 Class BasketOdds.Setup.UndoCheck
 {
@@ -68,11 +69,29 @@ ClassMethod Run() As %Status
                 }
             }
         }
+        // A humidity check ticked by mistake: undone, the spell's SCO issue opens again.
+        set hs = ##class(%SQL.Statement).%ExecDirect(, "SELECT TOP 1 s.uid FROM BasketOdds_Data.HumiditySpell s JOIN SC_Data.Issue i ON i.uid = s.uid WHERE i.status = 'open' ORDER BY s.uid")
+        set hcase = "no open humidity issue"
+        if hs.%Next() {
+            set huid = hs.uid
+            $$$ThrowOnError(##class(BasketOdds.Engine.Actions).Decide("humidity", huid, "approve", "check: dry", .hum))
+            set st = ##class(%SQL.Statement).%ExecDirect(, "SELECT status FROM SC_Data.Issue WHERE uid = ?", huid)
+            do st.%Next()
+            set:st.status'="closed" errors = errors _ $listbuild("humidity check left issue " _ st.status)
+            do ##class(BasketOdds.Engine.Actions).Undo(hum.uid, "check: ticked by mistake")
+            set st = ##class(%SQL.Statement).%ExecDirect(, "SELECT status FROM SC_Data.Issue WHERE uid = ?", huid)
+            do st.%Next()
+            set hum2 = ##class(BasketOdds.Data.Action).UidIndexOpen(hum.uid)
+            set:(st.status'="open")||(hum2.status'="cancelled") errors = errors _ $listbuild("humidity undo left issue " _ st.status _ ", action " _ hum2.status)
+            set hcase = "humidity check undone with " _ huid _ " open again"
+        } else {
+            set errors = errors _ $listbuild(hcase)
+        }
         &sql(SELECT COUNT(*) INTO :kept FROM BasketOdds_Data.Action WHERE uid IN (:ruid, :auid))
         set:kept'=2 errors = errors _ $listbuild("undone actions deleted: " _ kept _ " of 2 left")
 
         write "Undo check: rejection withdrawn (", ruid, "), approval cancelled with SCO issue closed (", auid,
-            "), ", part, " suggested ", before, " again; ", refused, " of ", cases.%Size(), " bad undos refused", !
+            "), ", part, " suggested ", before, " again; ", hcase, "; ", refused, " of ", cases.%Size(), " bad undos refused", !
     } catch ex {
         set sc = ex.AsStatus()
         set:ex.%IsA("BasketOdds.API.Error") sc = $$$ERROR($$$GeneralError, ex.HttpStatus _ " " _ ex.Name)
