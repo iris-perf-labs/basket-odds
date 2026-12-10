@@ -1703,3 +1703,14 @@ API e de cada gravacao. O que mudou com o que eles acharam:
 - Lista de separacao impressa por zona (doca, perimetro, miolo), com lote curto e data legivel.
   Tour mostra o passo atual. Tabela de umidade com o numero da issue. Pedidos em numero inteiro e
   com o mesmo recorte de segunda. Registro de tarefa nao aparece mais como "SCO issue".
+
+Ajustes de produto na primeira tela, no mesmo dia. A lista da Today ficou com uma linha curta
+de detalhe por tarefa (o resto abre em "Open") e a linha do que a caixa grava ficou discreta,
+sem cara de link. As decisoes de compra viraram uma linha da lista as 10:00, que abre as
+aprovacoes. Os KPIs deixaram o "Act now" em quatro de cinco: cada um mostra a hora da sua
+primeira linha aberta, so a proxima do dia em vermelho, e uma etiqueta com a tarefa do
+enunciado (Task 1 a Task 4). Acima deles, uma faixa do dashboard da Task 4 com a receita por
+cesta e o link para o dashboard do SCO. A tela Stock and lots e o KPI de estoque passaram a
+contar ate segunda, como a lista de separacao; a API da Task 2 segue contando da data dos
+dados, como pede o enunciado, e a tela diz isso. Store orders passou a ler a mesma lista de
+separacao: os 23 pedidos em espera dizem o que falta.
