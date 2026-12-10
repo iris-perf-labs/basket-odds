@@ -14,8 +14,13 @@ async function call(path, body) {
   let j = null;
   try { j = await r.json(); } catch (e) { j = null; }
   if (!r.ok) throw new Fail(r.status, (j && j.error && j.error.message) || (r.status === 401 ? "User or password not accepted" : path + " answered " + r.status));
+  if (body !== undefined && path === "/actions" && j && j.uid) mineAdd(j.uid);
   return j;
 }
+/* The decisions made in this browser: the demo user is shared, so a tick that is not in this
+   list was made by someone else on the same demo. */
+function mineGet() { try { return JSON.parse(sessionStorage.getItem("bo.mine") || "[]"); } catch (e) { return []; } }
+function mineAdd(uid) { try { const m = mineGet(); m.push(uid); sessionStorage.setItem("bo.mine", JSON.stringify(m.slice(-200))); } catch (e) { /* private mode */ } }
 
 /* One request at a time: the community edition of IRIS has few connections to spare. */
 async function loadAll(say) {
@@ -247,6 +252,7 @@ $id("resetday").onclick = async () => {
   try { const r = await call("/demo/reset", { note: "Demo day started over" }); refresh(() => toast(`Day started over: ${r.undone} undone${r.kept.length ? `, ${r.kept.length} kept (SCO already acted on them)` : ""}.`)); }
   catch (e) { busyApp(false); toast(e.message); }
 };
+$id("tourlink").onclick = () => tourAgain();
 const DIS = CAN ? "" : ' disabled title="Signed in as a viewer: reading only"';
 const RUNAT = String(D.run.startedAt || "").slice(11, 16) || "06:00";
 const ISSUE = Object.fromEntries(M.issues.map(i => [i.uid, i]));
@@ -276,6 +282,8 @@ function rushFacts(x) {
 const NEXTWORK = addDays(AS, ({ 5: 3, 6: 2 })[dt(AS).getDay()] || 1);
 /* Days late counted to the day on screen, the same number on every page (late = past the committed day on the data day). */
 INB.forEach(x => { const c = x.committed && String(x.committed).slice(0, 10); if (c) x.daysLate = c < NEXTWORK ? days(c, NEXTWORK) : 0; });
+/* A lot that expires by the day on screen goes to the write-off, not to a humid zone's list. */
+D.spells.forEach(sp => { if (sp.exposedLots) sp.exposedLots = sp.exposedLots.filter(l => !l.expires || String(l.expires).slice(0, 10) > NEXTWORK); });
 const lateTxt = x => `${x.daysLate} ${x.daysLate === 1 ? "day" : "days"} late by ${DOW[dt(NEXTWORK).getDay()]}`;
 /* Writes: the API decides, then every screen reads the new state. */
 async function post(path, body, done) {
@@ -550,12 +558,21 @@ const TOUR = [
   ["Task 4: the dashboard", "The warehouse KPIs on one screen, here and in SCO.", () => go("today"), "#wkpis",
     "Supplier on time, orders ready, % of stock that cannot go to stores, humid zones and late store orders, each tagged with its task and the hour of its line on the list. Above them: revenue by basket and the same KPIs as an SCO dashboard (IRIS BI). Promise an order and Proof show what else the simulation does."],
 ];
+/* Back from "Hide": the tour bar shows again, from step 1. */
+function tourAgain() { try { localStorage.removeItem("bo.tour"); } catch (e) { /* private mode */ } KEEP.tourOff = false; KEEP.tour = 0; KEEP.tourCur = null; go("today"); }
 function tourOff() { try { return localStorage.getItem("bo.tour") === "off"; } catch (e) { return false; } }
 let tourPlace = null;
 function tourClear() { if (tourPlace) { removeEventListener("scroll", tourPlace); removeEventListener("resize", tourPlace); tourPlace = null; } document.querySelectorAll(".tspot").forEach(e => e.classList.remove("tspot")); ["tbub", "tdim", "tblock"].forEach(id => { const b = document.getElementById(id); if (b) b.remove(); }); }
 function tourBar() {
   tourClear();
-  if (tourOff() || KEEP.tourOff) return;
+  if (tourOff() || KEEP.tourOff) {
+    // Hidden tour: the four contest tasks stay one click away on Today.
+    if (page !== "today") return;
+    main.insertAdjacentHTML("afterbegin", `<div class="tasksbar"><b>Contest tasks</b>${[["inbound", "1. Supplier on-time KPI"], ["expiry", "2. Next-expiring lot API"], ["humidity", "3. Humidity alerts"], ["wkpis", "4. Warehouse dashboard"]].map(([g, l]) => `<button class="inl" data-tk="${g}">${l}</button>`).join("")}<button class="inl" id="tourOn">2-minute tour</button></div>`);
+    main.querySelectorAll("[data-tk]").forEach(b => b.onclick = () => { const g = b.dataset.tk; if (g === "wkpis") { const k = document.getElementById("wkpis"); if (k) k.scrollIntoView({ behavior: "smooth", block: "center" }); } else { if (g === "expiry") tab.expiry = "pick"; go(g); } });
+    main.querySelector("#tourOn").onclick = tourAgain;
+    return;
+  }
   const at = KEEP.tourCur != null ? KEEP.tourCur : KEEP.tour || 0, done = at >= TOUR.length, nx = TOUR[Math.min(at, TOUR.length - 1)];
   main.insertAdjacentHTML("afterbegin", `<div class="tour"><b>2-minute tour</b>
     <ol>${TOUR.map((t, i) => `<li class="${i < at ? "done" : i === at ? "on" : ""}"><button data-tour="${i}">${i + 1}. ${esc(t[0])}</button></li>`).join("")}</ol>
@@ -649,6 +666,17 @@ const nextIn = item => INB.filter(x => x.lines.some(l => l.item === item)).map(x
 /* Suppliers to call, the one whose delays cost the most baskets first. */
 const callList = () => M.suppliers.map(s => ({ s, late: lateNow().filter(x => x.supplier === s.id) })).filter(r => r.late.length).sort((a, b) => b.s.lateBaskets - a.s.lateBaskets || b.late.length - a.late.length);
 const arriving = () => INB.filter(x => String(x.eta || x.committed || "").slice(0, 10) === NEXTWORK);
+/* A delivery ticked "Here" at the dock (or the whole dock ticked off) is in: from then on no
+   screen counts it as late or awaited. The next morning's run reads the receipt from SCO. */
+const DOCKSET = new Set(arriving().map(x => x.shipment).concat((WAVE.arrivals || []).map(a => a.shipment)));
+const isHere = sh => !!decisions["task:" + NEXTWORK + "|receive:" + sh] || (!!decisions["task:" + NEXTWORK + "|receive"] && DOCKSET.has(sh));
+INB.forEach(x => { if (isHere(x.shipment)) { x.here = decisions["task:" + NEXTWORK + "|receive:" + x.shipment] || decisions["task:" + NEXTWORK + "|receive"]; x.daysLate = 0; } });
+/* What came in covers the orders waiting for it, in list order: they join the pick list of the
+   day, so Today, the pick list and Store orders all read the same plan. */
+const DOCKGOT = {}; (WAVE.arrivals || []).filter(a => isHere(a.shipment)).forEach(a => { DOCKGOT[a.item] = (DOCKGOT[a.item] || 0) + a.units; });
+WAVE.orders.forEach(o => { if (!o.complete && o.onArrival && o.short.every(x => (DOCKGOT[x.item] || 0) >= x.units)) {
+  o.short.forEach(x => { DOCKGOT[x.item] -= x.units; }); o.fromDock = o.short; o.short = []; o.complete = true; } });
+const hereChip = x => chip("good", `Received ${DOW[dt(NEXTWORK).getDay()]}${x.here && x.here.at ? ", " + x.here.at : ""}`);
 const workWeek = () => { const out = []; let d = NEXTWORK; while (out.length < 5) { if (dt(d).getDay() % 6) out.push(d); d = addDays(d, 1); } return out; };
 const hourOf = s => String(s).slice(11, 16);
 /* Humidity, one line per zone: the spells of a zone until the end of the next working day,
@@ -692,17 +720,11 @@ const freshCall = c => !!c && String(c.at).replace("T", " ") >= RUNTS; // logged
 const lateBy = x => x.committed && x.committed < NEXTWORK ? days(x.committed, NEXTWORK) : 0; // days past the committed day, on the day on screen
 const dueOf = x => String(x.eta || x.committed || "").slice(0, 10);
 function dayFacts() {
-  const ok = waveOk(), wait0 = waveWait(), arrW0 = WAVE.arrivals || [];
-  // Deliveries ticked "Here" (or the whole dock ticked off) are in: their units cover the
-  // waiting orders in list order, and they leave the count of what the dock still waits for.
-  const allIn = !!decisions["task:" + taskRef("receive")], isIn = sh => allIn || !!decisions["task:" + taskRef("receive:" + sh)];
-  const got = {}; arrW0.filter(a => isIn(a.shipment)).forEach(a => { got[a.item] = (got[a.item] || 0) + a.units; });
-  const here = [];
-  wait0.forEach(o => { if (o.onArrival && o.short.every(x => (got[x.item] || 0) >= x.units)) { o.short.forEach(x => { got[x.item] -= x.units; }); here.push(o); } });
-  const wait = wait0.filter(o => !here.includes(o)), onArr = wait.filter(o => o.onArrival);
+  const ok = waveOk(), wait = waveWait(), arrW0 = WAVE.arrivals || [];
+  const here = ok.filter(o => o.fromDock), onArr = wait.filter(o => o.onArrival);
   const waitItems = [...new Set(wait.flatMap(o => o.short.map(x => x.item)))];
-  const need = sum(wait, o => sum(o.short, s => Math.max(0, s.units - (got[s.item] || 0))));
-  const arrW = arrW0.filter(a => !isIn(a.shipment) && waitItems.includes(a.item)), arrShip = [...new Set(arrW.map(a => a.shipment))];
+  const need = sum(wait, o => sum(o.short, s => Math.max(0, s.units - (DOCKGOT[s.item] || 0))));
+  const arrW = arrW0.filter(a => !isHere(a.shipment) && waitItems.includes(a.item)), arrShip = [...new Set(arrW.map(a => a.shipment))];
   // The dock keeps every delivery it had this morning, the ones already here included.
   const arrAll = [...new Set(arrW0.map(a => a.shipment))];
   const dock = [...new Map(arriving().concat(arrAll.map(s => SHIP[s]).filter(Boolean)).map(x => [x.shipment, x])).values()]
@@ -719,7 +741,7 @@ function dayFacts() {
   const expBy = M.lots.filter(l => l.expires && String(l.expires).slice(0, 10) <= NEXTWORK && l.units > 0);
   const kitEnd = addDays(NEXTWORK, WAVE.minDays);
   const kits = M.lots.filter(l => { const e = String(l.expires || "").slice(0, 10); return e > NEXTWORK && e <= kitEnd && l.units > 0; });
-  return { ok, here, ready: ok.length + here.length, wait, onArr, waitItems, need, arrW, arrShip, dock, overdue, dueMon, between, first, calls, rest, expBy, kits, kitEnd,
+  return { ok, here, ready: ok.length, wait, onArr, waitItems, need, arrW, arrShip, dock, overdue, dueMon, between, first, calls, rest, expBy, kits, kitEnd,
     baskets: sum(ok, o => o.baskets), okLate: ok.filter(o => o.late).length, lateAll: WAVE.orders.filter(o => o.late).length, lots: sum(WAVE.parts, p => p.lots.length) };
 }
 const plural = (n, one, many) => `${n0(n)} ${n === 1 ? one : many}`;
@@ -737,7 +759,7 @@ function todayTasks(F) {
       tech: ["SC_Data.SupplyShipment", "receipts recorded in SCO"], open: () => dockDrawer(F) }));
   }
   if (F.ok.length) T.push(task("pick", { time: "08:00", title: `Pick ${plural(F.ok.length, "store order", "store orders")}, ${plural(F.baskets, "basket", "baskets")}`,
-    sub: `${F.okLate} past due go first; ${F.lots} lots, oldest expiry first.${F.here.length ? ` ${plural(F.here.length, "more order ships", "more orders ship")} from the deliveries already at the dock.` : ""}`,
+    sub: `${F.okLate} past due go first; ${F.lots} lots, oldest expiry first.${F.here.length ? ` ${plural(F.here.length, "of them ships", "of them ship")} from the deliveries already at the dock.` : ""}`,
     tech: ["GET /lots/next rule, whole day", "FEFO, 21 days on arrival"], open: waveDrawer }));
   humZoneItems().forEach(it => {
     const s = it.spell, move = /^Move /.test(it.title), dry = /^Dry /.test(it.title);
@@ -850,14 +872,15 @@ function renderToday() {
   }).join("");
   main.innerHTML = head(`${DAY}, ${fd(NEXTWORK)}`, `Your list for the day. Figures from the run of ${fdw(AS)}, counted to ${DAY}.`,
     `<div class="pmenu"><button class="btn pri printbtn" id="printDay" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true">${IC.print}</svg>Print the day's list</button><div class="pop" id="printPop" hidden><button data-print="short"><b>Short</b><span>One line per job, a box to tick. One page.</span></button><button data-print="full"><b>Detailed</b><span>Each job with its deliveries, lots, calls and decisions, and room to write.</span></button></div></div>`) + (CAN ? "" : `<div class="ro">Signed in as a viewer: every screen reads, nothing can be ticked or saved.</div>`) + `
+    ${(o => o.length ? `<div class="feed others">${icon("history", "warn")}<div><b>Someone else is using this demo:</b> ${plural(o.length, "decision on screen was", "decisions on screen were")} made in another browser or tab (the latest at ${esc(o.map(d => d.at).sort().pop())}), so the numbers may differ from a fresh start. <button class="inl" id="reset2">Start the demo day over</button></div></div>` : "")((m => Object.values(decisions).filter(d => d.a && !m.includes(d.uid)))(mineGet()))}
     <section class="panel mb headline"><p>${headline}</p></section>
     <div class="dashl"><span><b>Warehouse dashboard</b>${how ? " (Task 4)" : ""}</span><span class="dl"><button class="inl" id="scoprev">See the SCO dashboard</button><a class="inl" href="${DASHBOARD}" target="_blank" rel="noopener" title="Opens SCO analytics in a new tab; SCO asks you to sign in as sam once">Open it in SCO</a></span>
       ${(rv => `<button class="rvgrid" data-go="orders:revenue"><span class="rh">Revenue by basket, shipped and open orders: <b>${usdk(sum(rv, r => r.v))}</b></span>${rv.map(r => `<span class="rb" title="${esc(r.n)}: ${usdk(r.s)} shipped, ${usdk(r.o)} open"><span class="nm">${esc(r.n)}</span><i style="width:${Math.max(3, Math.round(r.v / rv[0].v * 100))}%"></i><b>${usdk(r.v)}</b></span>`).join("")}</button>`)(M.revenue.map(r => ({ n: prod(r.product), v: r.closed + r.open, s: r.closed, o: r.open })).sort((a, b) => b.v - a.v))}</div>
     <div id="wkpis"><div class="kpis k5">
       ${kpiS("suppliers", "Supplier deliveries on time", pct(so), "vs promise", worstSup ? `Lowest vs promise: ${esc(worstSup.name)}, ${pct(worstSup.com)}${mostLate && mostLate.lateNow && mostLate.id !== worstSup.id ? `. Most late now: ${esc(mostLate.name)}, ${mostLate.lateNow}` : ""}` : "No delivery yet", kpiChip(T, ["call:", "|calls"]), "Task 1, same as the SCO KPI")}
       ${kpiS("orders:wait", `Store orders ready for ${DAY}`, `${F.ready}<small>of ${total}</small>`, "", F.wait.length ? `${F.wait.length} wait for ${esc(F.waitItems.map(part).join(", ") || "stock")}` : "None waits for stock", kpiChip(T, ["|receive", "call:", "|pick"]), "Picked by the Task 2 lot rule")}
-      ${kpiS("expiry", "Stock that cannot go to stores", n0(F.expBy.length + F.kits.length), "lots", `${F.expBy.length} to pull, ${F.kits.length} to the kit bench. ${usdk(nr.expiredValue + nr.under21Value)}, ${pct(nr.share)} of units`, kpiChip(T, ["expired", "|kits"]), "Task 4, % expiring")}
-      ${kpiS("humidity", "Humid zones to act on", n0(humAct.length), "", humAct.length ? `first ${humAct[0].time}, each one an SCO issue` : "none before " + DAY + " night", kpiChip(T, ["humz:"]), "Task 3, SCO issues")}
+      ${kpiS("expiry", "Expiring stock, not store-ready", pct(nr.share), "of units", `${n0(F.expBy.length + F.kits.length)} lots: ${F.expBy.length} to pull, ${F.kits.length} to the kit bench (${usdk(nr.expiredValue + nr.under21Value)})`, kpiChip(T, ["expired", "|kits"]), "Task 4, % expiring")}
+      ${kpiS("humidity", `Humid zones to act on ${DAY}`, n0(humAct.length), "", (humAct.length ? `first ${humAct[0].time}. ` : `none before ${DAY} night. `) + `${D.spells.length} spells in 7 days, each an SCO issue`, kpiChip(T, ["humz:"]), "Task 3, SCO issues")}
       ${kpiS("orders", "Store orders past due", n0(F.lateAll), `of ${total}`, `due before ${DAY}; ${F.okLate} of them ready to pick`, kpiChip(T, ["|pick"]), "Task 4, late orders")}
     </div></div>
     <section class="panel mb" id="tlist"><div class="ph"><div><h2>Today's list</h2><div class="sub">In the order of the day. Tick a line when it is done; each line says what its tick writes.</div></div>
@@ -881,6 +904,7 @@ function renderToday() {
   });
   const ap = main.querySelector(".appr"); if (ap) ap.ontoggle = () => { KEEP.apprOpen = ap.open; };
   main.querySelector("#how").onchange = e => { KEEP.how = e.target.checked; render(); };
+  const r2 = main.querySelector("#reset2"); if (r2) r2.onclick = () => $id("resetday").click();
   const spv = main.querySelector("#scoprev"); if (spv) spv.onclick = () => openDrawer(`${dhead(chip("info", "IRIS BI in SCO"), "The Basket Odds dashboard in SCO", "Six widgets on the Basket Odds cubes and the SCO sales cube, from the run of " + fdw(AS) + ".")}
     <div class="db"><a href="sco-dashboard.png" target="_blank" rel="noopener" title="Open the picture full size"><img class="scoshot" src="sco-dashboard.png" alt="The Basket Odds dashboard in SCO analytics: late store orders by customer, open orders by ship timing, supplier on-time delivery, stock by shelf life, revenue by product and humidity hours by zone"></a>
     <p class="note">A picture taken from SCO. <a href="${DASHBOARD}" target="_blank" rel="noopener">Open it live in SCO</a>: SCO asks you to sign in as sam once.</p></div>`);
@@ -927,12 +951,14 @@ function dockDrawer(F) {
   const need = new Set(F.arrW.map(a => a.shipment)), d = decisions["task:" + taskRef("receive")];
   openDrawer(`${dhead(chip(F.arrW.length ? "warn" : "info", (n => [n ? n + " late" : "", F.dock.length > n ? (F.dock.length - n) + " due by " + DOW[dt(NEXTWORK).getDay()] : ""].filter(Boolean).join(", "))(F.dock.filter(x => x.daysLate > 0).length)), "Receive at the dock", F.arrW.length ? `${F.arrW.length} of them bring the ${F.waitItems.map(part).join(", ")} that ${F.wait.length} store orders wait for.` : "")}
     <div class="db">${explain("Receive each delivery in SCO as usual: the next morning's run reads the new stock. One that does not come: open it and log the call, the new day goes to the delivery in SCO. <b>Late</b> means past the day the supplier committed to, as in the on-time KPI; a delivery past its expected day but not its committed day is not late yet.")}
-    <div class="inbox">${F.dock.map(x => (rc => `<div class="row" data-ship="${esc(x.shipment)}">${icon("truck", need.has(x.shipment) ? "warn" : "info")}<div><div class="t">${esc(sup(x.supplier))}: ${esc(shipWhat(x))}</div><div class="s">${need.has(x.shipment) ? "<b>Needed for the waiting orders.</b> " : ""}${esc(shipPOs(x) || "shipment " + short(x.shipment))}, ${n0(shipUnits(x))} units, ${rc ? `committed ${fd(x.committed)}, received` : x.daysLate ? `committed ${fd(x.committed)}, not here` : (x.eta || x.committed) < AS ? `expected ${fd(x.eta || x.committed)}, not here; committed ${fd(x.committed)}` : "expected " + fd(x.eta || x.committed)}${x.lastCall ? ". Called" + (x.lastCall.eta ? ", new ETA " + fd(x.lastCall.eta) : "") : ""}</div></div><div class="impact"><b>${x.daysLate ? x.daysLate + " d" : fd(x.eta || x.committed)}</b><span>${rc ? "received" : x.daysLate ? "late by " + DOW[dt(NEXTWORK).getDay()] : (x.eta || x.committed) < AS ? "expected, not here" : "expected"}</span></div>${(r => r ? `<span class="chip good rcvd">Here, ${esc(r.at)}</span>` : d ? "" : `<button class="btn sm" data-rcv="${esc(x.shipment)}"${DIS}>Here</button>`)(rc)}</div>`)(decisions["task:" + taskRef("receive:" + x.shipment)])).join("")}</div></div>
+    <div class="inbox">${F.dock.map(x => (rc => `<div class="row" data-ship="${esc(x.shipment)}">${icon("truck", need.has(x.shipment) ? "warn" : "info")}<div><div class="t">${esc(sup(x.supplier))}: ${esc(shipWhat(x))}</div><div class="s">${need.has(x.shipment) ? "<b>Needed for the waiting orders.</b> " : ""}${esc(shipPOs(x) || "shipment " + short(x.shipment))}, ${n0(shipUnits(x))} units, ${rc ? `committed ${fd(x.committed)}, received` : x.daysLate ? `committed ${fd(x.committed)}, not here` : (x.eta || x.committed) < AS ? `expected ${fd(x.eta || x.committed)}, not here; committed ${fd(x.committed)}` : "expected " + fd(x.eta || x.committed)}${x.lastCall ? ". Called" + (x.lastCall.eta ? ", new ETA " + fd(x.lastCall.eta) : "") : ""}</div></div><div class="impact"><b>${x.daysLate ? x.daysLate + " d" : fd(x.eta || x.committed)}</b><span>${rc ? "received" : x.daysLate ? "late by " + DOW[dt(NEXTWORK).getDay()] : (x.eta || x.committed) < AS ? "expected, not here" : "expected"}</span></div>${(r => r ? `<button class="chip good rcvd" data-unrcv="${esc(r.uid)}" title="Not here after all? Click to undo"${DIS}>Here, ${esc(r.at)} <span class="note">undo</span></button>` : d ? "" : `<button class="btn sm" data-rcv="${esc(x.shipment)}"${DIS}>Here</button>`)(rc)}</div>`)(decisions["task:" + taskRef("receive:" + x.shipment)])).join("")}</div></div>
     <div class="df">${d ? `<div class="result">${doneTxt(d)}</div>` : `<div class="acts"><button class="btn pri" id="rcv"${DIS}>All received: tick it off</button></div>`}</div>`, dr => {
     dr.querySelectorAll("[data-rcv]").forEach(b => b.onclick = e => { e.stopPropagation(); if (!CAN) return toast("Signed in as a viewer: reading only.");
       post("/actions", { kind: "task", ref: taskRef("receive:" + b.dataset.rcv), decision: "approve", note: "" }, app => { toast("Received: saved in History."); app.openDock(); }); });
+    dr.querySelectorAll("[data-unrcv]").forEach(b => b.onclick = e => { e.stopPropagation(); if (!CAN) return toast("Signed in as a viewer: reading only.");
+      post("/actions/" + encodeURIComponent(b.dataset.unrcv) + "/undo", { note: "Not at the dock after all" }, app => { toast("Receipt undone: the delivery is awaited again."); app.openDock(); }); });
     dr.querySelectorAll("[data-ship]").forEach(n => n.onclick = () => inboundDrawer(SHIP[n.dataset.ship]));
-    const r = dr.querySelector("#rcv"); if (r) r.onclick = () => { drawerBusy("Saving", "Ticking off the dock"); post("/actions", { kind: "task", ref: taskRef("receive"), decision: "approve", note: "" }, () => toast("Dock: done. Logged in History.")); };
+    const r = dr.querySelector("#rcv"); if (r) r.onclick = () => { drawerBusy("Saving", "Ticking off the dock"); post("/actions", { kind: "task", ref: taskRef("receive"), decision: "approve", note: (t => t.length > 400 ? t.slice(0, 397) + "..." : t)(F.dock.filter(x => !x.here).map(x => `${sup(x.supplier)} ${shipPOs(x) || short(x.shipment)}`).join("; ")) }, () => toast("Dock: done. Logged in History.")); };
   });
 }
 /* Every supplier still to call, the one with the most late deliveries first (as on the list). */
@@ -988,7 +1014,7 @@ function waveDrawer() {
     <div class="db">${explain(`${KEEP.how ? "Task 2's rule" : "The rule"} for the whole day: lots in stock, first expiry first, each still with ${WAVE.minDays} days of shelf life on ${fdw(WAVE.shipDay)}. An order gets lots only when it can ship whole, so a short order never holds stock another order could use.`)}
       <div><h4>Lots to pull (${rows.length})</h4>${tableHtml({ head: ["Item", "Take", "Where", "Lot", "Expires"], rows: rows.map(r => [r.item, n0(r.take), r.where, short(r.lot), fd(r.expires)]) })}</div>
       ${wait.length ? `<div><h4>Waiting for stock (${wait.length})</h4>${tableHtml({ head: ["Store", "Due", "Baskets", "Missing", "Ships"], rows: wait.map(o => [o.customer || short(o.id), fd(o.due), String(o.baskets), o.short.map(s => n0(s.units) + " " + part(s.item)).join(", "), o.onArrival ? "once the deliveries due by " + DOW[dt(WAVE.shipDay).getDay()] + " are received" : (ds => ds.some(d => !d) ? "nothing on order" : "after " + fd(ds.sort().slice(-1)[0]))(o.short.map(s => nextIn(s.item)))]) })}</div>` : ""}
-      <div><h4>Orders on this list (${ok.length})</h4>${tableHtml({ head: ["Store", "Due", "Baskets", "Status"], rows: ok.map(o => [o.customer || short(o.id), fd(o.due), String(o.baskets), o.late ? `Late since ${fd(o.due)}` : "Due " + dayName(WAVE.shipDay)]) })}</div>
+      <div><h4>Orders on this list (${ok.length})</h4>${tableHtml({ head: ["Store", "Due", "Baskets", "Status"], rows: ok.map(o => [o.customer || short(o.id), fd(o.due), String(o.baskets), (o.late ? `Late since ${fd(o.due)}` : "Due " + dayName(WAVE.shipDay)) + (o.fromDock ? ", from the delivery received" : "")]) })}</div>
       <div class="note">Shipping is recorded in SCO, as a sales shipment; the next morning's run sees the stock go.</div></div>
     <div class="df"><div class="acts"><button class="btn" id="wcsv">Download CSV</button><button class="btn" id="wsheets">Print one sheet per order</button><button class="btn pri" id="wprint">Print the pick list</button></div></div>`, dr => {
     dr.querySelector("#wsheets").onclick = () => {
@@ -1403,11 +1429,11 @@ function renderInbound() {
   dataTable(main.querySelector("#ib"), { rows: INB, noun: "deliveries", sort: "late", dir: -1, page: 20,
     filters: [{ key: "w", type: "chips", label: "When", options: [["late", "Late now"], ["week", "Due in 7 days"], ["later", "Later"]], test: (x, v) => when(x) === v },
       { key: "s", type: "select", label: "Supplier", options: [...new Set(INB.map(x => x.supplier))].map(s => [s, sup(s)]), test: (x, v) => x.supplier === v }],
-    cols: [{ key: "late", label: "Status", sortv: x => x.daysLate || -days(AS, x.committed || AS) / 1000, render: x => x.daysLate ? chip(x.daysLate > 3 ? "crit" : "serious", lateTxt(x)) : x.eta && x.eta < AS ? chip("warn", "Expected " + fd(x.eta) + ", not here") : chip("info", "Due " + fd(x.committed)), csv: x => x.daysLate },
+    cols: [{ key: "late", label: "Status", sortv: x => x.daysLate || -days(AS, x.committed || AS) / 1000, render: x => x.here ? hereChip(x) : x.daysLate ? chip(x.daysLate > 3 ? "crit" : "serious", lateTxt(x)) : x.eta && x.eta < AS ? chip("warn", "Expected " + fd(x.eta) + ", not here") : chip("info", "Due " + fd(x.committed)), csv: x => x.daysLate },
       { key: "supplier", label: "Supplier", sortv: x => sup(x.supplier), render: x => esc(sup(x.supplier)), csv: x => sup(x.supplier) },
       { key: "what", label: "What", nosort: true, render: x => `<b>${esc(shipWhat(x))}</b><div class="note">${esc(shipPOs(x))}</div>`, csv: x => shipWhat(x) + " " + shipPOs(x) },
       { key: "committed", label: "Committed", render: x => `<span class="nw tn">${fd(x.committed)}</span>`, csv: x => x.committed },
-      { key: "eta", label: "Carrier ETA", hide: true, render: x => `<span class="nw tn">${fd(x.eta)}</span>${x.eta && x.eta < AS ? ' <span class="note">not here</span>' : ""}`, csv: x => x.eta },
+      { key: "eta", label: "Carrier ETA", hide: true, render: x => `<span class="nw tn">${fd(x.eta)}</span>${x.eta && x.eta < AS && !x.here ? ' <span class="note">not here</span>' : ""}`, csv: x => x.eta },
       { key: "units", label: "Units", r: true, sortv: shipUnits, render: x => n0(shipUnits(x)), csv: shipUnits }],
     onRow: inboundDrawer, empty: "No delivery matches these filters." });
 }
@@ -1417,7 +1443,7 @@ function inboundDrawer(x) {
   const carry = x.lines.filter(l => waitingFor().has(l.item)), nWait = ((M.wave || {}).orders || []).filter(o => !o.complete).length;
   const S0 = M.suppliers.find(s => s.id === x.supplier) || {}, who = S0.contact || S0.phone ? `Contact: ${[S0.contact, S0.phone].filter(Boolean).join(", ")}. ` : "SCO has no contact or phone for this supplier (its Supplier record leaves them empty). ";
   const ask = (carry.length ? `It carries ${n0(sum(carry, l => l.units))} ${part(carry[0].item)}: ${nWait} store orders for ${dayName(NEXTWORK)} wait for it. ` : "") + `Ask ${sup(x.supplier)} about ${shipPOs(x) || "shipment " + short(x.shipment)}: committed for ${fd(x.committed)}${lateBy(x) ? `, ${lateBy(x)} days late by ${dayName(NEXTWORK)}` : ""}. ${who}Ask for the new arrival day and log it below: it goes to the delivery in SCO.`;
-  openDrawer(`${dhead(x.daysLate ? chip(x.daysLate > 3 ? "crit" : "serious", lateTxt(x)) : chip("info", "Due " + fd(x.committed)), `${sup(x.supplier)}: ${shipWhat(x)}`, `Shipment ${short(x.shipment)}, ${x.status ? "in SCO: " + x.status.toLowerCase() + ", not received" : "not shipped"}. ${n0(shipUnits(x))} units.`)}
+  openDrawer(`${dhead(x.here ? hereChip(x) : x.daysLate ? chip(x.daysLate > 3 ? "crit" : "serious", lateTxt(x)) : chip("info", "Due " + fd(x.committed)), `${sup(x.supplier)}: ${shipWhat(x)}`, `Shipment ${short(x.shipment)}, ${x.status ? "in SCO: " + x.status.toLowerCase() + ", not received" : "not shipped"}. ${n0(shipUnits(x))} units.`)}
     <div class="db">${statsHtml([["Committed", x.committed ? fd(x.committed) : "-", "the day the supplier promised"], ["Requested", x.requested ? fd(x.requested) : "-", "the day we asked for"], ["Expected", x.eta ? fd(x.eta) : "-", "the carrier's estimate"], ["Lines", x.lines.length, n0(shipUnits(x)) + " units"]])}
     <div><h4>On the call</h4><p style="margin:0">${esc(ask)}</p></div>
     <div><h4>Lines</h4>${tableHtml({ head: ["Purchase order", "Item", "Units"], rows: x.lines.map(l => [poRef(l.po, l.line) || "-", part(l.item), n0(l.units)]) })}</div>
@@ -1483,11 +1509,11 @@ function renderHumidity() {
   const LIM = Object.fromEntries(lim.map(l => [l.category, l]));
   const zlim = z => { const ls = [...new Set(M.lots.filter(l => l.zone === z).map(l => CAT[l.item]))].map(c => LIM[c]).filter(Boolean); const m = ls.length ? ls.reduce((a, l) => l.criticalAbove < a.criticalAbove ? l : a) : cookies;
     const sp = D.spells.find(s => s.zoneCode === z && LIM[s.limitCategory]); return sp && LIM[sp.limitCategory].criticalAbove <= m.criticalAbove ? LIM[sp.limitCategory] : m; };
-  const zstat = z => { const hs = M.humidityHours.filter(h => h[z] != null), L = zlim(z); if (!hs.length) return { now: 0, peak: { [z]: 0, hour: AS + " 00:00" }, L, over: 0 }; const peak = hs.reduce((a, h) => h[z] > a[z] ? h : a, hs[0]); return { now: hs[0][z], peak, L, over: hs.filter(h => h[z] > L.criticalAbove).length }; };
+  const zstat = z => { const hs = M.humidityHours.filter(h => h[z] != null), L = zlim(z); if (!hs.length) return { now: 0, peak: { [z]: 0, hour: AS + " 00:00" }, L, over: 0, overW: 0 }; const peak = hs.reduce((a, h) => h[z] > a[z] ? h : a, hs[0]); return { now: hs[0][z], peak, L, over: hs.filter(h => h[z] > L.criticalAbove).length, overW: hs.filter(h => h[z] > L.warnAbove).length }; };
   main.innerHTML = head("Humidity", (KEEP.how ? "Task 3. " : "") + "Hourly forecast for the warehouse, estimated per zone, against the limit of each product category. Every humid spell becomes an SCO issue with what to do.") + scoLine(["HumidityCriticalHours"], `${D.spells.length} SCO issues, one per humid spell, each analysed by SCO.`) + `
     ${(w => w && w.rows ? `<div class="feed">${icon("humidity", "info")}<div><b>Weather feed:</b> ${n0(w.rows)} hourly readings from Open-Meteo${(m => m ? ` (snapshot of ${fd(m[1])})` : " (live)")(/snapshot (\d{4}-\d\d-\d\d)/i.exec(w.source || ""))}, ${fh(w.fromHour)} to ${fh(w.toHour)}, loaded by the SCO Data Integration pipeline. Each zone is estimated from the outdoor reading.</div></div>` : "")((D.health || {}).weather)}
     <div class="zonecards">${["DOCK", "PERIM", "CORE"].map(z => { const s = zstat(z); const tone = s.over ? "crit" : s.peak[z] > s.L.warnAbove ? "warn" : "good"; return `<section class="panel zone"><div style="display:flex;justify-content:space-between;gap:8px"><h3><span class="sw" style="background:${ZCOL[z]}"></span>${esc(zname(z))}</h3>${chip(tone, tone === "crit" ? "Act" : tone === "warn" ? "Watch" : "Fine")}</div><p>${esc(ZONES[z].description)}</p>
-      <div class="nums"><div><b>${Math.round(s.now)}%</b><span>${esc(fh((M.humidityHours[0] || {}).hour || AS))}</span></div><div><b>${Math.round(s.peak[z])}%</b><span>peak, ${fh(s.peak.hour)}</span></div><div><b>${s.over}</b><span>hours above ${s.L.criticalAbove}% in 7 days (${esc(s.L.category.toLowerCase())})</span></div></div></section>`; }).join("")}</div>
+      <div class="nums"><div><b>${Math.round(s.now)}%</b><span>${esc(fh((M.humidityHours[0] || {}).hour || AS))}</span></div><div><b>${Math.round(s.peak[z])}%</b><span>peak, ${fh(s.peak.hour)}</span></div><div><b>${s.over} h</b><span>above ${s.L.criticalAbove}%, act (${esc(s.L.category.toLowerCase())})</span></div><div><b>${s.overW} h</b><span>above ${s.L.warnAbove}%, watch; next 7 days</span></div></div></section>`; }).join("")}</div>
     <section class="panel mb"><div class="ph"><h2>Next 7 days, hour by hour</h2><div class="legend">${["DOCK", "PERIM", "CORE"].map(z => `<span><i class="ln" style="background:${ZCOL[z]}"></i>${ZSHORT[z]}</span>`).join("")}<span><i class="dash" style="border-color:var(--ink3)"></i>Outdoor</span><span>Dashed: act above ${["DOCK", "PERIM", "CORE"].map(z => `${ZSHORT[z].toLowerCase()} ${zlim(z).criticalAbove}%`).join(", ")}</span></div></div><div class="pb"><div class="fig" id="hchart" style="height:280px"></div></div></section>
     ${tabsHtml("humidity", [["spells", "Humid spells and SCO issues", D.spells.length], ["limits", "Limits by category", lim.length]])}<section class="panel" id="hbody"></section>`;
   bindTabs("humidity");
@@ -1502,7 +1528,7 @@ function renderHumidity() {
     filters: [{ key: "r", type: "chips", label: "Risk", options: [["Critical", "Spells to act on"], ["Watch", "Spells to watch"]], test: (s, v) => s.riskLevel === v },
       { key: "z", type: "select", label: "Zone", options: M.zones.map(z => [z.code, z.name]), test: (s, v) => s.zoneCode === v },
       { key: "c", type: "select", label: "Category", options: lim.map(l => [l.category, l.category]), test: (s, v) => s.categories.includes(v) }],
-    cols: [{ key: "startHour", label: "When", render: s => `<span class="nw">${fh(s.startHour)}</span><div class="note">${s.hours} h above ${s.warnAbove}%</div>`, csv: s => s.startHour }, { key: "zoneCode", label: "Zone", sortv: s => ZSHORT[s.zoneCode], render: s => `<span class="nw"><span class="sw" style="background:${ZCOL[s.zoneCode]}"></span>${ZSHORT[s.zoneCode]}</span>`, csv: s => zname(s.zoneCode) },
+    cols: [{ key: "startHour", label: "When", render: s => `<span class="nw">${fh(s.startHour)}</span><div class="note">${s.hours} h above ${s.warnAbove}% (watch); act above ${s.criticalAbove}%</div>`, csv: s => s.startHour }, { key: "zoneCode", label: "Zone", sortv: s => ZSHORT[s.zoneCode], render: s => `<span class="nw"><span class="sw" style="background:${ZCOL[s.zoneCode]}"></span>${ZSHORT[s.zoneCode]}</span>`, csv: s => zname(s.zoneCode) },
       { key: "peakHumidity", label: "Peak", r: true, render: s => s.peakHumidity + "%" }, { key: "categories", label: "Stock", hide: true }, { key: "riskLevel", label: "Risk", render: s => chip(s.riskLevel === "Critical" ? "crit" : "warn", s.riskLevel === "Critical" ? "Act" : "Watch"), csv: s => s.riskLevel },
       { key: "lots", label: "Lots", r: true, hide: true }, { key: "issue", label: "SCO issue", sortv: s => checked(s) ? 1 : 0, render: s => `<span class="tn muted nw">${esc(s.uid)}</span> ` + (checked(s) ? chip("good", "Checked") : String(s.endHour).slice(0, 10) < NEXTWORK ? chip("info", "Over by " + DOW[dt(NEXTWORK).getDay()]) : chip("warn", "Open")), csv: s => checked(s) ? "checked" : String(s.endHour).slice(0, 10) < NEXTWORK ? "over" : "open" }],
     onRow: s => { const it = items().find(i => i.key === "hum:" + s.uid); if (it) return openItem(it); openDrawer(`${dhead(chip(s.riskLevel === "Critical" ? "crit" : "warn", s.riskLevel === "Critical" ? "Act" : "Watch"), humItem(s).title, `${zname(s.zoneCode)}, ${fh(s.startHour)}. ${s.categories}, up to ${s.peakHumidity}%`)}<div class="db">${statsHtml([["Peak", s.peakHumidity + "%", fh(s.peakHour)], ["Lots", s.lots, n0(s.units) + " units"]])}${s.exposedLots && s.exposedLots.length ? lotsHtml(s.exposedLots, humItem(s).lotsMove) : ""}<div><h4>What to do</h4><ul class="why"><li>${esc(s.action)}</li><li>${esc(s.verification)}</li></ul></div><div class="note">SCO issue ${esc(s.uid)}, owner: ${esc(s.owner)}. It shows up in Today by the working day before it starts.</div></div>`); } });

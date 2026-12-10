@@ -1800,3 +1800,15 @@ salvo quando nao e o dia do plano. O painel do SCO passou a usar as cores defini
 procura o override pela subtypeClass do widget, que nao era preenchida) e a imagem no Today foi
 refeita em ingles. Nome de KPI, cubo e o detalhe do asOf ficam em "Show how it works". Achado:
 a issue de umidade marcava "Checked" mesmo depois de desfeita.
+
+Setima rodada, depois da sexta revisao (Sam 7/10; jurado 9/7/7/9/7). Receber vale para todas as
+telas: uma entrega marcada "Here" deixa de contar como atrasada ou esperada em Suppliers, e os
+pedidos que ela cobre entram na lista de separacao do dia, entao Today, a gaveta do pick e
+Store orders contam o mesmo. O "Here" se desfaz com um clique, e "All received" guarda no
+History os fornecedores e POs recebidos. O card de estoque mostra a metrica do enunciado no
+numero grande (% das unidades que nao vao para loja). A umidade mostra as horas para vigiar e
+para agir lado a lado, e o card diz que as zonas a agir sao as de segunda. Um lote que vence ate
+o dia da tela vai para o descarte, nao para a lista da zona umida. Como todo votante entra com o
+mesmo usuario, o Today avisa quando ha decisoes feitas em outro navegador e oferece recomecar o
+dia. O tour de 2 minutos voltou: ao esconder, ficava escondido para sempre; agora tem link no
+rodape, e com ele escondido o Today mostra as quatro tarefas do concurso, cada uma a um clique.

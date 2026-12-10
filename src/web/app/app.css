@@ -492,3 +492,8 @@ a.linkbtn { display: block; text-decoration: none; }
 @media (max-width: 860px) {
   .kpis.k5 { -webkit-mask-image: linear-gradient(to right, #000 85%, transparent); mask-image: linear-gradient(to right, #000 85%, transparent); padding-right: 24px; }
 }
+button.rcvd { border: 0; cursor: pointer; font: inherit; }
+button.rcvd .note { margin-left: 4px; text-decoration: underline; }
+.feed.others { border-color: var(--warn, #f9a825); margin-bottom: 12px; }
+.tasksbar { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; font-size: 13px; padding: 8px 12px; margin-bottom: 12px; border: 1px solid var(--line, #e2e5ea); border-radius: 10px; background: var(--panel, #fff); }
+.tasksbar b { margin-right: 4px; }
