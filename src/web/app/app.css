@@ -333,8 +333,10 @@ tbody tr.click:hover td { background: var(--hover); }
 @media (prefers-reduced-motion: reduce) { .drawer.swap > *, .drawer .dbusy, .spin, .tspot { animation: none; } .tbub, .tdim { transition: none; animation: none; } }
 @media (max-width: 1150px) { .g-main, .g-sim { grid-template-columns: minmax(0, 1fr); } }
 /* Today: one headline, five KPIs with a state, the day's list with boxes that write */
-.headline p { margin: 0; padding: 16px 20px; font-size: 16px; line-height: 1.55; }
-.headline b { font-weight: 650; }
+.headline p { margin: 0; padding: 18px 22px; font-size: 17px; line-height: 1.55; }
+.headline b { font-weight: 700; font-size: 23px; display: block; margin-bottom: 4px; letter-spacing: -.01em; }
+.task .eff { font-size: 12px; color: var(--brand); margin-top: 4px; }
+body.busyapp #main, body.busyapp #drawerWrap { pointer-events: none; opacity: .6; cursor: progress; }
 .kpis.k5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .kpi .l { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
 .kst { font-size: 11px; font-weight: 700; border-radius: 5px; padding: 1px 6px; white-space: nowrap; }
@@ -381,7 +383,10 @@ tbody tr.click:hover td { background: var(--hover); }
   .bottom .nav .badge { position: absolute; top: 3px; right: 10px; margin: 0; font-size: 10px; padding: 0 5px; }
   .inbox .row { grid-template-columns: 36px minmax(0, 1fr) auto; }
   .rowacts { display: none; }
-  .kpis.k5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpis.k5 { display: flex; overflow-x: auto; gap: 8px; scroll-snap-type: x mandatory; }
+  .kpis.k5 .kpi { min-width: 150px; flex: 0 0 auto; scroll-snap-align: start; padding: 10px 12px; }
+  .kpis.k5 .kpi .c, .kpis.k5 .ktag { display: none; }
+  .kpis.k5 .kpi .v { font-size: 22px; }
   .task { grid-template-columns: 42px 26px minmax(0, 1fr); gap: 10px; padding: 12px; }
   .wstrip { grid-template-columns: minmax(0, 1fr); }
   .wstrip .wd { border-right: 0; border-bottom: 1px solid var(--line2); }

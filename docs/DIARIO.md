@@ -1677,3 +1677,29 @@ Conferencias: nova checagem de instalacao `TaskCheck` (marcar, segunda marcacao 
 marcar de novo, 6 pedidos invalidos recusados). Novo teste pytest das remessas que cobrem os pedidos
 em espera. Smoke confere que o leitor nao marca tarefa e que uma linha inexistente e recusada.
 Teste de clique: marcar e desmarcar a separacao, o contador do menu acompanha.
+
+Revisao da lista do dia, no mesmo dia, com build do zero (checagens de instalacao e smoke OK) e
+quatro revisores de novo: um teste no papel do Sam (nota 6 de 10), um jurado (Clarity e Usability
+de 5 para 7), uma comparacao com as demos dos outros projetos e uma auditoria dos numeros contra a
+API e de cada gravacao. O que mudou com o que eles acharam:
+- Tudo contado para o dia da tela. Lotes que vencem ate segunda vao para "Pull ... expired by
+  Monday" e saem da bancada de kits; a bancada usa o mesmo corte da lista de separacao (segunda
+  mais 21 dias). Atraso de fornecedor contado ate segunda. O dia novo de uma ligacao comeca na
+  segunda.
+- Um numero so para as entregas: "Receive 16 deliveries: 7 due Monday, 5 due Dec 11 to Dec 13, 4
+  overdue", e a semana diz "16 deliveries, 9 from before". A frase diz quantas das 9 que trazem
+  Candy Canes ja estao atrasadas.
+- A ligacao principal nao some mais quando o dia novo passa de segunda: ela e escolhida pela data
+  combinada, que nao muda, e fica marcada com quem ligou e o dia novo. Conta no progresso. Uma
+  ligacao de dias atras nao conta como feita hoje.
+- Umidade e baixa de vencidos nao gravam num clique: a caixa abre a gaveta, a umidade com uma nota
+  sugerida e sem "Reject". Umidade fecha a issue do SCO e nao tem desfazer. "Calls" so marca depois
+  de pelo menos uma ligacao registrada.
+- Cada linha diz o que a caixa grava. A frase principal ficou em letra grande. O quinto KPI virou
+  "Store orders past due" (127 de 140, 111 prontos); a prova contra o passado foi para o "Show how
+  it works". O selo de umidade no menu usa o mesmo numero do KPI.
+- Enquanto uma gravacao recarrega os dados, a tela nao aceita clique (a nota do desfazer era
+  apagada quando se abria outra gaveta nesse meio tempo).
+- Lista de separacao impressa por zona (doca, perimetro, miolo), com lote curto e data legivel.
+  Tour mostra o passo atual. Tabela de umidade com o numero da issue. Pedidos em numero inteiro e
+  com o mesmo recorte de segunda. Registro de tarefa nao aparece mais como "SCO issue".
