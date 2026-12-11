@@ -1162,7 +1162,12 @@ function buyPlan(r) {
   return { from: g && g.error ? "error" : "estimate", error: g && g.error, chance: null, orders, late };
 }
 function answer() {
-  const r = simulate(sim.product, sim.qty, sim.by), host = main.querySelector("#sans"), safe = r.sure;
+  let r = simulate(sim.product, sim.qty, sim.by);
+  /* The page counts stock and SCO orders; the API also counts purchases approved today. When it says
+     the order holds without buying, its answer wins, so page and panel agree. */
+  const g0 = KEEP.cache.goal[goalKey()];
+  if (r.chance < 0.9 && g0 && !g0.error && !g0.withPurchase && g0.chance >= 0.9) r = { ...r, chance: g0.chance, sure: Math.max(r.sure, Math.min(sim.qty, g0.mostWith90 || sim.qty)), later: null };
+  const host = main.querySelector("#sans"), safe = r.sure;
   const P = R.products[sim.product], arrives = P.buyArrives, tooSoon = !arrives || sim.by < arrives;
   const need = r.chance < 0.9, plan = need && !tooSoon ? buyPlan(r) : null, wp = plan && plan.chance;
   const orders = plan ? plan.orders : [], value = sum(orders, o => o.value || 0);
@@ -1170,7 +1175,7 @@ function answer() {
   const notBefore = orders.map(o => o.notBefore).filter(Boolean).sort().pop();
   const tone = !need ? "good" : tooSoon ? "crit" : wp == null ? "info" : wp >= 0.9 ? "good" : wp >= 0.5 ? "warn" : "crit";
   const verdict = !need ? "Yes, with what you have" : tooSoon ? "Too soon to buy for it" : wp == null ? "Reachable if you buy" : wp >= 0.9 ? "Yes, if you buy" : "Risky even if you buy";
-  const line = !need ? `${n0(sim.qty)} ${prod(sim.product)} by ${fd(sim.by)} is safe with the stock and the orders already placed.`
+  const line = !need ? `${n0(sim.qty)} ${prod(sim.product)} by ${fd(sim.by)} is safe with the stock, the orders placed and the purchases approved.`
     : tooSoon ? `An order placed today arrives by ${arrives ? fd(arrives) : "no known day"}, after ${fd(sim.by)}.`
     : `Buy for ${n0(sim.qty - Math.min(safe, sim.qty))} more baskets and ${fd(sim.by)} works.`;
   const act = !need ? "Nothing to order for it." : tooSoon ? `The most you can promise for ${fd(sim.by)} is ${n0(safe)}.${r.later ? ` Or move the date: ${fd(r.later)} is safe without buying.` : arrives ? ` Or move the date to ${fd(arrives)} or later and buy for it.` : ""}`
@@ -1254,7 +1259,7 @@ async function orderDrawer(o) {
       const note = dr.querySelector("#cnote").value.trim();
       if (!note) { toast("Say why it is cancelled."); return; }
       drawerBusy("Cancelling", "The SCO sales order becomes CANCELLED and its issue closes");
-      post("/orders/" + encodeURIComponent(full.uid) + "/cancel", { note }, () => toast("Order cancelled: the SCO sales order is CANCELLED and its parts are free for the next run."));
+      post("/orders/" + encodeURIComponent(full.uid) + "/cancel", { note }, () => toast("Order cancelled: the SCO sales order is CANCELLED, the purchases approved with it are cancelled, and its parts are free for the next run."));
     };
     dr.querySelector("#os").onclick = () => { Object.assign(sim, { customer: full.customer, product: full.product, qty: full.baskets, by: full.by }); tab.simulator = "sim"; closeDrawer(); go("simulator"); };
   });

@@ -158,7 +158,7 @@ ClassMethod Scenarios(code As %String, f As %DynamicObject) As %DynamicArray
         do out.%Push(..Option("Do nothing", late _ " baskets ship late, about US$ " _ $fnumber(late * basket, ",", 0) _ " of store orders (cost: that revenue, at US$ " _ $fnumber(basket, ",", 2) _ " a basket).",
             $fnumber(late * basket, "", 2), late, 100, rec, {"basketsLate": (+late), "basketValue": (basket)}))
         do out.%Push(..Option("Hold the date", "Ask " _ f.supplier _ " to deliver " _ f.units _ " " _ f.part _ $select(f.transit: " on its ETA ", 1: " by ") _ ..Day(f.planned)
-            _ $select(gain > 0: ": +" _ gain _ " baskets on time, about US$ " _ $fnumber(gain * basket, ",", 0) _ ". No purchase: the line is already bought.", 1: ": no measurable gain, the baskets at risk need parts this delivery does not bring in time.")
+            _ $select(gain > 0: ": +" _ gain _ " baskets on time if the supplier keeps the date, about US$ " _ $fnumber(gain * basket, ",", 0) _ ". No purchase: the line is already bought.", 1: ": no measurable gain, the baskets at risk need parts this delivery does not bring in time.")
             _ " Feasibility is the supplier's on-time record.",
             $fnumber((late - gain) * basket, "", 2), late - gain, onTime, rec, {"basketsSaved": (+gain), "supplierOnTimePct": (onTime)}))
         set buy = ..BuyNow(f.oddsRun, f.partId)
@@ -179,7 +179,7 @@ ClassMethod Scenarios(code As %String, f As %DynamicObject) As %DynamicArray
     } elseif f.kind = "humidity" {
         // Stock is at stake only when the peak passes the act limit; under it, watching costs nothing.
         set zone = ##class(BasketOdds.Cube.Fn).Label(f.zone), crit = ($zconvert(f.risk, "L") = "critical"), stake = $select(crit: f.value, 1: 0)
-        set exp = $select(f.expiring: " " _ f.expiring _ " of them expire by " _ ..Day(f.shipDay) _ " and go to the write-off instead (the app lists " _ (f.lots - f.expiring) _ ").", 1: "")
+        set exp = $select(f.expiring: " " _ f.expiring _ " of them " _ $select(f.expiring = 1: "expires", 1: "expire") _ " by " _ ..Day(f.shipDay) _ " and go to the write-off instead (the app lists " _ (f.lots - f.expiring) _ ").", 1: "")
         do out.%Push(..Option("Do nothing", f.lots _ " lots, " _ $fnumber(f.units, ",", 0) _ " units, US$ " _ $fnumber(f.value, ",", 0) _ " at cost, stay in the " _ zone _ " zone up to " _ f.peak _ "% humidity at " _ ..Day(f.peakHour)
             _ $select(crit: ", above the act limit (cost: that stock at stake, not lost for sure).", 1: ", under the act limit (no stock at stake).") _ exp,
             stake, "", 100, rec, {"lots": (f.lots), "units": (f.units), "peak": (f.peak), "valueAtCost": (f.value), "atStake": (stake), "expiringByShipDay": (f.expiring)}))

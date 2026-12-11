@@ -135,6 +135,8 @@ ClassMethod Record(zone As %String, zoneName As %String, limits As %List, spell 
     // SCO keeps issue text short (description 128, issueData 512 characters),
     // so the issue carries the numbers and the full corrective-action record
     // stays in BasketOdds_Data.HumiditySpell under the same uid.
+    // Lots that expire by the next working day go to the write-off, so the app lists the rest.
+    set ctx = "BasketOdds.SCO.AnalysisContext", expiring = $classmethod(ctx, "ZoneValue", zone, asOf, peak, $classmethod(ctx, "ShipDay", asOf))
     set data = {
         "zone": (zone),
         "peakRH": (peak),
@@ -161,7 +163,8 @@ ClassMethod Record(zone As %String, zoneName As %String, limits As %List, spell 
     set issue = {
         "uid": (uid),
         "description": ($extract("Humidity " _ $select(crit: "critical", 1: "watch") _ ": " _ zoneName _ " " _ peak
-            _ "% " _ ..Plain(peakHour) _ " (" _ category _ ": watch " _ warn _ "%, act " _ critical _ "%), " _ lots _ " lots", 1, 128)),
+            _ "% " _ ..Plain(peakHour) _ " (" _ category _ ": watch " _ warn _ "%, act " _ critical _ "%), " _ lots _ " lots"
+            _ $select(expiring: ", " _ expiring _ " to the write-off first", 1: ""), 1, 128)),
         "triggerType": "externalEvent",
         "triggerObjectId": "BasketOdds.Humidity.Assess",
         "impactedObjectType": "Location",

@@ -238,12 +238,16 @@ def buy_plan(snapshot, runs=300, check_runs=100, seed=20261211, base=None):
 
     inbound = {i["id"]: i for i in snapshot["inbound"]}
     cuts = []
+    first_work = as_of + 1
+    while datetime.date.fromordinal(first_work).weekday() >= 5:
+        first_work += 1
     for (part, source), per_run in sorted(waste.items()):
         item = inbound.get(source)
         if not item or item["kind"] != "po":
             continue
-        # A line whose ship day has passed may already be on a truck: too late to lower it.
-        if item["base"] is not None and item["base"] < as_of:
+        # A line that ships before the next working day may be on a truck before the buyer can
+        # call: too late to lower it.
+        if item["base"] is not None and item["base"] < first_work:
             continue
         cut = min(item["qty"], _pct(sorted(per_run), 1 - LEVEL))
         if cut > 0:

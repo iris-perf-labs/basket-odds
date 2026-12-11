@@ -172,8 +172,8 @@ ClassMethod UnitPrice(product As %String) As %Numeric
 }
 
 /// Cancels a promise: the SCO sales order becomes CANCELLED, so its parts are
-/// free for the next run. Purchases approved with it stay: they are cancelled
-/// one by one in Decisions, if they are no longer wanted.
+/// free for the next run. The purchases approved with it are cancelled too, each
+/// with its own audit row, unless SCO already shows them further along.
 ClassMethod Cancel(uid As %String, note As %String = "") As BasketOdds.Data.Promise
 {
     if '$SYSTEM.Security.Check(##class(BasketOdds.Engine.Actions).#RESOURCE, "USE") {
@@ -199,6 +199,11 @@ ClassMethod Cancel(uid As %String, note As %String = "") As BasketOdds.Data.Prom
         $$$ThrowOnError(p.%Save())
         if p.issueUid '= "" {
             $$$ThrowOnError(##class(BasketOdds.SCO.Issues).Close(p.issueUid, "Order cancelled by " _ $username, $username, "noLongerValid"))
+        }
+        for i = 1:1:$length(p.purchases, ",") {
+            set buy = ##class(BasketOdds.Data.Action).UidIndexOpen($piece(p.purchases, ",", i))
+            continue:'$isobject(buy)
+            do:buy.status="approved" ##class(BasketOdds.Engine.Actions).Cancel(buy.uid, "Promised order " _ p.uid _ " cancelled" _ $select(note '= "": ": " _ note, 1: ""))
         }
         do ..History(p, "", "Cancelled by " _ $username)
         tcommit

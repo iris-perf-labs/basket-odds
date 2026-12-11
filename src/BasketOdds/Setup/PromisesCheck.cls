@@ -20,7 +20,8 @@ ClassMethod Run() As %Status
         // Approvals made since the install change what fits: find an order that needs purchases now.
         set need = ..NeedsPurchase(by)
         if need = "" { $$$ThrowStatus($$$ERROR($$$GeneralError, "No PROD003 order up to 12,000 by " _ by _ " needs purchases and can be promised with them")) }
-        // Negative tests: refused, nothing written.
+        // Negative tests: refused, nothing written (orders Sam promised before stay as they are).
+        &sql(SELECT COUNT(*) INTO :before FROM SC_Data.SalesOrder WHERE dataSource = 'BasketOdds')
         for case = $listbuild(20000, by, 1), $listbuild(need, by, 0) {
             set refused = ""
             try {
@@ -32,7 +33,7 @@ ClassMethod Run() As %Status
             set:refused'=409 errors = errors _ $listbuild($list(case, 1) _ " PROD003 not refused: " _ refused)
         }
         &sql(SELECT COUNT(*) INTO :n FROM SC_Data.SalesOrder WHERE dataSource = 'BasketOdds')
-        set:n'=0 errors = errors _ $listbuild(n _ " sales orders after the refusals")
+        set:n'=before errors = errors _ $listbuild((n - before) _ " sales orders written by the refusals")
 
         // An order that fits.
         set fit = ##class(BasketOdds.Engine.Promises).Create({"customer": "CUST001", "product": "PROD003", "baskets": 100, "by": (by)})
@@ -67,8 +68,15 @@ ClassMethod Run() As %Status
         &sql(SELECT COUNT(*) INTO :n FROM BasketOdds_Data.PromiseCheck WHERE promiseUid = :buid)
         set:n'=3 errors = errors _ $listbuild("history rows " _ n)
         &sql(SELECT TOP 1 todo INTO :todo FROM BasketOdds_Data.PromiseCheck WHERE promiseUid = :buid AND status = 'atRisk')
+        // Cancelling a promise cancels the purchases approved with it.
+        set again = ##class(BasketOdds.Engine.Promises).Create({"customer": "CUST002", "product": "PROD003", "baskets": (need), "by": (by), "withPurchase": 1})
+        do ##class(BasketOdds.Engine.Promises).Cancel(again.uid, "installer check")
+        for i = 1:1:$length(again.purchases, ",") * (again.purchases '= "") {
+            set a = ##class(BasketOdds.Data.Action).UidIndexOpen($piece(again.purchases, ",", i))
+            set:a.status'="cancelled" errors = errors _ $listbuild("purchase " _ a.uid _ " of a cancelled promise is " _ a.status)
+        }
         write "Promised orders check: 20,000 PROD003 and ", $fnumber(need, ",", 0), " without purchases refused; 100 PROD003 promised as an OPEN SCO sales order; ",
-            $fnumber(need, ",", 0), " promised with ", bought, " purchase(s), at risk once they are cancelled (", $get(todo), "); cancel closes the issue and the order", !
+            $fnumber(need, ",", 0), " promised with ", bought, " purchase(s), at risk once they are cancelled (", $get(todo), "); cancel closes the issue and the order and cancels its purchases", !
     } catch ex {
         set sc = ex.AsStatus()
         set:ex.%IsA("BasketOdds.API.Error") sc = $$$ERROR($$$GeneralError, ex.HttpStatus _ " " _ ex.Name)
