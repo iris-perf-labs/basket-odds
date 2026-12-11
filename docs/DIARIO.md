@@ -1932,3 +1932,25 @@ a ordem da lista. O README ganhou a porta alternativa para quem ja tem um IRIS n
 Ficaram de fora, com motivo: recolher o tour (o padrao e a barra a mostra), levar a receita para o
 "Show how it works" (e item da Tarefa 4) e mexer nos dois "60%" (sao metricas diferentes, com
 rotulos diferentes).
+
+Revisao da rodada 13: Sam 7/10 (dois bugs); jurado 9, 8, 8, 9, 8, com os numeros das opcoes no
+SCO em duvida. Corrigido:
+- Opcoes da analise com numeros comparaveis. O ganho de cobrar a data nunca e negativo (abaixo de
+  uma cesta e ruido da simulacao, e a opcao diz "no measurable gain"). Comprar pelo plano usa so as
+  compras desta semana (pedido ate segunda) e diz quantas cestas ainda atrasam: as unidades que
+  vencem antes de a compra chegar, divididas pela quantidade da peca por cesta na BOM. Nao fazer
+  nada tem custo: a receita das cestas atrasadas, ou, na umidade, o valor a custo do estoque exposto
+  (em jogo, nao perda certa). Nomes de fornecedor e item no lugar dos codigos. O check confere que
+  nenhuma opcao deixa mais cestas atrasadas que nao fazer nada, que a recomendada de fornecedor
+  diz quantas atrasam, que nenhum texto sai como "+-8" e que toda opcao tem custo. Exemplo: nao
+  fazer nada, 120 cestas atrasadas, US$ 6.064; comprar as 2 compras da semana, US$ 17.443, 17
+  cestas ainda atrasadas, recomendada.
+- O app e o SCO usam a mesma conta em dolar: cestas inteiras vezes US$ 50,53.
+- History ficava em branco depois de um pedido prometido (a coluna When lia a data da decisao, que
+  o pedido nao tem). Bug introduzido na rodada 10.
+- Pedido prometido e cancelado continuava na receita; a receita ignora pedidos cancelados.
+- O simulador de promessa dizia "order on Dec 12" para quem esta na segunda 14: as datas de pedido
+  usam o dia do Sam. O painel diz que a chance com as compras e conferida de novo contra todos os
+  pedidos aceitos e pode diferir da estimativa da pagina.
+- demo.json sempre existe ({"users": []} sem contas publicas), entao a tela de login nao da 404.
+- README: as opcoes ficam numa classe interna do SCO, que pode mudar numa versao nova.
