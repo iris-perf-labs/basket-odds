@@ -31,8 +31,9 @@ ClassMethod Run() As %Status
             set:(f.kind="humidity")&&($zconvert(f.risk, "L")="critical") count("critical") = $get(count("critical")) + 1
             set n = n + 1
             // SCO analyses a new issue by itself and Upsert asks again when the
-            // numbers change; ask here only for an issue with no analysis yet.
-            continue:$list(..Latest(rs.ID), 1)'=""
+            // numbers change; ask here only for an issue with no analysis yet, or one from
+            // before the analysis saved its options.
+            continue:($list(..Latest(rs.ID), 1)'="")&&((f.kind="other")||..HasOptions(rs.ID))
             $$$ThrowOnError(##class(BasketOdds.SCO.Issues).Analyse(rs.uid, item))
         }
         if n = 0 { $$$ThrowStatus($$$ERROR($$$GeneralError, "No open Basket Odds issue names " _ item)) }
@@ -41,7 +42,7 @@ ClassMethod Run() As %Status
         // SCO's queue starts one analysis every CallInterval seconds (30).
         $$$ThrowOnError(..WaitAll(.expect, 30 * n + 120))
 
-        set uid = "", wrong = 0
+        set uid = "", wrong = 0, options = 0
         for {
             set uid = $order(expect(uid), 1, row)
             quit:uid=""
@@ -57,6 +58,7 @@ ClassMethod Run() As %Status
             if $list(a, 4) '[ ("-> " _ $list(row, 4)) {
                 $$$ThrowStatus($$$ERROR($$$GeneralError, "Analysis of " _ uid _ " took path " _ $list(a, 4)))
             }
+            set options = options + ..Options(uid, $list(row, 1), $list(row, 2), $list(row, 4))
         }
 
         // Negative test: an order issue with no promised order behind it.
@@ -64,12 +66,43 @@ ClassMethod Run() As %Status
 
         write "Issue analysis: ", n, " Basket Odds issues analysed by SCO through ", item, " (",
             +$get(count("supplier")), " late supplier, ", +$get(count("order")), " promised order, ", +$get(count("humidity")),
-            " humidity), every recommendation as expected; an order issue with no promised order fails the analysis", !
+            " humidity), every recommendation as expected, ", options, " options saved as SCO action scenarios with the expected one recommended; an order issue with no promised order fails the analysis", !
     } catch ex {
         set sc = ex.AsStatus()
         do ..Cleanup()
     }
     quit sc
+}
+
+/// The options of the newest analysis of an issue: option 0 is to do nothing, numbered from 0,
+/// exactly one recommended, and it is the option the expected recommendation names. Returns how many.
+ClassMethod Options(uid As %String, issueId As %Integer, kind As %String, code As %String) As %Integer
+{
+    &sql(SELECT TOP 1 ID INTO :aid FROM SC_Core_Data_Internal.IssueAnalysis WHERE issueId = :issueId ORDER BY ID DESC)
+    set a = ##class(SC.Core.Data.Internal.IssueAnalysis).%OpenId(aid), n = a.scenarios.Count(), recs = ""
+    if kind = "other" quit n
+    if n < 2 { $$$ThrowStatus($$$ERROR($$$GeneralError, "Analysis of " _ uid _ " lists " _ n _ " options, expected 2 or more")) }
+    for i = 1:1:n {
+        set o = a.scenarios.GetAt(i)
+        if o.optionNumber '= (i - 1) { $$$ThrowStatus($$$ERROR($$$GeneralError, "Analysis of " _ uid _ " option " _ i _ " is numbered " _ o.optionNumber)) }
+        if (i = 1) && (o.optionName '= "Do nothing") { $$$ThrowStatus($$$ERROR($$$GeneralError, "Analysis of " _ uid _ " option 0 is " _ o.optionName)) }
+        if (o.description = "") || ((kind = "supplier") && (o.optionName '= "Buy per the buy plan") && (o.timeImpact = "")) {
+            $$$ThrowStatus($$$ERROR($$$GeneralError, "Analysis of " _ uid _ " option " _ o.optionName _ " has no description or no baskets late"))
+        }
+        set:o.recommended recs = recs _ $listbuild(o.optionName)
+    }
+    set want = ##class(BasketOdds.SCO.AnalysisContext).OptionName(code)
+    if recs '= $listbuild(want) { $$$ThrowStatus($$$ERROR($$$GeneralError, "Analysis of " _ uid _ " recommends options " _ $listtostring(recs) _ ", expected " _ want)) }
+    quit n
+}
+
+/// True if the newest analysis of an issue (by %ID) lists its options.
+ClassMethod HasOptions(issueId As %Integer) As %Boolean
+{
+    set aid = ""
+    &sql(SELECT TOP 1 ID INTO :aid FROM SC_Core_Data_Internal.IssueAnalysis WHERE issueId = :issueId ORDER BY ID DESC)
+    set a = ##class(SC.Core.Data.Internal.IssueAnalysis).%OpenId(aid)
+    quit $isobject(a) && (a.scenarios.Count() > 0)
 }
 
 /// The rules, from the facts alone.

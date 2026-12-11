@@ -176,6 +176,9 @@ const ZSHORT = { DOCK: "Dock", PERIM: "Perimeter", CORE: "Core" };
 const fixText = t => String(t || "").replace(/PART\d+/g, m => part(m)).replace(/SUP-\d+/g, m => sup(m)).replace(/(\d{4}-\d{2}-\d{2})/g, m => fd(m));
 const toast = (t, act) => { const e = document.getElementById("toast"); e.textContent = t; if (act) { const b = document.createElement("button"); b.className = "tundo"; b.textContent = act[0]; b.onclick = () => { e.style.display = "none"; act[1](); }; e.appendChild(b); } e.style.display = "block"; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = "none", act ? 7000 : 2800); };
 const sum = (a, f) => a.reduce((s, x) => s + (f ? f(x) : x), 0);
+/* Average value of a basket in the open store orders, the same as the SCO issue analysis uses: baskets to dollars. */
+const BASKET_USD = (u => u ? sum(M.revenue, r => r.open) / u : 0)(sum(M.revenue, r => r.openUnits || 0));
+const basketUsd = n => BASKET_USD && n ? usdk(n * BASKET_USD) : "";
 
 /* ---------- icons ---------- */
 const STI = {
@@ -363,11 +366,11 @@ function rushItem(x) {
     key: "exp:" + x.ref, group: "sup", posts: [{ kind: "expedite", ref: x.ref }], done: decisions["exp:" + x.ref], kind: "expedite", icon: "rush", tone: f.daysLate > 0 ? "serious" : "warn", safe: true,
     // Not late yet: the ask is to hold the date on the order, which the simulations expect it to miss.
     title: f.daysLate > 0 ? `Ask ${sup(x.supplier)} to deliver ${n0(x.units)} ${part(x.item)} sooner` : `Make sure ${sup(x.supplier)} ${f.onTruck ? "delivers" : "ships"} ${n0(x.units)} ${part(x.item)} by ${fd(f.onTruck ? f.committed : f.due)} (expected late)`,
-    sub: `${ref}, ${where}. Why: on time, it puts ${n0(x.gainBaskets)} more baskets out on their day, at no extra cost (the line is already bought)`,
+    sub: `${ref}, ${where}. Why: on time, it puts ${n0(x.gainBaskets)} more baskets out on their day${basketUsd(x.gainBaskets) ? `, about ${basketUsd(x.gainBaskets)} of store orders` : ""}, at no extra cost (the line is already bought)`,
     skip: `${n0(x.gainBaskets)} baskets ship late.`,
-    impact: "+" + n0(x.gainBaskets), impactL: "baskets on time", due: "this week", okLabel: "Approve",
+    impact: "+" + n0(x.gainBaskets), impactL: "baskets on time" + (basketUsd(x.gainBaskets) ? ", " + basketUsd(x.gainBaskets) : ""), due: "this week", okLabel: "Approve",
     stats: [["Gain", "+" + n0(x.gainBaskets), "baskets on time"], ["Units", n0(x.units), part(x.item)], ["Purchase order", ref || "-", sup(x.supplier)], [f.onTruck ? "Committed" : "Ships", f.due ? fd(f.due) : "-", f.onTruck ? (f.eta ? "expected " + fd(f.eta) : "on a truck") : "the ship date on the order"]],
-    why: [`Call ${sup(x.supplier)} about ${ref} and ask for ${f.onTruck ? (f.daysLate > 0 ? `delivery on ${fd(NEXTWORK)}, the first working day: it was committed for ${fd(f.committed)}` : `delivery by ${fd(f.committed)}, the day they committed to, or earlier`) : `it to ship by ${fd(f.due)}, the ship date on the order, or earlier`}. The simulations draw ${sup(x.supplier)}'s delivery times from its history, which can run past the date on the order; "sooner" means sooner than that.`, "The same simulations run twice: as things are, and with this line arriving on its promised day. The gain is the difference.", "It costs nothing extra: the line is already bought.", "Lines with a gain under 10 baskets stay in Purchases."],
+    why: [`Call ${sup(x.supplier)} about ${ref} and ask for ${f.onTruck ? (f.daysLate > 0 ? `delivery on ${fd(NEXTWORK)}, the first working day: it was committed for ${fd(f.committed)}` : `delivery by ${fd(f.committed)}, the day they committed to, or earlier`) : `it to ship by ${fd(f.due)}, the ship date on the order, or earlier`}. The simulations draw ${sup(x.supplier)}'s delivery times from its history, which can run past the date on the order; "sooner" means sooner than that.`, "The same simulations run twice: as things are, and with this line arriving on its promised day. The gain is the difference.", "It costs nothing extra: the line is already bought.", BASKET_USD ? `Dollars: baskets times $${BASKET_USD.toFixed(2)}, the average basket in the open store orders (the SCO issue analysis uses the same).` : "", "Lines with a gain under 10 baskets stay in Purchases."],
   };
 }
 function items() {
@@ -397,7 +400,7 @@ function items() {
     key: "ord:" + o.uid, group: "ord", kind: "order", icon: "goals", tone: "serious", promise: o,
     title: `Promised order at risk: ${n0(o.baskets)} ${prod(o.product)} for ${store(o.customer)}`, sub: `Ships ${fd(o.by)}. ${fixText(o.todo)}`,
     skip: `Its parts are ready by the day in ${pct(o.chance)} of the simulations, under 90%.`,
-    impact: pct(o.chance), impactL: "chance", due: fd(o.by), okLabel: null, safe: false,
+    impact: pct(o.chance), impactL: "chance" + (o.value ? ", " + usdk(o.value) + " order" : ""), due: fd(o.by), okLabel: null, safe: false,
   }));
   return out;
 }
@@ -817,7 +820,7 @@ function todayTasks(F) {
     const x = F.first, carry = x.lines.filter(l => F.waitItems.includes(l.item)), c = x.lastCall, called = freshCall(c);
     T.push({ key: "call:" + x.shipment, time: "09:00", done: called ? { by: c.by, at: hm(c.at), ago: agoDay(c.at), note: (c.eta ? "new day " + fdw(c.eta) + ". " : "no new day. ") + c.note, a: D.decided.find(a => a.uid === c.uid) } : null,
       title: `Call ${sup(x.supplier)}: ${shipPOs(x) || "shipment " + short(x.shipment)}, ${carry.length ? n0(sum(carry, l => l.units)) + " " + part(carry[0].item) : n0(shipUnits(x)) + " units"}`,
-      sub: `Committed ${fd(x.committed)}, ${plural(lateBy(x), "day", "days")} late by ${DAY}.${carry.length ? ` Brings the ${esc(part(carry[0].item))} for the ${F.wait.length} waiting orders.` : ""}`,
+      sub: `Committed ${fd(x.committed)}, ${plural(lateBy(x), "day", "days")} late by ${DAY}.${carry.length ? ` Brings the ${esc(part(carry[0].item))} for the ${F.wait.length} waiting orders${(b => basketUsd(b) ? `, ${n0(b)} baskets, about ${basketUsd(b)}` : "")(sum(F.wait, o => o.baskets || 0))}.` : ""}`,
       tick: { call: x }, tickLabel: "Log the call", effect: "Logging it sets the delivery's new day in SCO; the committed day stays for the KPI",
       tech: ["writes SupplyShipment ETA", "committed day kept for the KPI"], open: () => inboundDrawer(x) });
   }

@@ -32,6 +32,9 @@ Property decisionPath As %String(MAXLEN = 2000);
 
 Property outcome As %String(MAXLEN = 128);
 
+/// Code of the recommendation reached (track, onTime, buyElsewhere, keep, act, lower, protect, watch, other).
+Property outcomeCode As %String(MAXLEN = 16);
+
 /// Opens the analysis row and the issue, and loads the facts for its kind.
 Method Load(request As SC.Core.BP.Message.IssueAnalysisRequest)
 {
@@ -105,7 +108,7 @@ Method Ask(question As %String) As %String
 /// Sets the recommendation reached.
 Method Recommend(code As %String)
 {
-    set ..outcome = ..Text(code, {}.%FromJSON(..facts))
+    set ..outcome = ..Text(code, {}.%FromJSON(..facts)), ..outcomeCode = code
     set ..decisionPath = ..decisionPath _ "-> " _ code
 }
 
@@ -128,9 +131,100 @@ ClassMethod Text(code As %String, f As %DynamicObject) As %String
     quit $extract(text, 1, 128)
 }
 
-/// Saves the recommendation on the analysis row and marks it completed.
+/// Name of the option each recommendation picks, as the analysis lists it.
+ClassMethod OptionName(code As %String) As %String
+{
+    quit $case(code, "track": "Do nothing", "keep": "Do nothing", "onTime": "Hold the date", "buyElsewhere": "Buy per the buy plan",
+        "act": "Order the missing part", "lower": "Move the date or take fewer baskets", "protect": "Protect the lots", "watch": "Watch the zone", : "")
+}
+
+/// The options the analysis weighs, in SCO's own shape (ActionScenario), option 0 being to do
+/// nothing. All numbers come from the newest Basket Odds run:
+///   costImpact: what the option costs in US dollars (empty when the app cannot price it);
+///   timeImpact: baskets still late after the option (empty when the simulation does not measure it);
+///   feasibility: 0 to 100, the supplier's share of deliveries by the committed day for a supplier
+///     step, 100 for a step in the warehouse, empty when unknown;
+///   supportingData: the numbers behind it (JSON).
+ClassMethod Scenarios(code As %String, f As %DynamicObject) As %DynamicArray
+{
+    set out = [], rec = ..OptionName(code), basket = ..BasketValue()
+    if f.kind = "supplier" {
+        set late = $fnumber(f.late, "", 0), gain = $fnumber(f.gain, "", 0), onTime = ..SupplierOnTime(f.supplier)
+        do out.%Push(..Option("Do nothing", late _ " baskets ship late, about US$ " _ $fnumber(late * basket, ",", 0) _ " of store orders at an average US$ " _ $fnumber(basket, ",", 2) _ " a basket.",
+            0, late, 100, rec, {"basketsLate": (+late), "basketValue": (basket)}))
+        do out.%Push(..Option("Hold the date", "Ask " _ f.supplier _ " to deliver " _ f.units _ " " _ f.part _ $select(f.transit: " on its ETA ", 1: " by ") _ f.planned
+            _ ": +" _ gain _ " baskets on time, about US$ " _ $fnumber(gain * basket, ",", 0) _ ". No extra cost: the line is already bought. Feasibility is the supplier's on-time record.",
+            0, late - gain, onTime, rec, {"basketsSaved": (+gain), "supplierOnTimePct": (onTime)}))
+        set run = f.oddsRun, part = f.part, (v, n) = ""
+        &sql(SELECT SUM(value), COUNT(*) INTO :v, :n FROM BasketOdds_Data.BuyLine WHERE oddsRun = :run AND partId = :part)
+        if (+n > 0) || (code = "buyElsewhere") {
+            do out.%Push(..Option("Buy per the buy plan", "Buy " _ part _ " per the Basket Odds buy plan: " _ (+n) _ " purchase" _ $select(+n = 1: "", 1: "s") _ ", US$ " _ $fnumber(+v, ",", 0) _ " at average unit cost.",
+                +v, "", "", rec, {"purchases": (+n), "value": (+v)}))
+        }
+    } elseif f.kind = "order" {
+        set atRisk = $fnumber(f.baskets * (1 - f.chance), "", 0)
+        do out.%Push(..Option("Do nothing", $fnumber(f.chance * 100, "", 0) _ "% chance that the " _ f.baskets _ " baskets ship by " _ f.due _ "; about " _ atRisk _ " baskets late in a typical future.",
+            0, atRisk, 100, rec, {"chance": (f.chance), "baskets": (f.baskets)}))
+        if code '= "keep" {
+            do out.%Push(..Option(..OptionName(code), f.todo, "", "", "", rec, {"todo": (f.todo)}))
+        }
+    } elseif f.kind = "humidity" {
+        do out.%Push(..Option("Do nothing", f.lots _ " lots, " _ f.units _ " units, stay in the " _ ##class(BasketOdds.Cube.Fn).Label(f.zone) _ " zone up to " _ f.peak _ "% humidity at " _ $extract(f.peakHour, 1, 16) _ ".",
+            0, "", 100, rec, {"lots": (f.lots), "units": (f.units), "peak": (f.peak)}))
+        do out.%Push(..Option("Protect the lots", f.action, 0, "", 100, rec, {"risk": (f.risk)}))
+        do out.%Push(..Option("Watch the zone", "Check the zone again at the next forecast.", 0, "", 100, rec, {"risk": (f.risk)}))
+    }
+    quit out
+}
+
+ClassMethod Option(name As %String, text As %String, cost, late, feasibility, rec As %String, data As %DynamicObject) As %DynamicObject
+{
+    set o = {"optionName": (name), "description": ($extract(text, 1, 512)), "recommended": (name = rec), "supportingData": (data.%ToJSON())}
+    do o.%Set("costImpact", cost, $select(cost = "": "null", 1: "number"))
+    do o.%Set("timeImpact", late, $select(late = "": "null", 1: "number"))
+    do o.%Set("feasibility", feasibility, $select(feasibility = "": "null", 1: "number"))
+    quit o
+}
+
+/// Average value of a basket in the open store orders of the newest run, in US dollars.
+ClassMethod BasketValue() As %Numeric
+{
+    set run = ##class(BasketOdds.Engine.Odds).LatestRun(), (v, q) = ""
+    &sql(SELECT SUM(l."value"), SUM(l.quantity) INTO :v, :q FROM SC_Data.SalesOrderLine l
+         JOIN BasketOdds_Data.OrderOdds o ON o.orderUid = l.salesOrderId AND o.oddsRun = :run)
+    quit $select(+q > 0: $fnumber(v / q, "", 2), 1: 0)
+}
+
+/// Share of a supplier's deliveries that arrived by the committed day, up to the business date (0 to 100).
+ClassMethod SupplierOnTime(supplier As %String) As %String
+{
+    set asOf = ##class(BasketOdds.Config).AsOf(), (n, ok) = ""
+    &sql(SELECT COUNT(*), SUM(CASE WHEN CAST(actualTimeOfArrival AS DATE) <= CAST(committedTimeOfArrival AS DATE) THEN 1 ELSE 0 END)
+         INTO :n, :ok FROM SC_Data.SupplyShipment
+         WHERE supplierId = :supplier AND actualTimeOfArrival IS NOT NULL AND CAST(actualTimeOfArrival AS DATE) <= :asOf)
+    quit $select(+n > 0: $fnumber(ok / n * 100, "", 0), 1: "")
+}
+
+/// Saves the options as SCO ActionScenario rows on the analysis.
+Method SaveScenarios()
+{
+    set opts = ..Scenarios(..outcomeCode, {}.%FromJSON(..facts)), it = opts.%GetIterator()
+    while it.%GetNext(.i, .o) {
+        set s = ##class(SC.Core.Data.Internal.ActionScenario).%New()
+        set s.optionNumber = i, s.optionName = $extract(o.optionName, 1, 64), s.description = o.description
+        set s.recommended = +o.recommended, s.supportingData = $extract(o.supportingData, 1, 512)
+        set:o.costImpact'="" s.costImpact = o.costImpact
+        set:o.timeImpact'="" s.timeImpact = o.timeImpact
+        set:o.feasibility'="" s.feasibility = o.feasibility
+        $$$ThrowOnError(s.%Save())
+        do ..analysis.scenarios.Insert(s)
+    }
+}
+
+/// Saves the recommendation and the options on the analysis row and marks it completed.
 Method Finalise()
 {
+    do ..SaveScenarios()
     set ..analysis.recommendation = ..outcome
     set ..analysis.supportingData = $extract(..decisionPath, 1, 512)
     set ..analysis.statusMessage = "Completed by Basket Odds"
