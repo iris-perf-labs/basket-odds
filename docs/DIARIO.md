@@ -1847,3 +1847,17 @@ diz a production do SCO, se esta rodando, os tres passos (servico de arquivo, tr
 processo), quantas mensagens passaram (uma por hora de leitura), a ultima e quantas deram erro; o
 /health traz o mesmo em weather.pipeline. A leitura "atual" de cada zona e a ultima hora do dia
 dos dados, nao a primeira.
+
+Revisao da rodada 9: Sam 8,5/10; jurado 9, 8, 7, 9, 8 (Clarity e Usability subiram de 7 para 8).
+A prova do Data Integration mostrava "0 messages": o log de mensagens da production pede um
+privilegio que os usuarios da demo nao tem, e o app escondia o erro. Agora a contagem e lida ao vivo
+quando o usuario pode e, se nao, vem do retrato que a avaliacao de umidade grava depois de cada
+carga do clima; sem nenhum dos dois, a tela diz que a contagem ainda nao esta disponivel, nunca 0.
+GET /lots/next sem asOf devolve tambem lotOnShipDay, o primeiro lote que passa na regra no dia de
+embarque. Cada compra diz na linha por que e preciso e, se o fornecedor esta atrasado, que a data
+ja conta com isso; a linha ganhou o botao Why. O aviso de demo compartilhada diz "by another voter
+or by you" e nomeia cada decisao no singular ou no plural ("1 delivery received"). As horas leem
+"yesterday at 22:34". Entrega recebida mostra o dia do recebimento, nao a data antiga.
+Bug achado no caminho: uma nova avaliacao de umidade com lotes movidos apaga o surto que os
+movimentou, e o desfazer procurava a zona nesse surto e deixava os lotes no miolo. O desfazer agora
+le a zona do codigo da issue (HUM-<zona>-...). Os lotes que ficaram presos voltaram para a doca.

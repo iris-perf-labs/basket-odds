@@ -67,7 +67,7 @@ ClassMethod Next(item As %String, asOfText As %String = "", minDays As %String =
     }
     if shipDay '= "" {
         set answer.shipDay = $zdate(shipDay, 3)
-        set answer.shipDayNote = "daysLeft counts from asOf, daysLeftOnShipDay from " _ $zdate(shipDay, 3) _ ", the shipping day the app shows; okOnShipDay says whether the lot passes the rule then. Pass asOf=" _ $zdate(shipDay, 3) _ " to pick by that day."
+        set answer.shipDayNote = "daysLeft counts from asOf, daysLeftOnShipDay from " _ $zdate(shipDay, 3) _ ", the shipping day the app shows; okOnShipDay says whether the lot passes the rule then, and lotOnShipDay is the first lot that does. Pass asOf=" _ $zdate(shipDay, 3) _ " to pick by that day."
     }
 
     // The zone comes from our slotting (BasketOdds_Data.LotSlot): SCO only
@@ -128,6 +128,14 @@ ClassMethod Next(item As %String, asOfText As %String = "", minDays As %String =
         do answer.skipped.%Push(lot)
     }
     set answer.lotsChecked = lots
+    // The lot the app picks on the shipping day: the first usable one that still passes the rule then.
+    if shipDay '= "" {
+        do answer.%Set("lotOnShipDay", "", "null")
+        set iter = usable.%GetIterator()
+        while iter.%GetNext(, .u) {
+            if u.okOnShipDay { set answer.lotOnShipDay = u quit }
+        }
+    }
     // With qty: the lots to pick, in the same order, until the units are covered.
     if qty '= "" {
         set left = +qty, pick = [], iter = usable.%GetIterator()

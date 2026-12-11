@@ -43,6 +43,8 @@ ClassMethod Run(Output spells As %Integer) As %Status
         }
         write "Humidity: ", spells, " spell(s) in the next ", ..#DAYS, " days, one issue each",
             $select(closed: "; " _ closed _ " earlier spell(s) no longer seen, issues closed", 1: ""), !
+        // The pipeline's message count for /health, read here where the message log is readable.
+        do ##class(BasketOdds.API.Health).SavePipeline()
     } catch ex {
         set sc = ex.AsStatus()
     }

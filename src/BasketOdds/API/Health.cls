@@ -89,22 +89,49 @@ ClassMethod Mdx(mdx As %String, Output value As %Numeric) As %Status
 }
 
 /// The weather pipeline in the SCO production: hosts, running state, messages and errors.
+/// The message log needs a privilege the demo users do not have: the count is read live when
+/// the user may, else from the snapshot the humidity run saves after each weather load.
 ClassMethod Pipeline() As %DynamicObject
 {
     set p = {"production": (##class(BasketOdds.Setup.Production).#PRODUCTION),
         "service": "BasketOdds.DI.BS.WeatherFileService", "process": "BasketOdds.DI.BP.WeatherProcess",
-        "transform": "BasketOdds.DI.DTL.WeatherTransformation", "messages": 0, "errors": 0, "lastMessageAt": ""}
+        "transform": "BasketOdds.DI.DTL.WeatherTransformation"}
     try {
         do p.%Set("running", ##class(Ens.Director).IsProductionRunning(), "boolean")
-        set rs = ##class(BasketOdds.API.SQL).Run("SELECT COUNT(*) AS n, MAX(TimeCreated) AS lastAt, SUM(CASE WHEN IsError = 1 THEN 1 ELSE 0 END) AS errs "
-            _ "FROM Ens.MessageHeader WHERE SourceConfigName = ? OR TargetConfigName = ?", p.process, p.process)
-        if rs.%Next() {
-            set p.messages = +rs.n, p.errors = +rs.errs, p.lastMessageAt = $piece(rs.lastAt, ".")
-        }
     } catch ex {
-        set p.problem = ex.DisplayString()
+    }
+    if ..CountMessages(.n, .errs, .last) {
+        set p.messages = n, p.errors = errs, p.lastMessageAt = last, p.countedAt = $zdatetime($ztimestamp, 3, 1)
+    } elseif $data(^BasketOdds.Config("pipeline"), snap) {
+        set p.messages = $list(snap, 1), p.errors = $list(snap, 2), p.lastMessageAt = $list(snap, 3), p.countedAt = $list(snap, 4)
     }
     quit p
+}
+
+/// Counts the weather process messages in the production's log; 0 when the user may not read it.
+ClassMethod CountMessages(Output n As %Integer, Output errs As %Integer, Output last As %String) As %Boolean
+{
+    set (n, errs) = 0, last = "", ok = 0
+    try {
+        set rs = ##class(BasketOdds.API.SQL).Run("SELECT COUNT(*) AS n, MAX(TimeCreated) AS lastAt, SUM(CASE WHEN IsError = 1 THEN 1 ELSE 0 END) AS errs "
+            _ "FROM Ens.MessageHeader WHERE SourceConfigName = ? OR TargetConfigName = ?", "BasketOdds.DI.BP.WeatherProcess", "BasketOdds.DI.BP.WeatherProcess")
+        if rs.%SQLCODE >= 0 {
+            if rs.%Next() {
+                set n = +rs.n, errs = +rs.errs, last = $piece(rs.lastAt, ".")
+            }
+            set ok = 1
+        }
+    } catch ex {
+    }
+    quit ok
+}
+
+/// Saves the message count for the users who may not read the log (run after each weather load).
+ClassMethod SavePipeline()
+{
+    if ..CountMessages(.n, .errs, .last) {
+        set ^BasketOdds.Config("pipeline") = $listbuild(n, errs, last, $zdatetime($ztimestamp, 3, 1))
+    }
 }
 
 }

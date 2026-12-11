@@ -164,9 +164,12 @@ ClassMethod MoveLots(spellUid As %String, actionUid As %String) As %Status
 /// Puts back in their zone the lots a humidity check marked moved.
 ClassMethod UnmoveLots(spellUid As %String, actionUid As %String) As %Status
 {
+    // The spell may be gone (a new weather run no longer sees it once its lots left the zone):
+    // the zone is then read from the issue code, HUM-<zone>-<start hour>.
     set spell = ##class(BasketOdds.Data.HumiditySpell).UidIndexOpen(spellUid)
-    quit:'$isobject(spell) $$$OK
-    set zone = spell.zoneCode, was = "moved by " _ actionUid, now = "move undone, " _ actionUid
+    set zone = $select($isobject(spell): spell.zoneCode, 1: $piece(spellUid, "-", 2))
+    quit:zone="" $$$OK
+    set was = "moved by " _ actionUid, now = "move undone, " _ actionUid
     &sql(UPDATE BasketOdds_Data.LotSlot SET zoneCode = :zone, reason = :now WHERE reason = :was)
     quit $select(SQLCODE < 0: $$$ERROR($$$SQLError, SQLCODE, $get(%msg)), 1: $$$OK)
 }
