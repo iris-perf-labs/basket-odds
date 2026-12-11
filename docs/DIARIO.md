@@ -1861,3 +1861,12 @@ or by you" e nomeia cada decisao no singular ou no plural ("1 delivery received"
 Bug achado no caminho: uma nova avaliacao de umidade com lotes movidos apaga o surto que os
 movimentou, e o desfazer procurava a zona nesse surto e deixava os lotes no miolo. O desfazer agora
 le a zona do codigo da issue (HUM-<zona>-...). Os lotes que ficaram presos voltaram para a doca.
+
+Revisao da rodada 10: Sam 9/10; jurado 9, 8, 8, 9, 8 (DX subiu para 8 com o /health honesto e o
+lotOnShipDay). Corrigido em seguida, so no navegador: a linha da doca soma atrasadas, devidas e ja
+recebidas igual ao titulo (uma entrega atrasada recebida contava como devida); duas compras do mesmo
+item dizem que cobrem a falta juntas, cada uma citando a outra; a gaveta da compra comeca a
+cobertura no dia em que ela chega e diz que as cestas antes disso saem quando ela chegar; a compra
+vence "Mon 10:00", nao "Today"; o card do pipeline diz quando a contagem foi feita; o History mostra
+"the demo reset" no lugar da conta tecnica e "yesterday at" tambem na coluna When; o aviso
+compartilhado fala "by someone else or by you" e fecha num parentese so.
