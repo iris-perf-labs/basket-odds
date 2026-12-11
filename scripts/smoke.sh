@@ -41,6 +41,7 @@ done
 check "no password is refused"        401 "$BASE/status"
 check "wrong password is refused"     401 -u "viewer:wrong-password" "$BASE/status"
 check "default SYS password is gone"  401 -u "SuperUser:SYS" "$BASE/status"
+check "sign-in page reads demo.json"  200 "http://localhost:${WEB_PORT:-52773}/basketodds/app/demo.json"
 check "viewer cannot log a call"     403 -u "$V" -H "$J" -d '{"kind":"chase","ref":"x","decision":"approve","note":"x"}' "$BASE/actions"
 check "viewer cannot tick off a task"  403 -u "$V" -H "$J" -d '{"kind":"task","ref":"x","decision":"approve"}' "$BASE/actions"
 check "viewer cannot approve"         403 -u "$V" -H "$J" -d '{"kind":"discard","ref":"x","decision":"approve"}' "$BASE/actions"

@@ -26,7 +26,7 @@ ClassMethod Run() As %Status
         while rs.%Next() {
             set f = ##class(BasketOdds.SCO.AnalysisContext).Facts(rs.triggerObjectId, rs.impactedObjectType, rs.impactedObjectId, rs.uid)
             set code = ..Expected(f)
-            set expect(rs.uid) = $listbuild(rs.ID, f.kind, ##class(BasketOdds.SCO.AnalysisContext).Text(code, f), code)
+            set expect(rs.uid) = $listbuild(rs.ID, f.kind, ##class(BasketOdds.SCO.AnalysisContext).Text(code, f), code, $select(f.kind = "humidity": f.value, 1: ""))
             set count(f.kind) = $get(count(f.kind)) + 1, count("code", code) = $get(count("code", code)) + 1
             set:(f.kind="humidity")&&($zconvert(f.risk, "L")="critical") count("critical") = $get(count("critical")) + 1
             set n = n + 1
@@ -58,7 +58,7 @@ ClassMethod Run() As %Status
             if $list(a, 4) '[ ("-> " _ $list(row, 4)) {
                 $$$ThrowStatus($$$ERROR($$$GeneralError, "Analysis of " _ uid _ " took path " _ $list(a, 4)))
             }
-            set options = options + ..Options(uid, $list(row, 1), $list(row, 2), $list(row, 4))
+            set options = options + ..Options(uid, $list(row, 1), $list(row, 2), $list(row, 4), $list(row, 5))
         }
 
         // Negative test: an order issue with no promised order behind it.
@@ -76,7 +76,7 @@ ClassMethod Run() As %Status
 
 /// The options of the newest analysis of an issue: option 0 is to do nothing, numbered from 0,
 /// exactly one recommended, and it is the option the expected recommendation names. Returns how many.
-ClassMethod Options(uid As %String, issueId As %Integer, kind As %String, code As %String) As %Integer
+ClassMethod Options(uid As %String, issueId As %Integer, kind As %String, code As %String, stock As %Numeric = "") As %Integer
 {
     &sql(SELECT TOP 1 ID INTO :aid FROM SC_Core_Data_Internal.IssueAnalysis WHERE issueId = :issueId ORDER BY ID DESC)
     set a = ##class(SC.Core.Data.Internal.IssueAnalysis).%OpenId(aid), n = a.scenarios.Count(), recs = ""
@@ -99,8 +99,26 @@ ClassMethod Options(uid As %String, issueId As %Integer, kind As %String, code A
         if (kind '= "order") && (o.costImpact = "") { $$$ThrowStatus($$$ERROR($$$GeneralError, "Analysis of " _ uid _ " option " _ o.optionName _ " has no cost")) }
         if o.recommended && (kind = "supplier") && (o.timeImpact = "") { $$$ThrowStatus($$$ERROR($$$GeneralError, "Analysis of " _ uid _ " recommends " _ o.optionName _ " with no baskets late measured")) }
     }
-    // Doing nothing about a risk costs what is at stake.
-    if (kind = "humidity") && '(noneCost > 0) { $$$ThrowStatus($$$ERROR($$$GeneralError, "Analysis of " _ uid _ ": doing nothing about humidity costs " _ noneCost)) }
+    // Humidity: doing nothing about a critical spell costs the stock at stake, and the recommended
+    // option is never dearer than another one (a watch spell once recommended its costliest option).
+    // (stock is the value the check reads itself; it is 0 once the lots have been moved out).
+    if (kind = "humidity") && (code = "protect") && (+noneCost '= +stock) { $$$ThrowStatus($$$ERROR($$$GeneralError, "Analysis of " _ uid _ ": doing nothing about a critical spell costs " _ noneCost _ ", the stock exposed is " _ stock)) }
+    if kind = "humidity" {
+        for i = 1:1:n {
+            set o = a.scenarios.GetAt(i)
+            set:o.recommended recCost = o.costImpact
+        }
+        for i = 1:1:n {
+            set o = a.scenarios.GetAt(i)
+            if o.costImpact < recCost { $$$ThrowStatus($$$ERROR($$$GeneralError, "Analysis of " _ uid _ " recommends an option costing " _ recCost _ " over " _ o.optionName _ " at " _ o.costImpact)) }
+        }
+    }
+    // Dates read as in the app, not as ISO text.
+    for i = 1:1:n {
+        quit:kind="order"
+        set t = a.scenarios.GetAt(i).description
+        if $locate(t, "\d{4}-\d\d-\d\d") { $$$ThrowStatus($$$ERROR($$$GeneralError, "Analysis of " _ uid _ " has an ISO date: " _ t)) }
+    }
     set want = ##class(BasketOdds.SCO.AnalysisContext).OptionName(code)
     if recs '= $listbuild(want) { $$$ThrowStatus($$$ERROR($$$GeneralError, "Analysis of " _ uid _ " recommends options " _ $listtostring(recs) _ ", expected " _ want)) }
     quit n

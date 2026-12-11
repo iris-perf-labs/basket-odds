@@ -37,8 +37,8 @@ ClassMethod Raise(runId As %Integer) As %Status
                 "gainOnTime": (+rs.gainBaskets), "oddsRun": (runId), "record": "BasketOdds_Data.ExpediteOption"}.%ToJSON()
             set issue = {
                 "uid": (uid),
-                "description": ($extract("Late supplier: " _ rs.supplierId _ " " _ what _ " of " _ $fnumber(rs.units, ",", 0) _ " " _ rs.partId
-                    _ " (" _ $select(transit: "ETA ", 1: "due ") _ $zdate(rs.plannedDay, 3) _ ") puts " _ late _ " baskets at risk", 1, 128)),
+                "description": ($extract("Late supplier: " _ ##class(BasketOdds.SCO.AnalysisContext).Name("Supplier", rs.supplierId) _ " " _ what _ " of " _ $fnumber(rs.units, ",", 0) _ " " _ ##class(BasketOdds.SCO.AnalysisContext).Name("Product", rs.partId)
+                    _ " (" _ $select(transit: "ETA ", 1: "due ") _ ##class(BasketOdds.SCO.AnalysisContext).Day($zdate(rs.plannedDay, 3)) _ ") puts " _ late _ " baskets at risk", 1, 128)),
                 "triggerType": "API",
                 "triggerObjectId": "BasketOdds.Engine.LateShipments",
                 "impactedObjectType": ($select(transit: "SupplyShipment", 1: "PurchaseOrderLine")),
