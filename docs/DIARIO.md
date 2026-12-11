@@ -1966,7 +1966,7 @@ imagem e roteiro antigos). Corrigido:
   confere o custo contra o estoque exposto que ele mesmo le, recusa datas ISO e recomendacao mais
   cara na umidade.
 - History em ordem de hora real (a promessa usava outro formato), todas as linhas de uma vez, e
-  depois de um 409 relê os dados em vez de ficar com o status velho.
+  depois de um 409 le de novo os dados em vez de ficar com o status velho.
 - Cortes de compra so em linhas cujo dia de embarque ainda nao passou.
 - O tour devolve o "Show how it works" ao que era. O card de vencidos diz "14 pulled" depois da
   retirada, a faixa da semana diz "all here" depois de receber tudo, Purchases diz quantas compras
