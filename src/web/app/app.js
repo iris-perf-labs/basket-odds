@@ -331,6 +331,9 @@ async function post(path, body, done) {
     return r;
   } catch (e) {
     if (e.status === 401) { signOut("Signed out: the API no longer accepts this user."); return null; }
+    // 409: someone (another tab, another voter) already changed it. Read the data again, so the
+    // screen shows what is saved now instead of the old state.
+    if (e.status === 409) { closeDrawer(); busyApp(true); toast("Already changed in the meantime: " + e.message + " The screen now shows what is saved."); await refresh(); return null; }
     // A refused write leaves the drawer as it was, with the reason.
     drawer.classList.remove("busy"); drawer.querySelectorAll(".dbusy").forEach(x => x.remove());
     drawer.querySelectorAll(".df .btn").forEach(x => { x.disabled = !CAN && x.matches("[title]"); });
@@ -491,7 +494,7 @@ async function decide(list, decision, note, thenNext) {
   for (const p of posts) {
     try { last = await call("/actions", { kind: p.kind, ref: p.ref, decision, note }); saved++; } catch (e) {
       if (e.status === 401) return signOut("Signed out: the API no longer accepts this user.");
-      toast(e.message); break;
+      toast(e.status === 409 ? "Already decided in the meantime: the screen now shows what is saved." : e.message); break;
     }
   }
   const skip = list[0].key;
@@ -592,7 +595,7 @@ const revenueAtRisk = () => sum(M.revenue, r => r.atRisk);
 /* Five steps through the screens a first visitor should see; each "Show me" opens the
    next one. Hidden, it stays hidden until the tab is closed. */
 const TOUR = [
-  ["Sam's Monday", "The day as a list, each line ticked off.", () => { KEEP.how = true; go("today"); }, "#main .headline",
+  ["Sam's Monday", "The day as a list, each line ticked off.", () => { if (KEEP.howBefore === undefined) KEEP.howBefore = !!KEEP.how; KEEP.how = true; go("today"); }, "#main .headline",
     "The app opens on the next working day after the data, as a list in the order of the day: dock, pick, humid zones, calls, purchase decisions, expired stock. Each line names its lots, zones or purchase orders, and its box writes: a humidity tick closes the SCO issue, a call sets the delivery's ETA in SCO. Show how it works (on now) labels the SCO tables and API behind each line."],
   ["Task 1: late suppliers", "Deliveries past the committed day, and the on-time KPI.", () => go("inbound"), "#main .kpis",
     "Every delivery not received yet, against the day the supplier committed to, with what to say on the call. The On-time KPI tab is the SCO cube and Business KPIs, against the committed and the requested day."],
@@ -649,8 +652,10 @@ function tourRun(i) {
     // The screen is locked while the tour runs: a tap outside the bubble points back to it.
     document.getElementById("tblock").onclick = () => { bub.classList.remove("nudge"); void bub.offsetWidth; bub.classList.add("nudge"); document.getElementById("tbN").focus(); };
     document.getElementById("tbN").focus({ preventScroll: true });
-    document.getElementById("tbX").onclick = () => { tourClear(); KEEP.tour = TOUR.length; KEEP.tourCur = null; if (wrap.classList.contains("open")) closeDrawer(); render(); };
-    document.getElementById("tbN").onclick = () => { if (last) { tourClear(); KEEP.tourCur = null; render(); } else tourRun(i + 1); };
+    // The tour turns "Show how it works" on for its steps; at the end it goes back to what it was.
+    const howBack = () => { if (KEEP.howBefore !== undefined) { KEEP.how = KEEP.howBefore; delete KEEP.howBefore; } };
+    document.getElementById("tbX").onclick = () => { tourClear(); howBack(); KEEP.tour = TOUR.length; KEEP.tourCur = null; if (wrap.classList.contains("open")) closeDrawer(); render(); };
+    document.getElementById("tbN").onclick = () => { if (last) { tourClear(); howBack(); KEEP.tourCur = null; render(); } else tourRun(i + 1); };
   }, 250);
 }
 
@@ -677,9 +682,9 @@ const shipUnits = x => sum(x.lines, l => l.units);
 const waitingFor = () => new Set(((M.wave || {}).orders || []).flatMap(o => o.short.map(s => s.item)));
 const shipWhat = x => { const w = waitingFor(), ps = [...new Set(x.lines.slice().sort((a, b) => w.has(b.item) - w.has(a.item)).map(l => part(l.item)))]; return ps.slice(0, 2).join(", ") + (ps.length > 2 ? ` and ${ps.length - 2} more` : ""); };
 const shipPOs = x => [...new Set(x.lines.map(l => l.po).filter(Boolean))].map(p => "PO " + short(p)).join(", ");
-const history = D.decided.map(a => ({ uid: a.uid, kind: a.kind, status: a.status, what: whatOf(a), note: (a.status === "cancelled" || a.status === "withdrawn") && a.lastEvent ? [a.note, `Undone by ${who(a.lastEvent.by)} ${whenAt(a.lastEvent.at)}: ${String(a.lastEvent.note || "").replace(/^[^:]*: /, "")}`].filter(Boolean).join(". ") : a.note, by: who(a.decidedBy), at: locStamp(a.decidedAt), issue: a.scoIssue, a }))
-  .concat(D.promised.map(o => ({ uid: o.uid, kind: "order", status: o.status === "cancelled" ? "cancelled" : "promised", what: `Promise ${n0(o.baskets)} ${prod(o.product)} to ${store(o.customer)} by ${fd(o.by)}`, note: o.note, by: o.createdBy, at: String(o.createdAt).slice(0, 16), issue: o.uid, o })))
-  .sort((x, y) => (x.at < y.at ? 1 : -1));
+const history = D.decided.map(a => ({ uid: a.uid, kind: a.kind, status: a.status, what: whatOf(a), note: (a.status === "cancelled" || a.status === "withdrawn") && a.lastEvent ? [a.note, `Undone by ${who(a.lastEvent.by)} ${whenAt(a.lastEvent.at)}: ${String(a.lastEvent.note || "").replace(/^[^:]*: /, "")}`].filter(Boolean).join(". ") : a.note, by: who(a.decidedBy), at: locStamp(a.decidedAt), ts: +(stamp(a.decidedAt) || 0), issue: a.scoIssue, a }))
+  .concat(D.promised.map(o => ({ uid: o.uid, kind: "order", status: o.status === "cancelled" ? "cancelled" : "promised", what: `Promise ${n0(o.baskets)} ${prod(o.product)} to ${store(o.customer)} by ${fd(o.by)}`, note: o.note, by: o.createdBy, at: locStamp(o.createdAt), ts: +(stamp(o.createdAt) || 0), issue: o.uid, o })))
+  .sort((x, y) => y.ts - x.ts);
 function lateRow(x) {
   return `<div class="row" data-ship="${esc(x.shipment)}">${icon("truck", x.daysLate > 3 ? "crit" : x.daysLate ? "serious" : "info")}
     <div><div class="t">${esc(sup(x.supplier))}: ${esc(shipWhat(x))}</div><div class="s">${esc(shipPOs(x) || "No purchase order on the shipment")}, committed ${fd(x.committed)}${x.eta ? ", expected " + fd(x.eta) : ""}</div></div>
@@ -913,7 +918,7 @@ function renderToday() {
     const exp = d === NEXTWORK ? M.lots.filter(l => l.units > 0 && String(l.expires || "").slice(0, 10) >= AS && String(l.expires || "").slice(0, 10) <= d).length : M.lots.filter(l => String(l.expires || "").slice(0, 10) === d).length;
     const ords = d === NEXTWORK ? WAVE.orders : D.orders.filter(o => o.due === d), hs = D.spells.filter(s => String(s.startHour).slice(0, 10) <= d && String(s.endHour).slice(0, 10) >= d);
     const hc = hs.filter(s => s.riskLevel === "Critical"), inFc = M.humidityHours.some(h => h.hour.slice(0, 10) === d);
-    return `<div class="wd${d === NEXTWORK ? " on" : ""}"><b>${DOW[dt(d).getDay()]} ${dt(d).getDate()}</b><span>${ords.length} orders${d === NEXTWORK ? `, ${F.lateAll} past due` : ""}</span><span>${plural(inb, "delivery", "deliveries")}${d === NEXTWORK && inb > F.dueMon.length ? `, ${inb - F.dueMon.length} from before` : ""}</span><span>${plural(exp, "lot expires", "lots expire")}${d === NEXTWORK ? " by then" : ""}</span><span>${!inFc ? "no forecast yet" : hc.length ? "humid: " + hc.map(s => ZSHORT[s.zoneCode].toLowerCase()).join(", ") : hs.length ? "humid, under limits" : "dry"}</span></div>`;
+    return `<div class="wd${d === NEXTWORK ? " on" : ""}"><b>${DOW[dt(d).getDay()]} ${dt(d).getDate()}</b><span>${ords.length} orders${d === NEXTWORK ? `, ${F.lateAll} past due` : ""}</span><span>${plural(inb, "delivery", "deliveries")}${d === NEXTWORK ? (h => h >= inb && inb ? ", all here" : (inb > F.dueMon.length ? `, ${inb - F.dueMon.length} from before` : "") + (h ? `, ${h} here` : ""))(dockCount(F).nHere) : ""}</span><span>${plural(exp, "lot expires", "lots expire")}${d === NEXTWORK ? " by then" : ""}</span><span>${!inFc ? "no forecast yet" : hc.length ? "humid: " + hc.map(s => ZSHORT[s.zoneCode].toLowerCase()).join(", ") : hs.length ? "humid, under limits" : "dry"}</span></div>`;
   }).join("");
   main.innerHTML = head(`${DAY}, ${fd(NEXTWORK)}`, `Your list for the day. Figures from the run of ${fdw(AS)}, counted to ${DAY}.`,
     `<div class="pmenu"><button class="btn pri printbtn" id="printDay" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true">${IC.print}</svg>Print the day's list</button><div class="pop" id="printPop" hidden><button data-print="short"><b>Short</b><span>One line per job, a box to tick. One page.</span></button><button data-print="full"><b>Detailed</b><span>Each job with its deliveries, lots, calls and decisions, and room to write.</span></button></div></div>`) + (CAN ? "" : `<div class="ro">Signed in as a viewer: every screen reads, nothing can be ticked or saved.</div>`) + `
@@ -924,7 +929,7 @@ function renderToday() {
     <div id="wkpis"><div class="kpis k5">
       ${kpiS("suppliers", "Supplier deliveries on time", pct(so), "vs promise", worstSup ? `Lowest vs promise: ${esc(worstSup.name)}, ${pct(worstSup.com)}${mostLate && mostLate.lateNow && mostLate.id !== worstSup.id ? `. Most late now: ${esc(mostLate.name)}, ${mostLate.lateNow}` : ""}` : "No delivery yet", kpiChip(T, ["call:", "|calls"]), "Task 1, same as the SCO KPI")}
       ${kpiS("orders:wait", `Store orders ready for ${DAY}`, `${F.ready}<small>of ${total}</small>`, "", F.wait.length ? `${F.wait.length} wait for ${esc(F.waitItems.map(part).join(", ") || "stock")}` : "None waits for stock", kpiChip(T, ["|receive", "call:", "|pick"]), "Picked by the Task 2 lot rule")}
-      ${kpiS("expiry", "Expiring stock, not store-ready", pct(nr.share), "of units", `${n0(F.expBy.length + F.kits.length)} lots: ${F.expBy.length} to pull${(d => d && d.done && D.shelf.discardNow.length ? ` (${D.shelf.discardNow.length} written off)` : "")(items().find(i => i.key === "discard:all"))}, ${F.kits.length} to the kit bench; ${usdk(nr.expiredValue + nr.under21Value)} of stock at cost`, kpiChip(T, ["expired", "|kits"]), "Task 4, % expiring")}
+      ${kpiS("expiry", "Expiring stock, not store-ready", pct(nr.share), "of units", `${n0(F.expBy.length + F.kits.length)} lots: ${decisions["task:" + taskRef("expired")] ? `${F.expBy.length} pulled` : `${F.expBy.length} to pull${(d => d && d.done && D.shelf.discardNow.length ? ` (${D.shelf.discardNow.length} written off)` : "")(items().find(i => i.key === "discard:all"))}`}, ${F.kits.length} to the kit bench; ${usdk(nr.expiredValue + nr.under21Value)} of stock at cost`, kpiChip(T, ["expired", "|kits"]), "Task 4, % expiring")}
       ${kpiS("humidity", `Humid zones to act on ${DAY}`, n0(humAct.length), "", (humAct.length ? `first ${humAct[0].time}. ` : `none before ${DAY} night. `) + `${D.spells.length} spells in 7 days, each an SCO issue`, kpiChip(T, ["humz:"]), "Task 3, SCO issues")}
       ${kpiS("orders", "Store orders past due", n0(F.lateAll), `of ${total}`, `due before ${DAY}; ${F.okLate} of them ready to pick. The SCO KPI counts ${S.alreadyLate} late on ${DOW[dt(AS).getDay()]}`, kpiChip(T, ["|pick"]), "Task 4, late orders")}
     </div></div>
@@ -1423,7 +1428,7 @@ function renderPurchases() {
   bindTabs("purchases");
   const host = main.querySelector("#pbody");
   if (cur === "decide") {
-    host.innerHTML = explain(`Suggested purchases are <b>not bought yet</b>. Approving one makes it count as on the way, so it is never suggested twice; it becomes <b>bought</b> when the purchase order shows up in SCO. With all ${D.buy.buy.length} purchases and ${D.buy.reduce.length} cuts: <b>+${n0(C.withBoth.basketsOnTime - C.now.basketsOnTime)}</b> baskets on time and <b>${usdk(C.now.expiredValue - C.withBoth.expiredValue)}</b> less lost to expiry.`) +
+    host.innerHTML = explain(`Suggested purchases are <b>not bought yet</b>. Approving one makes it count as on the way, so it is never suggested twice; it becomes <b>bought</b> when the purchase order shows up in SCO. With all ${D.buy.buy.length} purchases and ${D.buy.reduce.length} cuts of this morning's plan${(n => n ? ` (${n} approved since)` : "")(D.buy.buy.filter(b => decisions[buyKey(b)]).length)}: <b>+${n0(C.withBoth.basketsOnTime - C.now.basketsOnTime)}</b> baskets on time and <b>${usdk(C.now.expiredValue - C.withBoth.expiredValue)}</b> less lost to expiry.`) +
       `<section class="panel mb"><div class="ph"><h2>New purchases</h2><span class="sub">${sugg.length} waiting, ${usdk(sum(sugg, b => b.value))}</span></div><div id="t1"></div></section>
        <section class="panel"><div class="ph"><h2>Reduce open purchase lines</h2><span class="sub">Units that would expire before any basket uses them</span></div><div id="t2"></div></section>`;
     dataTable(host.querySelector("#t1"), { rows: sugg, noun: "purchases", sort: "orderBy", empty: "All suggestions are decided.",
@@ -1691,11 +1696,12 @@ function renderAccuracy() {
 /* ===== History ===== */
 function renderHistory() {
   main.innerHTML = head("History", "Every decision, who made it, when it was saved (your clock), with the note and the SCO issue it opened. Nothing is deleted.") + `<section class="panel" id="hx"></section>`;
-  dataTable(main.querySelector("#hx"), { rows: history, noun: "decisions", sort: "at", dir: -1,
+  // A day of demo decisions runs past 30 rows: show them all at once, so undoing never hides behind "Show more".
+  dataTable(main.querySelector("#hx"), { rows: history, noun: "decisions", sort: "at", dir: -1, page: 200,
     filters: [{ key: "q", type: "search", label: "Search", test: (h, v) => (h.what + " " + h.note + " " + h.uid).toLowerCase().includes(v.toLowerCase()) },
       { key: "k", type: "chips", label: "Kind", options: Object.entries(KIND).filter(([k]) => history.some(h => h.kind === k)), test: (h, v) => h.kind === v },
       { key: "by", type: "select", label: "Who", options: [...new Set(history.map(h => h.by))].map(b => [b, b]), test: (h, v) => h.by === v }],
-    cols: [{ key: "at", label: "When", render: h => (t => `<span class="tn nw">${esc(agoDay(t) ? agoDay(t) + " at " + hm(t) : hm(t))}</span>`)(h.a ? h.a.decidedAt : h.o.createdAt), csv: h => h.at }, { key: "what", label: "Decision", render: h => `<b>${esc(h.what)}</b>${h.note ? `<div class="note">${esc(h.note)}</div>` : ""}`, csv: h => h.what },
+    cols: [{ key: "at", label: "When", sortv: h => h.ts, render: h => (t => `<span class="tn nw">${esc(agoDay(t) ? agoDay(t) + " at " + hm(t) : hm(t))}</span>`)(h.a ? h.a.decidedAt : h.o.createdAt), csv: h => h.at }, { key: "what", label: "Decision", render: h => `<b>${esc(h.what)}</b>${h.note ? `<div class="note">${esc(h.note)}</div>` : ""}`, csv: h => h.what },
       { key: "status", label: "Status", render: h => chip(h.status === "rejected" || h.status === "cancelled" ? "info" : "good", h.status[0].toUpperCase() + h.status.slice(1)), csv: h => h.status }, { key: "by", label: "Who", hide: true },
       { key: "issue", label: "SCO issue", hide: true, render: h => `<span class="tn muted">${esc(h.issue || "")}</span>`, csv: h => h.issue }],
     onRow: h => h.a ? actionDrawer(h.a) : orderDrawer(h.o),

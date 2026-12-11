@@ -125,7 +125,7 @@ ClassMethod Create(body As %DynamicObject) As BasketOdds.Data.Promise
                     _ "% with the purchases; arrives by " _ o.arriveBy90 _ " in 9 futures out of 10."
                 set change = {"item": (o.part), "supplier": (o.supplier), "units": (o.units), "orderBy": (o.orderOn),
                     "measured": {"effect": (effect), "value": (o.value), "arriveBy90": (o.arriveBy90)}}
-                set why = "For promised order " _ p.uid _ " (" _ p.baskets _ " " _ product _ " to " _ customer _ " by " _ $zdate(due, 3) _ ")"
+                set why = "For promised order " _ p.uid _ " (" _ $fnumber(p.baskets, ",", 0) _ " " _ ##class(BasketOdds.SCO.AnalysisContext).Name("Product", product) _ " to " _ ##class(BasketOdds.SCO.AnalysisContext).Name("Customer", customer) _ " by " _ ##class(BasketOdds.SCO.AnalysisContext).Day($zdate(due, 3)) _ ")"
                 $$$ThrowOnError(##class(BasketOdds.Engine.Actions).Decide("buy", "new", "approve", why, .a, change))
                 set uids = uids _ $select(uids = "": "", 1: ",") _ a.uid
             }
@@ -312,8 +312,8 @@ ClassMethod Issue(p As BasketOdds.Data.Promise, r As %DynamicObject, todo As %St
         "checked": ($zdate(asOf, 3)), "record": "BasketOdds_Data.PromiseCheck"}.%ToJSON()
     quit {
         "uid": (p.uid),
-        "description": ($extract("Promised order at risk: " _ $fnumber(p.baskets, ",", 0) _ " " _ p.productId _ " to " _ p.customerId
-            _ " by " _ $zdate(p.due, 3) _ ", " _ $fnumber(r.chance * 100, "", 0) _ "% chance. " _ todo, 1, 128)),
+        "description": ($extract("Promised order at risk: " _ $fnumber(p.baskets, ",", 0) _ " " _ ##class(BasketOdds.SCO.AnalysisContext).Name("Product", p.productId) _ " to " _ ##class(BasketOdds.SCO.AnalysisContext).Name("Customer", p.customerId)
+            _ " by " _ ##class(BasketOdds.SCO.AnalysisContext).Day($zdate(p.due, 3)) _ ", " _ $fnumber(r.chance * 100, "", 0) _ "% chance. " _ todo, 1, 128)),
         "triggerType": "API",
         "triggerObjectId": "BasketOdds.Engine.Promises",
         "impactedObjectType": "SalesOrder",

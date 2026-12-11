@@ -242,6 +242,9 @@ def buy_plan(snapshot, runs=300, check_runs=100, seed=20261211, base=None):
         item = inbound.get(source)
         if not item or item["kind"] != "po":
             continue
+        # A line whose ship day has passed may already be on a truck: too late to lower it.
+        if item["base"] is not None and item["base"] < as_of:
+            continue
         cut = min(item["qty"], _pct(sorted(per_run), 1 - LEVEL))
         if cut > 0:
             cuts.append({"id": source, "ref": item["ref"], "supplier": item["supplier"], "part": part,

@@ -221,6 +221,7 @@ ClassMethod Name(table As %String, uid As %String) As %String
 {
     set name = ""
     if table = "Supplier" { &sql(SELECT name INTO :name FROM SC_Data.Supplier WHERE uid = :uid) }
+    elseif table = "Customer" { &sql(SELECT name INTO :name FROM SC_Data.Customer WHERE uid = :uid) }
     else { &sql(SELECT name INTO :name FROM SC_Data.Product WHERE uid = :uid) }
     quit $select(name '= "": name, 1: uid)
 }
