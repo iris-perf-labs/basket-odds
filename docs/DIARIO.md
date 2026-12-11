@@ -1974,3 +1974,10 @@ imagem e roteiro antigos). Corrigido:
 - Smoke confere o demo.json. README: roteiro de 2 minutos da tela atual, contagens do smoke e a
   versao do Compose testada.
 No servidor: simulacao nova (6 cortes), 10 checks e smoke OK, 14 issues e 42 opcoes.
+
+Build do zero da rodada 14: a primeira tentativa parou dentro do instalador. O check das analises
+pedia de novo toda analise sem opcoes, inclusive as que o SCO ainda estava rodando numa instalacao
+nova, e o SCO recusa (400). Agora so pede de novo a analise terminada sem opcoes. O script de build
+passou a parar quando o build falha, em vez de seguir com a imagem velha. Segunda tentativa: tudo
+verde. As tres imagens do README foram refeitas com a tela atual (Today, simulador, umidade com a
+zona aberta).
