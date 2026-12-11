@@ -102,12 +102,22 @@ ClassMethod Decide(body As %DynamicObject) As %DynamicObject
     quit ..One(action.uid)
 }
 
-/// Starts the demo day over: every decision that can be undone is undone, newest first, with
-/// the same rules and records as one undo (nothing is deleted; History keeps both).
+/// Starts the demo day over: every order promised on the demo day is cancelled (with the
+/// purchases approved with it), then every decision that can be undone is undone, newest first,
+/// with the same rules and records as one undo (nothing is deleted; History keeps both).
 ClassMethod ResetDemo(body As %DynamicObject) As %DynamicObject
 {
     set note = $select($isobject(body) && (body.note '= ""): body.note, 1: "Demo day started over")
-    set done = 0, kept = []
+    set done = 0, kept = [], promises = 0
+    set rs = ##class(BasketOdds.API.SQL).Run("SELECT uid FROM BasketOdds_Data.Promise WHERE status NOT IN ('cancelled', 'shipped') ORDER BY ID DESC")
+    while rs.%Next() {
+        try {
+            do ##class(BasketOdds.Engine.Promises).Cancel(rs.uid, note)
+            set promises = promises + 1
+        } catch ex {
+            do kept.%Push({"uid": (rs.uid), "why": ($select(ex.%IsA("BasketOdds.API.Error"): ex.Name, 1: ex.DisplayString()))})
+        }
+    }
     set rs = ##class(BasketOdds.API.SQL).Run("SELECT uid FROM BasketOdds_Data.Action WHERE status IN ('approved', 'rejected', 'done') ORDER BY ID DESC")
     while rs.%Next() {
         try {
@@ -118,7 +128,7 @@ ClassMethod ResetDemo(body As %DynamicObject) As %DynamicObject
             do kept.%Push({"uid": (rs.uid), "why": ($select(ex.%IsA("BasketOdds.API.Error"): ex.Name, 1: ex.DisplayString()))})
         }
     }
-    quit {"undone": (done), "kept": (kept)}
+    quit {"undone": (done), "promisesCancelled": (promises), "kept": (kept)}
 }
 
 ClassMethod Undo(uid As %String, body As %DynamicObject) As %DynamicObject

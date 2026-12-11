@@ -75,8 +75,13 @@ ClassMethod Run() As %Status
             set a = ##class(BasketOdds.Data.Action).UidIndexOpen($piece(again.purchases, ",", i))
             set:a.status'="cancelled" errors = errors _ $listbuild("purchase " _ a.uid _ " of a cancelled promise is " _ a.status)
         }
+        // Starting the demo day over cancels every open promise, so the next visitor starts clean.
+        set r = ##class(BasketOdds.API.Actions).ResetDemo({"note": "installer check"})
+        set fit = ##class(BasketOdds.Data.Promise).UidIndexOpen(fit.uid)
+        set:fit.status'="cancelled" errors = errors _ $listbuild("a promise is " _ fit.status _ " after the demo reset")
+        set:r.promisesCancelled<1 errors = errors _ $listbuild("the demo reset cancelled " _ r.promisesCancelled _ " promises")
         write "Promised orders check: 20,000 PROD003 and ", $fnumber(need, ",", 0), " without purchases refused; 100 PROD003 promised as an OPEN SCO sales order; ",
-            $fnumber(need, ",", 0), " promised with ", bought, " purchase(s), at risk once they are cancelled (", $get(todo), "); cancel closes the issue and the order and cancels its purchases", !
+            $fnumber(need, ",", 0), " promised with ", bought, " purchase(s), at risk once they are cancelled (", $get(todo), "); cancel closes the issue and the order and cancels its purchases; the demo reset cancels open promises", !
     } catch ex {
         set sc = ex.AsStatus()
         set:ex.%IsA("BasketOdds.API.Error") sc = $$$ERROR($$$GeneralError, ex.HttpStatus _ " " _ ex.Name)

@@ -278,9 +278,9 @@ const CAN = !!ME.canApprove;
 /* Start the demo day over: every decision that can be undone is undone, for everyone. */
 $id("resetday").onclick = async () => {
   if (!CAN) return toast("Signed in as a viewer: reading only.");
-  if (!confirm("Start the demo day over? Every tick, call and decision that can be undone is undone for everyone. History keeps both.")) return;
+  if (!confirm("Start the demo day over? Every tick, call and decision that can be undone is undone, and every promised order is cancelled, for everyone. History keeps both.")) return;
   busyApp(true);
-  try { const r = await call("/demo/reset", { note: "Demo day started over" }); refresh(() => toast(`Day started over: ${r.undone} undone${r.kept.length ? `, ${r.kept.length} kept (SCO already acted on them)` : ""}.`)); }
+  try { const r = await call("/demo/reset", { note: "Demo day started over" }); refresh(() => toast(`Day started over: ${r.undone} undone${r.promisesCancelled ? `, ${r.promisesCancelled} promised order${r.promisesCancelled === 1 ? "" : "s"} cancelled` : ""}${r.kept.length ? `, ${r.kept.length} kept (SCO already acted on them)` : ""}.`)); }
   catch (e) { busyApp(false); toast(e.message); }
 };
 $id("tourlink").onclick = () => tourAgain();
@@ -862,7 +862,7 @@ function todayTasks(F) {
       title: ao.length ? `Decide ${what.join(", ")}` : "Purchase decisions",
       sub: "Only you can approve them. Each one shows the baskets it saves or the money it keeps.",
       tick: null, tickLabel: ao.length ? "Review" : null, effect: "Each approval or rejection goes to History with your name",
-      tech: ["GET /actions", "POST /actions buy, expedite, reduce"], open: () => { KEEP.apprOpen = true; const ap = document.querySelector(".appr"); if (ap) { ap.open = true; ap.scrollIntoView({ behavior: "smooth", block: "start" }); } } });
+      tech: ["GET /actions", "POST /actions buy, expedite, reduce"], open: () => { KEEP.apprOpen = true; const ap = document.querySelector(".appr"); if (ap) { ap.open = true; ap.scrollIntoView({ behavior: "smooth", block: "start" }); } if (ao.length) openItem(ao[0]); } });
   }
   // At the same hour, a humidity deadline goes first: it is the one that cannot wait.
   return T.sort((a, b) => a.time.localeCompare(b.time) || (!!b.hum - !!a.hum));

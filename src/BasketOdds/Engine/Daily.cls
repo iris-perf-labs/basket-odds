@@ -26,7 +26,7 @@ ClassMethod DemoDayOver() As %Status
     set sc = $$$OK
     try {
         set r = ##class(BasketOdds.API.Actions).ResetDemo({"note": "Demo day started over by the daily task"})
-        write "Demo reset: ", r.undone, " decisions undone, ", r.kept.%Size(), " kept", !
+        write "Demo reset: ", r.promisesCancelled, " promised orders cancelled, ", r.undone, " decisions undone, ", r.kept.%Size(), " kept", !
     } catch ex {
         set sc = ex.AsStatus()
     }

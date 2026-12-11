@@ -36,7 +36,7 @@ XData Routes [ MimeType = application/json ]
   "GET /actions/:uid": {"tag": "Decisions", "summary": "One decision with its status history and its field history (who changed what, when).", "uid": "BO-BUY-00001", "answers": [200, 404]},
   "POST /actions/:uid/cancel": {"tag": "Decisions", "planner": true, "summary": "Cancel an approved decision.", "uid": "BO-BUY-00001", "body": {"note": "Supplier cannot deliver"}, "answers": [200, 400, 403, 404, 409]},
   "POST /actions/:uid/undo": {"tag": "Decisions", "planner": true, "summary": "Undo a decision with a new record: an approval is cancelled, a rejection withdrawn.", "uid": "BO-BUY-00001", "body": {"note": "Approved by mistake"}, "answers": [200, 400, 403, 404, 409]},
-  "POST /demo/reset": {"tag": "Decisions", "planner": true, "summary": "Start the demo day over: every decision that can still be undone is undone, newest first, with the same records as one undo. Decisions SCO already acted on stay, with the reason.", "body": {"note": "Demo day started over"}, "answers": [200, 403]}
+  "POST /demo/reset": {"tag": "Decisions", "planner": true, "summary": "Start the demo day over: every open promised order is cancelled with its purchases, every decision that can still be undone is undone, newest first, with the same records as one undo. Decisions SCO already acted on stay, with the reason.", "body": {"note": "Demo day started over"}, "answers": [200, 403]}
 }
 }
 
