@@ -395,7 +395,7 @@ function items() {
 function buyItem(b) {
   const due = days(AS, b.orderBy);
   /* Several purchases of one item share one shortfall: each line says so, with the others. */
-  const sib = D.buy.buy.filter(x => x.item === b.item && buyKey(x) !== buyKey(b));
+  const sib = D.buy.buy.filter(x => x.item === b.item && x.orderBy === b.orderBy && buyKey(x) !== buyKey(b));
   const need = sib.length ? `with ${sib.map(x => n0(x.units) + " from " + sup(x.supplier)).join(" and ")}, it covers the shortfall; nothing else arrives in time` : "nothing else arrives in time";
   const from = onOrAfter(b.neededFrom) > b.arriveBy ? onOrAfter(b.neededFrom) : b.arriveBy;
   return { key: buyKey(b), group: "sup", posts: [{ kind: "buy", ref: b.item + "|" + b.purchase }], done: decisions[buyKey(b)], kind: "buy", icon: "buy", tone: due <= 0 ? "crit" : due <= 2 ? "serious" : "info", buy: b, safe: false,
@@ -770,6 +770,12 @@ function dayFacts() {
     baskets: sum(ok, o => o.baskets), okLate: ok.filter(o => o.late).length, lateAll: WAVE.orders.filter(o => o.late).length, lots: sum(WAVE.parts, p => p.lots.length) + dockRows().length };
 }
 const plural = (n, one, many) => `${n0(n)} ${n === 1 ? one : many}`;
+/* Late, due and here add up to the deliveries at the dock: a received one counts once, as here. The line and its drawer use this one count. */
+function dockCount(F) {
+  const gotIt = x => !!decisions["task:" + taskRef("receive:" + x.shipment)] || isHere(x.shipment), open = F.dock.filter(x => !gotIt(x)), nHere = F.dock.length - open.length;
+  const nLate = open.filter(x => x.daysLate > 0 || (x.committed && String(x.committed).slice(0, 10) < NEXTWORK)).length;
+  return { nHere, parts: [nLate ? `${nLate} late` : "", open.length > nLate ? `${open.length - nLate} due by ${dayName(NEXTWORK)}` : ""].filter(Boolean) };
+}
 /* The list. Each task: time, title, what it is about, what its box writes and what opens. */
 function todayTasks(F) {
   F = F || dayFacts();
@@ -777,9 +783,7 @@ function todayTasks(F) {
   const task = (w, o) => ({ key: "task:" + taskRef(w), done: decisions["task:" + taskRef(w)], tick: { kind: "task", ref: taskRef(w) }, effect: "Tick: saved for everyone, with your name, in History", ...o });
   if (F.dock.length) {
     const bySup = Object.values(F.arrW.reduce((m, a) => { const k = m[a.supplier] || (m[a.supplier] = { s: a.supplier, u: 0, n: new Set() }); k.u += a.units; k.n.add(a.shipment); return m; }, {})).sort((a, b) => b.u - a.u);
-    /* Late, due and here add up to the deliveries in the title: a received one counts once, as here. */
-    const gotIt = x => !!decisions["task:" + taskRef("receive:" + x.shipment)] || isHere(x.shipment), open = F.dock.filter(x => !gotIt(x)), nHere = F.dock.length - open.length;
-    const nLate = open.filter(x => x.daysLate > 0 || (x.committed && String(x.committed).slice(0, 10) < NEXTWORK)).length, parts = [nLate ? `${nLate} late` : "", open.length > nLate ? `${open.length - nLate} due by ${DAY}` : ""].filter(Boolean);
+    const { parts, nHere } = dockCount(F);
     T.push(task("receive", { time: "07:30", title: `Receive ${plural(F.dock.length, "delivery", "deliveries")} at the dock`,
       sub: (F.arrShip.length ? `${F.arrShip.length} of them bring the ${esc(F.waitItems.map(part).join(", "))} for the ${F.wait.length} waiting orders. ` : "") + (parts.length ? parts.join(", ") + "." : "All here.") + (nHere && parts.length ? ` ${nHere} already here.` : ""),
       bySup,
@@ -977,7 +981,7 @@ function printDay(T, F, detailed) {
 /* The dock: what is due, the deliveries the waiting orders need first. */
 function dockDrawer(F) {
   const need = new Set(F.arrW.map(a => a.shipment)), d = decisions["task:" + taskRef("receive")];
-  openDrawer(`${dhead(chip(F.arrW.length ? "warn" : "info", (n => [n ? n + " late" : "", F.dock.length > n ? (F.dock.length - n) + " due by " + DOW[dt(NEXTWORK).getDay()] : ""].filter(Boolean).join(", "))(F.dock.filter(x => x.daysLate > 0).length)), "Receive at the dock", F.arrW.length ? `${F.arrW.length} of them bring the ${F.waitItems.map(part).join(", ")} that ${F.wait.length} store orders wait for.` : "")}
+  openDrawer(`${dhead(chip(F.arrW.length ? "warn" : "info", (c => [...c.parts, c.nHere ? c.nHere + " here" : ""].filter(Boolean).join(", ") || "All here")(dockCount(F))), "Receive at the dock", F.arrW.length ? `${F.arrW.length} of them bring the ${F.waitItems.map(part).join(", ")} that ${F.wait.length} store orders wait for.` : "")}
     <div class="db">${explain("Receive each delivery in SCO as usual: the next morning's run reads the new stock. One that does not come: open it and log the call, the new day goes to the delivery in SCO. <b>Late</b> means past the day the supplier committed to, as in the on-time KPI; a delivery past its expected day but not its committed day is not late yet.")}
     <div class="inbox">${F.dock.map(x => (rc => `<div class="row" data-ship="${esc(x.shipment)}">${icon("truck", need.has(x.shipment) ? "warn" : "info")}<div><div class="t">${esc(sup(x.supplier))}: ${esc(shipWhat(x))}</div><div class="s">${need.has(x.shipment) ? "<b>Needed for the waiting orders.</b> " : ""}${esc(shipPOs(x) || "shipment " + short(x.shipment))}, ${n0(shipUnits(x))} units, ${rc ? `committed ${fd(x.committed)}, received` : x.daysLate ? `committed ${fd(x.committed)}, not here` : (x.eta || x.committed) < AS ? `expected ${fd(x.eta || x.committed)}, not here; committed ${fd(x.committed)}` : "expected " + fd(x.eta || x.committed)}${x.lastCall ? ". Called" + (x.lastCall.eta ? ", new ETA " + fd(x.lastCall.eta) : "") : ""}</div></div><div class="impact"><b>${rc ? DOW[dt(NEXTWORK).getDay()] : x.daysLate ? x.daysLate + " d" : fd(x.eta || x.committed)}</b><span>${rc ? "received" : x.daysLate ? "late by " + DOW[dt(NEXTWORK).getDay()] : (x.eta || x.committed) < AS ? "expected, not here" : "expected"}</span></div>${(r => r ? `<button class="chip good rcvd" data-unrcv="${esc(r.uid)}" title="Not here after all? Click to undo"${DIS}>Here, ${esc(r.at)} <span class="note">undo</span></button>` : d ? "" : `<button class="btn sm" data-rcv="${esc(x.shipment)}"${DIS}>Here</button>`)(rc)}</div>`)(decisions["task:" + taskRef("receive:" + x.shipment)])).join("")}</div></div>
     <div class="df">${d ? `<div class="result">${doneTxt(d)}</div>` : `<div class="acts"><button class="btn pri" id="rcv"${DIS}>All received: tick it off</button></div>`}</div>`, dr => {
