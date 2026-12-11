@@ -1870,3 +1870,14 @@ cobertura no dia em que ela chega e diz que as cestas antes disso saem quando el
 vence "Mon 10:00", nao "Today"; o card do pipeline diz quando a contagem foi feita; o History mostra
 "the demo reset" no lugar da conta tecnica e "yesterday at" tambem na coluna When; o aviso
 compartilhado fala "by someone else or by you" e fecha num parentese so.
+
+O que faltava e dava para fazer sem depender de ninguem. As senhas deixaram de ser argumentos de
+build e viraram secrets do BuildKit: o instalador le as duas so durante a montagem, e nada fica na
+imagem nem no historico dela (conferido com docker history). A tarefa diaria pode recomecar o dia
+da demo antes de tudo, para a demo online: desfaz as decisoes, devolve os lotes as zonas e so
+entao le o clima de novo. Fica desligado por padrao, para quem roda o Docker na propria maquina nao
+perder o que decidiu; liga com BasketOdds.Config.SetDemoReset(1). O check de desfazer ganhou o caso
+do surto apagado com lotes movidos, e o "deliver sooner" diz na linha por que vale a ligacao.
+Telefone do fornecedor: os dados do concurso nao tem contato nem telefone (6 fornecedores e 3
+transportadoras, todos vazios), entao nao inventamos; a tela continua dizendo que o SCO nao tem.
+Build do zero com todos os checks e o smoke OK.
