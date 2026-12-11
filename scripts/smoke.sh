@@ -1,10 +1,11 @@
 #!/bin/sh
 # Smoke test: run it after "docker compose up -d". It says OK, or which check failed.
-# Reads the passwords from .env. Writes nothing: the write checks are all refusals.
+# Reads the passwords from .env when there is one, else the public demo password.
+# Writes nothing: the write checks are all refusals.
 #   sh scripts/smoke.sh            (uses WEB_PORT from .env, default 52773)
 cd "$(dirname "$0")/.." || exit 1
-[ -f .env ] || { echo "FAIL: no .env (copy .env.example to .env and build first)"; exit 1; }
-set -a; . ./.env; set +a
+if [ -f .env ]; then set -a; . ./.env; set +a; fi
+BO_DEMO_PASSWORD=${BO_DEMO_PASSWORD:-holiday-demo}
 BASE="http://localhost:${WEB_PORT:-52773}/api/basketodds/v1"
 FAILS=0
 
@@ -23,7 +24,7 @@ echo "Basket Odds smoke test against $BASE"
 i=0
 until curl -s -m 10 -u "viewer:$BO_DEMO_PASSWORD" "$BASE/status" | grep -q '"ready":true'; do
     code=$(curl -s -o /dev/null -w '%{http_code}' -m 10 -u "viewer:$BO_DEMO_PASSWORD" "$BASE/status")
-    [ "$code" = 401 ] && { echo "FAIL  the password in .env is not the one the image was built with: run docker compose build again"; exit 1; }
+    [ "$code" = 401 ] && { echo "FAIL  the demo password (.env, or holiday-demo without one) is not the one the image was built with: run docker compose build again"; exit 1; }
     i=$((i + 1))
     [ $i -gt 30 ] && { echo "FAIL  not ready after 5 minutes: $(curl -s -m 10 -u "viewer:$BO_DEMO_PASSWORD" "$BASE/status")"; exit 1; }
     echo "      waiting for the app to be ready..."; sleep 10

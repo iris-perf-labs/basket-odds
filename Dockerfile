@@ -16,13 +16,14 @@ COPY --chown=irisowner:irisowner src src
 RUN mkdir -p inbox/weather/archive
 COPY --chown=irisowner:irisowner iris.script iris.script
 # Passwords come from .env (see .env.example) as build secrets: they are read only during this
-# step and never stored in the image or its history. The installer refuses to build without them.
+# step and never stored in the image history. Both are optional: without them the demo users get
+# the public demo password and the admin users a random one (see Setup.Installer Users).
 # Fixed memory: by default IRIS takes 25% of the host RAM for its cache,
 # which is far more than this dataset needs and hurts small machines.
-RUN --mount=type=secret,id=bo_admin_password,required=true,mode=0444 \
-    --mount=type=secret,id=bo_demo_password,required=true,mode=0444 \
+RUN --mount=type=secret,id=bo_admin_password,required=false,mode=0444 \
+    --mount=type=secret,id=bo_demo_password,required=false,mode=0444 \
     sed -i -e 's/^globals=.*/globals=0,0,512,0,0,0/' -e 's/^routines=.*/routines=128/' /usr/irissys/iris.cpf \
  && grep -E '^(globals|routines)=' /usr/irissys/iris.cpf \
  && iris start IRIS \
- && BO_ADMIN_PASSWORD="$(cat /run/secrets/bo_admin_password)" BO_DEMO_PASSWORD="$(cat /run/secrets/bo_demo_password)" iris session IRIS < iris.script \
+ && BO_ADMIN_PASSWORD="$(cat /run/secrets/bo_admin_password 2>/dev/null)" BO_DEMO_PASSWORD="$(cat /run/secrets/bo_demo_password 2>/dev/null)" iris session IRIS < iris.script \
  && iris stop IRIS quietly

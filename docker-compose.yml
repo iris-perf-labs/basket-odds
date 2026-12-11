@@ -22,7 +22,7 @@ services:
         max-file: "3"
     environment:
       # Only for the healthcheck below, which calls the API as the read-only demo user.
-      BO_DEMO_PASSWORD: ${BO_DEMO_PASSWORD}
+      BO_DEMO_PASSWORD: ${BO_DEMO_PASSWORD:-holiday-demo}
     healthcheck:
       # Healthy only when our API answers ready, not when the container merely runs.
       test: ["CMD-SHELL", "curl -fsS -m 10 -u \"viewer:$$BO_DEMO_PASSWORD\" http://localhost:52773/api/basketodds/v1/status | grep -q '\"ready\":true'"]
@@ -37,7 +37,8 @@ services:
       - "127.0.0.1:${SUPERSERVER_PORT:-1972}:1972"
 
 secrets:
-  # Read from .env (copy .env.example to .env and set both before the first build).
+  # Read from .env when it exists (see .env.example). Both optional: without them the demo
+  # users get the public demo password and the admin users a random one.
   bo_admin_password:
     environment: BO_ADMIN_PASSWORD
   bo_demo_password:

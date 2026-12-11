@@ -424,6 +424,8 @@ body.busyapp #main, body.busyapp #drawerWrap { pointer-events: none; opacity: .6
 .signin { width: min(400px, 100%); padding: 24px; display: grid; gap: 14px; }
 .signin .logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; }
 .signin .logo svg { width: 28px; height: 28px; }
+.signin .demo { display: grid; gap: 6px; padding: 10px 12px; border: 1px dashed var(--brand); border-radius: 10px; background: color-mix(in srgb, var(--brand) 7%, transparent); }
+.signin .demo .acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .bad { color: var(--crit-ink); margin: 0; }
 .loading { padding: 40px 20px; color: var(--ink2); }
 .loading b { display: block; color: var(--ink); font-size: 16px; margin-bottom: 4px; }

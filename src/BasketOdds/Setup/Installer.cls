@@ -19,7 +19,7 @@ ClassMethod Run(dataDir As %String, fromPackage As %Boolean = 0) As %Status
         $$$ThrowOnError(##class(BasketOdds.Setup.KPIs).Check())
         $$$ThrowOnError(..WebApp())
         $$$ThrowOnError(..PagesApp(dataDir))
-        $$$ThrowOnError(..Users('fromPackage))
+        $$$ThrowOnError(..Users('fromPackage, ##class(%File).ParentDirectoryName(##class(%File).NormalizeDirectory(dataDir))))
         $$$ThrowOnError(##class(BasketOdds.Setup.LotsCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Humidity.Assess).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.HumidityCheck).Run())
@@ -200,15 +200,32 @@ ClassMethod WebApp() As %Status
     quit $$$OK
 }
 
-/// Demo users and passwords. No default password survives the build: SuperUser, _SYSTEM and
-/// Admin get BO_ADMIN_PASSWORD; the demo users sam (planner, approves) and viewer (reads only)
-/// get BO_DEMO_PASSWORD. Both come from .env through the build, never from git.
+/// The demo users' password when .env sets none. It is public on purpose: the sign-in page offers it,
+/// so a visitor or a judge signs in with one click. The demo users never reach the Management Portal.
+Parameter DEMOPASSWORD = "holiday-demo";
+
+/// Demo users and passwords. No factory password survives the build: SuperUser, _SYSTEM and
+/// Admin get BO_ADMIN_PASSWORD, or a random one written to admin-password.txt in the app folder
+/// (read it with docker exec); the demo users sam (planner, approves) and viewer (reads only)
+/// get BO_DEMO_PASSWORD, or DEMOPASSWORD. Both come from .env through the build, never from git.
+/// With demo users the sign-in page gets demo.json, which offers them with their password.
 /// From the IPM package (replaceDefaults = 0) the instance keeps its passwords; demo users
 /// are created only when BO_DEMO_PASSWORD is set.
-ClassMethod Users(replaceDefaults As %Boolean = 1) As %Status
+ClassMethod Users(replaceDefaults As %Boolean = 1, root As %String = "") As %Status
 {
     set admin = $system.Util.GetEnviron("BO_ADMIN_PASSWORD")
-    set demo = $system.Util.GetEnviron("BO_DEMO_PASSWORD")
+    set demo = $system.Util.GetEnviron("BO_DEMO_PASSWORD"), adminFile = ""
+    if replaceDefaults && (demo = "") set demo = ..#DEMOPASSWORD
+    if replaceDefaults && (admin = "") {
+        set admin = $translate($system.Encryption.Base64Encode($system.Encryption.GenCryptRand(12)), "+/=", "kpq")
+        if root '= "" {
+            set adminFile = ##class(%File).NormalizeDirectory(root) _ "admin-password.txt"
+            set f = ##class(%Stream.FileCharacter).%New()
+            $$$ThrowOnError(f.LinkToFile(adminFile))
+            do f.WriteLine(admin)
+            $$$ThrowOnError(f.%Save())
+        }
+    }
     if 'replaceDefaults {
         set admin = ""
         if demo = "" write "Users: no BO_DEMO_PASSWORD, demo users not created; sign in with your own account", !
@@ -267,6 +284,16 @@ ClassMethod Users(replaceDefaults As %Boolean = 1) As %Status
     }
     if rs.%SQLCODE < 0 quit $$$ERROR($$$GeneralError, "Grant failed: " _ rs.%Message)
     write "Users: roles ready", $select(demo '= "": "; sam (approves), viewer (reads only)", 1: ""), $select(admin '= "": "; default passwords replaced", 1: ""), !
+    if adminFile '= "" write "Users: no BO_ADMIN_PASSWORD, a random one is in ", adminFile, " (docker exec basket-odds cat ", adminFile, ")", !
+    // The sign-in page offers the demo users: they are there for visitors, so their password is public.
+    if (demo '= "") && (root '= "") {
+        set hint = {"users": [{"user": "sam", "role": "plans and approves"}, {"user": "viewer", "role": "reads only"}], "password": (demo)}
+        set f = ##class(%Stream.FileCharacter).%New()
+        $$$ThrowOnError(f.LinkToFile(##class(%File).NormalizeDirectory(root) _ "src/web/app/demo.json"))
+        do f.Write(hint.%ToJSON())
+        $$$ThrowOnError(f.%Save())
+        write "Users: the sign-in page offers sam and viewer (src/web/app/demo.json)", !
+    }
     quit $$$OK
 }
 

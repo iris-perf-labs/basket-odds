@@ -5,3 +5,6 @@ data/bom/
 .DS_Store
 __pycache__/
 .env
+# Written by the build
+src/web/app/demo.json
+admin-password.txt
