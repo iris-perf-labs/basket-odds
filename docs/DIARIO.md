@@ -1813,3 +1813,15 @@ mesmo usuario, o Today avisa quando ha decisoes feitas em outro navegador e ofer
 dia. O tour de 2 minutos voltou: ao esconder, ficava escondido para sempre. Agora toda visita
 nova abre com a barra do tour; esconder vale so para a aba aberta, e o rodape tem o link para
 reabrir.
+
+Revisao da rodada 7 (Sam 7/10; jurado 9, 7, 7, 9, 7) e correcao dos numeros que nao batiam.
+O surto de umidade conta os mesmos lotes em toda tela: os que vencem ate segunda vao para a
+baixa e o painel diz quantos sao. O valor do card de estoque diz que e estoque a custo, e o card
+de pedidos vencidos cita o 82 do KPI do SCO na sexta ao lado do 127 de segunda. As horas saem no
+relogio de quem le, num formato so ("21:06", "yesterday 23:53"), em vez do relogio do servidor.
+A linha de baixa diz que os lotes baixados no SCO continuam na prateleira para puxar. O filtro
+de peca faltando some quando o pedido ja esta na lista de separacao. Datas de outro ano mostram
+o ano (um lote "Dec 5" do ano que vem nao parece vencido). A entrega recebida entra na lista de
+separacao como linha da doca, com o PO. A marcacao de umidade guarda o que a previsao mediu, nao
+repete a acao. A API /lots/next continua contando os dias a partir do dia dos dados quando o
+asOf nao vem; a tela pede o dia de embarque e mostra a URL com o asOf.

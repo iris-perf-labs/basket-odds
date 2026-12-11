@@ -436,7 +436,8 @@ ClassMethod FromSuggestion(kind As %String, ref As %String, supplierGiven As %Bo
         set spell = ##class(BasketOdds.Data.HumiditySpell).UidIndexOpen(ref)
         if $isobject(spell) {
             set found = 1, a.units = spell.units
-            set a.effect = spell.action
+            // What the forecast measured for the spell when Sam decided, not the advice again (the lot count is the app's, by the day on screen).
+            set a.effect = "Measured: up to " _ spell.peakHumidity _ "% humidity, " _ spell.hours _ " h above " _ spell.warnAbove _ "%, against the " _ spell.criticalAbove _ "% action limit for " _ $zconvert(spell.limitCategory, "L") _ "."
         }
     }
     if 'found {
