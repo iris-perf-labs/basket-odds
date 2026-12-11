@@ -1954,3 +1954,23 @@ SCO em duvida. Corrigido:
   pedidos aceitos e pode diferir da estimativa da pagina.
 - demo.json sempre existe ({"users": []} sem contas publicas), entao a tela de login nao da 404.
 - README: as opcoes ficam numa classe interna do SCO, que pode mudar numa versao nova.
+
+Revisao completa, de ponta a ponta (rodada 14): Sam 8,5/10, o dia inteiro fecha em 10 de 10 linhas
+e os numeros batem entre as telas; jurado 9, 7, 8, 9, 8 (Clarity caiu porque leu o README, com
+imagem e roteiro antigos). Corrigido:
+- SCO: na umidade, o estoque so conta como em jogo acima do limite de agir, e a opcao recomendada
+  nunca custa mais que outra (um surto so de atencao recomendava a opcao mais cara). Datas como
+  "Wed Dec 23" e nomes no lugar dos codigos, tambem na descricao das issues de fornecedor e nas
+  notas da promessa. A opcao de nao fazer nada diz quantos lotes vencem ate segunda e vao para a
+  baixa (o app lista 60, o SCO 63). A compra igual em varias issues diz que e a mesma. O check
+  confere o custo contra o estoque exposto que ele mesmo le, recusa datas ISO e recomendacao mais
+  cara na umidade.
+- History em ordem de hora real (a promessa usava outro formato), todas as linhas de uma vez, e
+  depois de um 409 relê os dados em vez de ficar com o status velho.
+- Cortes de compra so em linhas cujo dia de embarque ainda nao passou.
+- O tour devolve o "Show how it works" ao que era. O card de vencidos diz "14 pulled" depois da
+  retirada, a faixa da semana diz "all here" depois de receber tudo, Purchases diz quantas compras
+  foram aprovadas desde o plano da manha.
+- Smoke confere o demo.json. README: roteiro de 2 minutos da tela atual, contagens do smoke e a
+  versao do Compose testada.
+No servidor: simulacao nova (6 cortes), 10 checks e smoke OK, 14 issues e 42 opcoes.
