@@ -1981,3 +1981,21 @@ nova, e o SCO recusa (400). Agora so pede de novo a analise terminada sem opcoes
 passou a parar quando o build falha, em vez de seguir com a imagem velha. Segunda tentativa: tudo
 verde. As tres imagens do README foram refeitas com a tela atual (Today, simulador, umidade com a
 zona aberta).
+
+Rodada 15: Sam 8,5/10, o dia inteiro fecha e os numeros batem entre as telas; jurado 9, 8, 8, 9, 8
+(Clarity voltou a 8 com as imagens novas). Corrigido:
+- Simulador: depois de aprovar as compras da manha, a pagina dizia "compre para 332 cestas" e o
+  painel dizia "nao precisa". A conta da pagina nao enxerga as compras aprovadas; agora, quando o
+  servidor diz que a encomenda fecha sem comprar, a pagina segue o servidor.
+- Cancelar uma promessa cancela as compras aprovadas junto com ela, cada uma com sua linha no
+  historico. O check de promessas confere isso e passou a contar so as encomendas que ele mesmo
+  escreve (as do Sam ficavam e quebravam a conta).
+- Cortes so em linhas que embarcam a partir do proximo dia util: as de sabado e domingo nao dao
+  mais tempo de ligar.
+- A issue de umidade no SCO diz quantos lotes vao antes para a baixa (o SCO conta 63, o app lista
+  60). Texto das opcoes: "1 of them expires", e o ganho de segurar a data vale "if the supplier
+  keeps the date".
+- Login: o formulario envia por POST se o script ainda nao carregou, entao a senha nunca vai na URL.
+- README: cada tarefa diz onde aparece no app; a tarefa 4 cita o KPI StockNotStoreReady.
+Ficam: telefone do fornecedor (o SCO nao tem); o reset do dia nao desfaz promessas.
+
