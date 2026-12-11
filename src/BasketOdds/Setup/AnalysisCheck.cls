@@ -31,9 +31,11 @@ ClassMethod Run() As %Status
             set:(f.kind="humidity")&&($zconvert(f.risk, "L")="critical") count("critical") = $get(count("critical")) + 1
             set n = n + 1
             // SCO analyses a new issue by itself and Upsert asks again when the
-            // numbers change; ask here only for an issue with no analysis yet, or one from
-            // before the analysis saved its options.
-            continue:($list(..Latest(rs.ID), 1)'="")&&((f.kind="other")||..HasOptions(rs.ID))
+            // numbers change; ask here only for an issue with no analysis yet, or one that
+            // finished before the analysis saved its options. One still queued or running is
+            // left alone: SCO refuses a second one, and WaitAll waits for it.
+            set last = $list(..Latest(rs.ID), 1)
+            continue:(last'="")&&((f.kind="other")||(last'=##class(SC.Core.Data.Internal.IssueAnalysis).#STATUSCOMPLETED)||..HasOptions(rs.ID))
             $$$ThrowOnError(##class(BasketOdds.SCO.Issues).Analyse(rs.uid, item))
         }
         if n = 0 { $$$ThrowStatus($$$ERROR($$$GeneralError, "No open Basket Odds issue names " _ item)) }
