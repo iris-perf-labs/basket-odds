@@ -3,6 +3,8 @@ services:
     build:
       context: .
       # Build secrets, not build args: the passwords never land in the image or its history.
+      args:
+        BO_DEMO_PUBLIC: ${BO_DEMO_PUBLIC:-0}
       secrets:
         - bo_admin_password
         - bo_demo_password

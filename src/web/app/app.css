@@ -225,7 +225,7 @@ tbody tr.click:hover td { background: var(--hover); }
 .ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 .ctl { display: grid; gap: 14px; }
 .field { display: grid; gap: 5px; font-size: 13px; color: var(--ink2); font-weight: 500; }
-.field input[type=number], .field input[type=date], .field select, .field input[type=text] { border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; background: var(--panel); font-size: 15px; color: var(--ink); width: 100%; }
+.field input[type=number], .field input[type=date], .field select, .field input[type=text], .field input[type=password], .field input:not([type]) { border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; background: var(--panel); font-size: 15px; color: var(--ink); width: 100%; }
 .field input[type=range] { width: 100%; accent-color: var(--brand); }
 .stepq { display: grid; grid-template-columns: auto auto minmax(70px, 1fr) auto auto; gap: 6px; align-items: center; }
 .stepq button { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 8px; height: 38px; padding: 0 10px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }

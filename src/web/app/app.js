@@ -116,7 +116,7 @@ $id("signin").addEventListener("submit", async e => {
 fetch("demo.json", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(d => {
   if (!d || !d.password || !Array.isArray(d.users)) return;
   const box = $id("demoUsers");
-  box.innerHTML = `<b>Demo accounts</b><span class="note">Click one to fill in the user and the password, then Sign in.</span><div class="acts">${d.users.map(u => `<button type="button" class="btn sm" data-demo="${String(u.user).replace(/[<>&"]/g, "")}">${String(u.user).replace(/[<>&"]/g, "")}<span class="note">, ${String(u.role || "").replace(/[<>&"]/g, "")}</span></button>`).join("")}</div>`;
+  box.innerHTML = `<b>Demo accounts</b><span class="note">Click one to fill in the user and the password, then Sign in.</span><div class="acts">${d.users.map(u => `<button type="button" class="btn sm" data-demo="${String(u.user).replace(/[<>&"]/g, "")}">${String(u.user).replace(/[<>&"]/g, "")}${u.role ? " (" + String(u.role).replace(/[<>&"]/g, "") + ")" : ""}</button>`).join("")}</div>`;
   box.querySelectorAll("[data-demo]").forEach(b => b.onclick = () => { $id("user").value = b.dataset.demo; $id("password").value = d.password; $id("message").hidden = true; $id("go").focus(); });
   box.hidden = false;
 }).catch(() => {});
@@ -366,7 +366,7 @@ function rushItem(x) {
     skip: `${n0(x.gainBaskets)} baskets ship late.`,
     impact: "+" + n0(x.gainBaskets), impactL: "baskets on time", due: "this week", okLabel: "Approve",
     stats: [["Gain", "+" + n0(x.gainBaskets), "baskets on time"], ["Units", n0(x.units), part(x.item)], ["Purchase order", ref || "-", sup(x.supplier)], [f.onTruck ? "Committed" : "Ships", f.due ? fd(f.due) : "-", f.onTruck ? (f.eta ? "expected " + fd(f.eta) : "on a truck") : "the ship date on the order"]],
-    why: [`Call ${sup(x.supplier)} about ${ref} and ask for ${f.onTruck ? (f.daysLate > 0 ? `delivery on ${fd(NEXTWORK)}, the first working day: it was committed for ${fd(f.committed)}` : `delivery by ${fd(f.committed)}, the day they committed to, or earlier`) : `it to ship by ${fd(f.due)}, the ship date on the order, or earlier`}.`, "The same simulations run twice: as things are, and with this line arriving on its promised day. The gain is the difference.", "It costs nothing extra: the line is already bought.", "Lines with a gain under 10 baskets stay in Purchases."],
+    why: [`Call ${sup(x.supplier)} about ${ref} and ask for ${f.onTruck ? (f.daysLate > 0 ? `delivery on ${fd(NEXTWORK)}, the first working day: it was committed for ${fd(f.committed)}` : `delivery by ${fd(f.committed)}, the day they committed to, or earlier`) : `it to ship by ${fd(f.due)}, the ship date on the order, or earlier`}. The simulations draw ${sup(x.supplier)}'s delivery times from its history, which can run past the date on the order; "sooner" means sooner than that.`, "The same simulations run twice: as things are, and with this line arriving on its promised day. The gain is the difference.", "It costs nothing extra: the line is already bought.", "Lines with a gain under 10 baskets stay in Purchases."],
   };
 }
 function items() {
@@ -404,11 +404,11 @@ function buyItem(b) {
   const due = days(AS, b.orderBy);
   /* Several purchases of one item share one shortfall: each line says so, with the others. */
   const sib = D.buy.buy.filter(x => x.item === b.item && x.orderBy === b.orderBy && buyKey(x) !== buyKey(b));
-  const need = "nothing else arrives in time" + (sib.length ? ` (with ${sib.map(x => n0(x.units) + " from " + sup(x.supplier)).join(" and ")}, it covers the shortfall)` : "");
+  const need = sib.length ? `the order is split: ${n0(b.units)} here and ${sib.map(x => n0(x.units) + " from " + sup(x.supplier)).join(" and ")} cover the shortfall together; nothing else arrives in time` : "nothing else arrives in time";
   const lateN = INB.filter(x => x.supplier === b.supplier && x.daysLate > 0).length;
   const from = onOrAfter(b.neededFrom) > b.arriveBy ? onOrAfter(b.neededFrom) : b.arriveBy;
   return { key: buyKey(b), group: "sup", posts: [{ kind: "buy", ref: b.item + "|" + b.purchase }], done: decisions[buyKey(b)], kind: "buy", icon: "buy", tone: due <= 0 ? "crit" : due <= 2 ? "serious" : "info", buy: b, safe: false,
-    title: `Order ${n0(b.units)} ${part(b.item)}`, sub: `From ${sup(b.supplier)}, arrives by ${fd(b.arriveBy)}. Why: baskets due from ${fd(onOrAfter(b.neededFrom))} need it, and ${need}.`,
+    title: `Order ${n0(b.units)} ${part(b.item)}`, sub: `From ${sup(b.supplier)}, arrives by ${fd(b.arriveBy)}. Why: baskets due from ${fd(onOrAfter(b.neededFrom))} need it; ${need}.`,
     skip: `Baskets that need ${part(b.item)} from ${fd(onOrAfter(b.neededFrom))} wait: nothing else arrives in time.`,
     notice: `Approving does not send the order. Place the purchase order with ${sup(b.supplier)} in SCO; Basket Odds finds it there the next morning and moves it to Ordered.`,
     impact: usd(b.value), impactL: "order value", due: b.orderBy <= NEXTWORK ? DOW[dt(NEXTWORK).getDay()] + " 10:00" : fd(b.orderBy), okLabel: "Approve, then place the PO in SCO", rowLabel: "Approve",
@@ -1495,7 +1495,7 @@ function inboundDrawer(x) {
     <div class="db">${statsHtml([["Committed", x.committed ? fd(x.committed) : "-", "the day the supplier promised"], ["Requested", x.requested ? fd(x.requested) : "-", "the day we asked for"], ["Expected", x.eta ? fd(x.eta) : "-", "the carrier's estimate"], ["Lines", x.lines.length, n0(shipUnits(x)) + " units"]])}
     <div><h4>On the call</h4><p style="margin:0">${esc(ask)}</p></div>
     <div><h4>Lines</h4>${tableHtml({ head: ["Purchase order", "Item", "Units"], rows: x.lines.map(l => [poRef(l.po, l.line) || "-", part(l.item), n0(l.units)]) })}</div>
-    ${carry.length ? "" : rush ? `<div class="explain">${INFO}<div>Getting it sooner puts <b>${n1(rush.gainBaskets)} more baskets</b> on time. <button class="inl" id="rush">Open the request</button></div></div>` : `<div class="note">No request to deliver sooner is suggested for it: in the simulations its day does not change how many baskets ship on time.</div>`}
+    ${carry.length ? "" : rush ? `<div class="explain">${INFO}<div>Getting it sooner puts <b>${n0(rush.gainBaskets)} more baskets</b> on time. <button class="inl" id="rush">Open the request</button></div></div>` : `<div class="note">No request to deliver sooner is suggested for it: in the simulations its day does not change how many baskets ship on time.</div>`}
     ${x.lastCall ? `<div class="result">Called by ${esc(x.lastCall.by)} ${esc(whenAt(x.lastCall.at))}${x.lastCall.eta ? ", new ETA " + fd(x.lastCall.eta) : ""}: ${esc(x.lastCall.note)} <button class="inl" id="callu">Open the call</button></div>` : ""}
     <div class="note">Supplier record: <button class="inl" id="sup">on-time history of ${esc(sup(x.supplier))}</button></div></div>
     <div class="df"><textarea id="note" placeholder="What did they say? It goes to History."></textarea>

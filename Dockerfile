@@ -20,6 +20,8 @@ COPY --chown=irisowner:irisowner iris.script iris.script
 # the public demo password and the admin users a random one (see Setup.Installer Users).
 # Fixed memory: by default IRIS takes 25% of the host RAM for its cache,
 # which is far more than this dataset needs and hurts small machines.
+# BO_DEMO_PUBLIC=1 shows a demo password of your own on the sign-in page (an online demo); not secret.
+ARG BO_DEMO_PUBLIC=0
 RUN --mount=type=secret,id=bo_admin_password,required=false,mode=0444 \
     --mount=type=secret,id=bo_demo_password,required=false,mode=0444 \
     sed -i -e 's/^globals=.*/globals=0,0,512,0,0,0/' -e 's/^routines=.*/routines=128/' /usr/irissys/iris.cpf \

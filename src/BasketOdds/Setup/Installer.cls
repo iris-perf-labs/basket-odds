@@ -208,7 +208,8 @@ Parameter DEMOPASSWORD = "holiday-demo";
 /// Admin get BO_ADMIN_PASSWORD, or a random one written to admin-password.txt in the app folder
 /// (read it with docker exec); the demo users sam (planner, approves) and viewer (reads only)
 /// get BO_DEMO_PASSWORD, or DEMOPASSWORD. Both come from .env through the build, never from git.
-/// With demo users the sign-in page gets demo.json, which offers them with their password.
+/// With the default demo password, or BO_DEMO_PUBLIC=1, the sign-in page gets demo.json, which
+/// offers the demo users with their password; a password of your own is never written there.
 /// From the IPM package (replaceDefaults = 0) the instance keeps its passwords; demo users
 /// are created only when BO_DEMO_PASSWORD is set.
 ClassMethod Users(replaceDefaults As %Boolean = 1, root As %String = "") As %Status
@@ -285,11 +286,14 @@ ClassMethod Users(replaceDefaults As %Boolean = 1, root As %String = "") As %Sta
     if rs.%SQLCODE < 0 quit $$$ERROR($$$GeneralError, "Grant failed: " _ rs.%Message)
     write "Users: roles ready", $select(demo '= "": "; sam (approves), viewer (reads only)", 1: ""), $select(admin '= "": "; default passwords replaced", 1: ""), !
     if adminFile '= "" write "Users: no BO_ADMIN_PASSWORD, a random one is in ", adminFile, " (docker exec basket-odds cat ", adminFile, ")", !
-    // The sign-in page offers the demo users: they are there for visitors, so their password is public.
-    if (demo '= "") && (root '= "") {
+    // The sign-in page offers the demo users only when their password is meant to be public: the
+    // default one, or BO_DEMO_PUBLIC=1 (an online demo). A password chosen in .env stays private.
+    set hintFile = $select(root '= "": ##class(%File).NormalizeDirectory(root) _ "src/web/app/demo.json", 1: "")
+    if (hintFile '= "") && ##class(%File).Exists(hintFile) do ##class(%File).Delete(hintFile)
+    if (demo '= "") && (hintFile '= "") && ((demo = ..#DEMOPASSWORD) || ($system.Util.GetEnviron("BO_DEMO_PUBLIC") = 1)) {
         set hint = {"users": [{"user": "sam", "role": "plans and approves"}, {"user": "viewer", "role": "reads only"}], "password": (demo)}
         set f = ##class(%Stream.FileCharacter).%New()
-        $$$ThrowOnError(f.LinkToFile(##class(%File).NormalizeDirectory(root) _ "src/web/app/demo.json"))
+        $$$ThrowOnError(f.LinkToFile(hintFile))
         do f.Write(hint.%ToJSON())
         $$$ThrowOnError(f.%Save())
         write "Users: the sign-in page offers sam and viewer (src/web/app/demo.json)", !
