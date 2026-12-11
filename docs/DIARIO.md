@@ -1839,3 +1839,11 @@ da doca, igual a gaveta; a decisao de umidade tem como titulo a acao, nao a medi
 que as horas sao do relogio de quem le; filtro sem opcoes nao aparece; o aviso de outro navegador
 diz que tipo de decisao foi feita (baixa de lote, tique, ligacao); e GET /lots/next sem asOf marca
 em cada lote se ele passa na regra dos 21 dias no dia de embarque (okOnShipDay).
+
+Pontos que seguravam a nota do jurado. A faixa de receita por cesta no Today virou uma linha com o
+total e a cesta do topo, que abre ao clicar: a lista do dia sobe na tela. A imagem do painel do SCO
+abre em tela cheia na propria pagina ao clicar. A Humidity prova o Data Integration: o card do feed
+diz a production do SCO, se esta rodando, os tres passos (servico de arquivo, transformacao,
+processo), quantas mensagens passaram (uma por hora de leitura), a ultima e quantas deram erro; o
+/health traz o mesmo em weather.pipeline. A leitura "atual" de cada zona e a ultima hora do dia
+dos dados, nao a primeira.

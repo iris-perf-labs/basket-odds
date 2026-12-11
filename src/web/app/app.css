@@ -478,13 +478,16 @@ a.linkbtn { display: block; text-decoration: none; }
 .dashl .dl { flex-wrap: nowrap; align-items: center; min-width: 0; }
 /* Revenue by basket: every basket, in a grid under the strip */
 .dashl .rvgrid { flex-basis: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 18px; background: none; border: 0; padding: 4px 0 0; text-align: left; cursor: pointer; font: inherit; color: var(--ink2); }
-.dashl .rvgrid .rh { grid-column: 1 / -1; }
+.dashl .rvd { flex-basis: 100%; }
+.dashl .rvd summary { cursor: pointer; color: var(--ink2); }
+.dashl .rvd summary .note { margin-left: 6px; color: var(--brand); }
+.dashl .rvd[open] .rvgrid { margin-top: 6px; }
 .dashl .rvgrid .rb { display: grid; grid-template-columns: minmax(0, 1fr) 64px; align-items: center; gap: 2px 8px; }
 .dashl .rvgrid .nm { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
 .dashl .rvgrid i { display: block; height: 6px; border-radius: 3px; background: var(--s1); }
 .dashl .rvgrid b { text-align: right; font-weight: 600; color: var(--ink); }
 .dashl .rvgrid:hover .nm { text-decoration: underline; }
-.scoshot { width: 100%; border: 1px solid var(--line); border-radius: 8px; }
+.scoshot { width: 100%; border: 1px solid var(--line); border-radius: 8px; cursor: zoom-in; }
 .rcvd { white-space: nowrap; align-self: center; }
 /* The value SCO computes for the KPI behind the screen */
 .feed.sco { margin-bottom: 14px; }
@@ -495,3 +498,7 @@ a.linkbtn { display: block; text-decoration: none; }
 button.rcvd { border: 0; cursor: pointer; font: inherit; }
 button.rcvd .note { margin-left: 4px; text-decoration: underline; }
 .feed.others { border-color: var(--warn, #f9a825); margin-bottom: 12px; }
+
+.zoom { position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,.82); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; cursor: zoom-out; overflow: auto; }
+.zoom img { max-width: 98vw; max-height: 90vh; object-fit: contain; background: #fff; border-radius: 6px; }
+.zoom span { color: #fff; font-size: 13px; }

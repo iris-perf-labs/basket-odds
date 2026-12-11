@@ -31,6 +31,8 @@ ClassMethod Glossary() As %DynamicObject
     do g.%Set("take", {"meaning": "Units to take from this lot.", "how": "Lots in first-expiry order, each emptied until the units asked are covered."})
     do g.%Set("notCovered", {"meaning": "Units asked that no lot that can still ship covers.", "how": "Units asked minus the units in every lot that can ship; 0 when the lots cover them."})
     do g.%Set("daysLeft", {"meaning": "Days of shelf life left on the business date.", "how": "Expiration day minus the business date."})
+    do g.%Set("messages", {"meaning": "Messages the weather Data Integration pipeline has passed, one per hourly reading.", "how": "Rows of Ens.MessageHeader to or from BasketOdds.DI.BP.WeatherProcess."})
+    do g.%Set("errors", {"meaning": "Weather pipeline messages that ended in error.", "how": "Rows of Ens.MessageHeader to or from the weather process with IsError = 1."})
     do g.%Set("raw", {"meaning": "A percentage Business KPI's numerator, as SCO computes it.", "how": "The KPI's value MDX that SCO builds, run on its cube."})
     do g.%Set("base", {"meaning": "A percentage Business KPI's denominator, as SCO computes it.", "how": "The KPI's base MDX that SCO builds, run on its cube; value is raw / base x 100."})
     do g.%Set("daysLeftOnShipDay", {"meaning": "Days of shelf life left on the shipping day the app shows (the next working day), given when asOf is not passed.", "how": "Expiration day minus the next working day after the business date."})

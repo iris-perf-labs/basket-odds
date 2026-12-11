@@ -37,6 +37,8 @@ ClassMethod Report() As %DynamicObject
     if rs.%Next() && (+rs.n > 0) {
         set weather = {"rows": (+rs.n), "fromHour": (rs.fromHour), "toHour": (rs.toHour), "loadedAt": (rs.loaded), "source": (rs.src)}
     }
+    // Proof that the rows came through the Data Integration pipeline: the production and its messages.
+    set weather.pipeline = ..Pipeline()
     quit {
         "asOf": ($zdate(asOf, 3)),
         "checkedAt": (at),
@@ -84,6 +86,25 @@ ClassMethod Mdx(mdx As %String, Output value As %Numeric) As %Status
     quit:$$$ISERR(sc) sc
     set value = +result.%GetOrdinalValue(1)
     quit $$$OK
+}
+
+/// The weather pipeline in the SCO production: hosts, running state, messages and errors.
+ClassMethod Pipeline() As %DynamicObject
+{
+    set p = {"production": (##class(BasketOdds.Setup.Production).#PRODUCTION),
+        "service": "BasketOdds.DI.BS.WeatherFileService", "process": "BasketOdds.DI.BP.WeatherProcess",
+        "transform": "BasketOdds.DI.DTL.WeatherTransformation", "messages": 0, "errors": 0, "lastMessageAt": ""}
+    try {
+        do p.%Set("running", ##class(Ens.Director).IsProductionRunning(), "boolean")
+        set rs = ##class(BasketOdds.API.SQL).Run("SELECT COUNT(*) AS n, MAX(TimeCreated) AS lastAt, SUM(CASE WHEN IsError = 1 THEN 1 ELSE 0 END) AS errs "
+            _ "FROM Ens.MessageHeader WHERE SourceConfigName = ? OR TargetConfigName = ?", p.process, p.process)
+        if rs.%Next() {
+            set p.messages = +rs.n, p.errors = +rs.errs, p.lastMessageAt = $piece(rs.lastAt, ".")
+        }
+    } catch ex {
+        set p.problem = ex.DisplayString()
+    }
+    quit p
 }
 
 }
