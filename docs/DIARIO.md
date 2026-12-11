@@ -1881,3 +1881,24 @@ do surto apagado com lotes movidos, e o "deliver sooner" diz na linha por que va
 Telefone do fornecedor: os dados do concurso nao tem contato nem telefone (6 fornecedores e 3
 transportadoras, todos vazios), entao nao inventamos; a tela continua dizendo que o SCO nao tem.
 Build do zero com todos os checks e o smoke OK.
+
+Revisao da rodada 11: Sam 8,5/10; jurado 9, 8, 8, 9, 8. Os dois acharam o mesmo bug: o motivo de
+uma compra citava as compras do mesmo item de outro dia (pedidos de 8 de janeiro) e parecia citar
+a si mesma. Agora cita so as do mesmo dia de pedido. A gaveta da doca passou a usar a mesma conta
+da linha de Today (atrasadas, devidas e ja aqui). O "deliver sooner" mostra cestas inteiras e diz
+que data pedir ao fornecedor: o dia de embarque do pedido ou, num caminhao ja atrasado, o primeiro
+dia util. O texto tecnico do pipeline no card do clima ficou dentro de um "details". O motivo das
+compras em Today encurtou; o atraso do fornecedor foi para a gaveta.
+
+Login do jurado. Antes era preciso criar um .env com duas senhas, e o build recusava os exemplos.
+Agora nenhum arquivo e necessario: os usuarios de demo (sam e viewer) recebem a senha publica
+holiday-demo, e a tela de login mostra as duas contas; um clique preenche usuario e senha. A senha
+e publica de proposito, porque esses usuarios existem para o visitante e nao entram no Management
+Portal. Os usuarios de administracao ganham uma senha aleatoria, gravada em admin-password.txt na
+pasta do app (fora da pasta servida; le com docker exec); a SYS de fabrica continua sem sobreviver.
+Quem quiser senhas proprias ainda usa o .env. O instalador grava o demo.json que a tela le, so
+quando cria os usuarios de demo. Testado num build sem .env: login de sam com holiday-demo, SYS
+recusada (401), a senha aleatoria funciona e o arquivo dela nao e servido (404). O build normal,
+com .env, passou com todos os checks e o smoke.
+Nao mudamos o campo lot da API para o dia de embarque, como o jurado sugeriu: a Tarefa 2 pede o
+lote de hoje, e o lote do dia de embarque ja sai em lotOnShipDay.
