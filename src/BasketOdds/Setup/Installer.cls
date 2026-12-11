@@ -289,10 +289,18 @@ ClassMethod Users(replaceDefaults As %Boolean = 1, root As %String = "") As %Sta
     // The sign-in page offers the demo users only when their password is meant to be public: the
     // default one, or BO_DEMO_PUBLIC=1 (an online demo). A password chosen in .env stays private.
     set hintFile = $select(root '= "": ##class(%File).NormalizeDirectory(root) _ "src/web/app/demo.json", 1: "")
-    if (hintFile '= "") && ##class(%File).Exists(hintFile) do ##class(%File).Delete(hintFile)
+    // Without public demo users the file says so ({"users": []}), so the page reads it without an error.
+    if hintFile '= "" {
+        set f = ##class(%Stream.FileCharacter).%New()
+        do:##class(%File).Exists(hintFile) ##class(%File).Delete(hintFile)
+        $$$ThrowOnError(f.LinkToFile(hintFile))
+        do f.Write({"users": []}.%ToJSON())
+        $$$ThrowOnError(f.%Save())
+    }
     if (demo '= "") && (hintFile '= "") && ((demo = ..#DEMOPASSWORD) || ($system.Util.GetEnviron("BO_DEMO_PUBLIC") = 1)) {
         set hint = {"users": [{"user": "sam", "role": "plans and approves"}, {"user": "viewer", "role": "reads only"}], "password": (demo)}
         set f = ##class(%Stream.FileCharacter).%New()
+        do:##class(%File).Exists(hintFile) ##class(%File).Delete(hintFile)
         $$$ThrowOnError(f.LinkToFile(hintFile))
         do f.Write(hint.%ToJSON())
         $$$ThrowOnError(f.%Save())

@@ -201,7 +201,8 @@ def board(query, as_of_h):
     rev = defaultdict(lambda: {"closed": 0.0, "open": 0.0, "atRisk": 0.0, "openUnits": 0})
     for so, pid, qty, val in query(
             "SELECT o.uid, l.productId, l.quantity, l.value FROM SC_Data.SalesOrderLine l "
-            "JOIN SC_Data.SalesOrder o ON o.uid = l.salesOrderId"):
+            "JOIN SC_Data.SalesOrder o ON o.uid = l.salesOrderId "
+            "WHERE UPPER(o.orderStatus) <> 'CANCELLED'"):  # a promise cancelled in the app is not revenue
         r = rev[pid]
         v = _f(val)
         if so in p_on:

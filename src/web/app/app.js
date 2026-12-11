@@ -178,7 +178,7 @@ const toast = (t, act) => { const e = document.getElementById("toast"); e.textCo
 const sum = (a, f) => a.reduce((s, x) => s + (f ? f(x) : x), 0);
 /* Average value of a basket in the open store orders, the same as the SCO issue analysis uses: baskets to dollars. */
 const BASKET_USD = (u => u ? sum(M.revenue, r => r.open) / u : 0)(sum(M.revenue, r => r.openUnits || 0));
-const basketUsd = n => BASKET_USD && n ? usdk(n * BASKET_USD) : "";
+const basketUsd = n => BASKET_USD && Math.round(n) > 0 ? usdk(Math.round(n) * BASKET_USD) : "";
 
 /* ---------- icons ---------- */
 const STI = {
@@ -370,7 +370,7 @@ function rushItem(x) {
     skip: `${n0(x.gainBaskets)} baskets ship late.`,
     impact: "+" + n0(x.gainBaskets), impactL: "baskets on time" + (basketUsd(x.gainBaskets) ? ", " + basketUsd(x.gainBaskets) : ""), due: "this week", okLabel: "Approve",
     stats: [["Gain", "+" + n0(x.gainBaskets), "baskets on time"], ["Units", n0(x.units), part(x.item)], ["Purchase order", ref || "-", sup(x.supplier)], [f.onTruck ? "Committed" : "Ships", f.due ? fd(f.due) : "-", f.onTruck ? (f.eta ? "expected " + fd(f.eta) : "on a truck") : "the ship date on the order"]],
-    why: [`Call ${sup(x.supplier)} about ${ref} and ask for ${f.onTruck ? (f.daysLate > 0 ? `delivery on ${fd(NEXTWORK)}, the first working day: it was committed for ${fd(f.committed)}` : `delivery by ${fd(f.committed)}, the day they committed to, or earlier`) : `it to ship by ${fd(f.due)}, the ship date on the order, or earlier`}. The simulations draw ${sup(x.supplier)}'s delivery times from its history, which can run past the date on the order; "sooner" means sooner than that.`, "The same simulations run twice: as things are, and with this line arriving on its promised day. The gain is the difference.", "It costs nothing extra: the line is already bought.", BASKET_USD ? `Dollars: baskets times $${BASKET_USD.toFixed(2)}, the average basket in the open store orders (the SCO issue analysis uses the same).` : "", "Lines with a gain under 10 baskets stay in Purchases."],
+    why: [`Call ${sup(x.supplier)} about ${ref} and ask for ${f.onTruck ? (f.daysLate > 0 ? `delivery on ${fd(NEXTWORK)}, the first working day: it was committed for ${fd(f.committed)}` : `delivery by ${fd(f.committed)}, the day they committed to, or earlier`) : `it to ship by ${fd(f.due)}, the ship date on the order, or earlier`}. The simulations draw the delivery times of ${sup(x.supplier)} from its history, which can run past the date on the order; "sooner" means sooner than that.`, "The same simulations run twice: as things are, and with this line arriving on its promised day. The gain is the difference.", "It costs nothing extra: the line is already bought.", BASKET_USD ? `Dollars: baskets times $${BASKET_USD.toFixed(2)}, the average basket in the open store orders (the SCO issue analysis uses the same).` : "", "Lines with a gain under 10 baskets stay in Purchases."],
   };
 }
 function items() {
@@ -1177,18 +1177,18 @@ function answer() {
     <div class="plan3">
       <div><span>Without buying anything</span><b>${pct(r.chance)}</b><em>Safe: ${n0(safe)} baskets${safe !== sim.qty && safe > 0 ? ` <button class="inl" id="useSafe">use it</button>` : ""}</em></div>
       <div><span>${need ? `Buying for ${n0(fromBuy)} baskets` : "Buying"}</span><b>${!need ? "-" : tooSoon ? "Too late" : wp == null ? `<span class="wait">${plan.from === "error" ? "Not checked" : `<i class="spin xs"></i>Checking`}</span>` : pct(wp)}</b><em>${!need ? "Not needed" : tooSoon ? `An order today arrives by ${arrives ? fd(arrives) : "-"}` : plan.from === "error" ? esc(plan.error) : wp == null ? "Simulating the purchase as a delivery" : `${n0(sum(orders, o => o.units))} units, ${usd(value)}`}</em></div>
-      <div><span>Order on</span><b>${need && !tooSoon && firstOn ? (firstOn <= AS ? "Today" : fd(firstOn)) : "-"}</b><em>${need && !tooSoon && firstOn ? (lastDay ? `Last safe day ${fd(lastDay)}` : "") + (notBefore ? `, not before ${fd(notBefore)}` : "") : need && !tooSoon ? "No supplier in time" : "Nothing to order"}</em></div>
+      <div><span>Order on</span><b>${need && !tooSoon && firstOn ? (firstOn <= NEXTWORK ? dayName(NEXTWORK) : fd(firstOn)) : "-"}</b><em>${need && !tooSoon && firstOn ? (lastDay ? `Last safe day ${fd(lastDay)}` : "") + (notBefore ? `, not before ${fd(notBefore)}` : "") : need && !tooSoon ? "No supplier in time" : "Nothing to order"}</em></div>
     </div>
     ${plan && plan.over && plan.over.length ? `<div class="pb" style="padding-top:0">${explain(plan.over.map(x => `<b>${n0(x.units)} ${esc(part(x.part))}</b> beyond what the suppliers in time have taken in a week.`).join("<br>"))}</div>` : ""}
-    ${orders.length ? `<div class="planline"><h4 style="margin:0">What to order${pending ? ' <span class="wait">(estimate, checking)</span>' : ""}</h4>${orders.map(o => `<div class="po"><div><b>${n0(o.units)} ${esc(part(o.part))}</b> from ${esc(sup(o.supplier))}, order ${o.orderOn <= AS ? "today" : "on " + fd(o.orderOn)}${o.arriveFrom ? `, arrives ${fd(o.arriveFrom)} to ${fd(o.arriveBy90)}` : ""}
+    ${orders.length ? `<div class="planline"><h4 style="margin:0">What to order${pending ? ' <span class="wait">(estimate, checking)</span>' : ""}</h4>${orders.map(o => `<div class="po"><div><b>${n0(o.units)} ${esc(part(o.part))}</b> from ${esc(sup(o.supplier))}, order on ${o.orderOn <= NEXTWORK ? dayName(NEXTWORK) : fd(o.orderOn)}${o.arriveFrom ? `, arrives ${fd(o.arriveFrom)} to ${fd(o.arriveBy90)}` : ""}
       ${o.arriveFrom ? `<details><summary>Why this day, shelf life and humidity</summary><div class="note">${planWhy(o)}</div>${planFacts(o)}</details>` : ""}</div></div>`).join("")}<div class="note">Promise it and these purchases are approved with it; it is checked every morning and, while at risk, shows in Today with what to do.</div></div>` : ""}
 `;
   const use = host.querySelector("#useSafe"); if (use) use.onclick = () => { sim.qty = Math.max(1, safe); renderSimulator(); };
 }
 /* Why that day, how fresh it is on the ship day, and the dock humidity when it lands. */
 function planWhy(o) {
-  const best = o.orderOn <= AS ? "Order today" : `Best day ${fd(o.orderOn)}`;
-  const why = o.orderOn <= AS ? "the day is close, so there is no later safe day" : o.notBefore && o.orderOn <= o.notBefore ? "the first day it no longer comes too close to expiry" : "the latest day on which even the slowest past delivery still lands in time, so the lot is as fresh as possible on the ship day";
+  const best = o.orderOn <= NEXTWORK ? `Order on ${dayName(NEXTWORK)}` : `Best day ${fd(o.orderOn)}`;
+  const why = o.orderOn <= NEXTWORK ? "the day is close, so there is no later safe day" : o.notBefore && o.orderOn <= o.notBefore ? "the first day it no longer comes too close to expiry" : "the latest day on which even the slowest past delivery still lands in time, so the lot is as fresh as possible on the ship day";
   return `${best}: ${why}. Last safe day ${fd(o.orderBy)}.${o.notBefore ? ` Not before ${fd(o.notBefore)}: bought earlier, a fast delivery would have under ${o.storesNeedDays || 21} days of shelf life left on ${fd(sim.by)}.` : ""}${o.value != null ? ` ${usd(o.value)}.` : ""}`;
 }
 function planFacts(o) {
@@ -1272,9 +1272,9 @@ async function promiseDrawer() {
   const verdict = r.canPromise ? (best ? "Can be promised with the purchases" : "Can be promised") : "Cannot be promised";
   const rows = harmed.map(h => [h.order.slice(0, 13), store(h.customer), fd(h.committed), pct(h.chanceBefore), pct(h.chanceAfter)]);
   openDrawer(`${dhead(chip(tone, verdict), title, `Ships by ${fdw(ask.by)}. ${r.canPromise ? "Checked against every accepted order." : r.why[0].toUpperCase() + r.why.slice(1) + "."}`)}
-    <div class="db">${statsHtml([["Parts ready, as things are", pct(r.chance), "stock and orders placed"], ["With the purchases", wp ? pct(wp.chance) : "-", wp ? `${wp.orders.length} purchase${wp.orders.length === 1 ? "" : "s"}, ${usd(sum(wp.orders, o => o.value || 0))}` : "not needed"],
+    <div class="db">${statsHtml([["Parts ready, as things are", pct(r.chance), "stock and orders placed"], ["With the purchases", wp ? pct(wp.chance) : "-", wp ? `${wp.orders.length} purchase${wp.orders.length === 1 ? "" : "s"}, ${usd(sum(wp.orders, o => o.value || 0))}; checked again against every accepted order, so it can differ from the estimate on the page` : "not needed"],
       ["Accepted orders hurt", n0(harmed.length), "losing 5 points or more"], ["Also ships that day", pct(best ? wp.chanceShips : r.chanceShips), "with past handling delays"]])}
-    ${best && wp.orders.length ? `<div><h4>Approved with the promise</h4>${wp.orders.map(o => `<div class="po"><div><b>${n0(o.units)} ${esc(part(o.part))}</b> from ${esc(sup(o.supplier))}, order ${o.orderOn <= AS ? "today" : "on " + fd(o.orderOn)}, arrives ${fd(o.arriveFrom)} to ${fd(o.arriveBy90)}</div></div>`).join("")}</div>` : ""}
+    ${best && wp.orders.length ? `<div><h4>Approved with the promise</h4>${wp.orders.map(o => `<div class="po"><div><b>${n0(o.units)} ${esc(part(o.part))}</b> from ${esc(sup(o.supplier))}, order on ${o.orderOn <= NEXTWORK ? dayName(NEXTWORK) : fd(o.orderOn)}, arrives ${fd(o.arriveFrom)} to ${fd(o.arriveBy90)}</div></div>`).join("")}</div>` : ""}
     ${rows.length ? `<div><h4>Accepted orders it would hurt</h4>${tableHtml({ head: ["Order", "Store", "Ships", "Before", "After"], rows })}</div>` : ""}
     ${r.canPromise ? `<div class="ctl"><h4>Who it is for</h4>
       <label class="field">Store<select id="pc">${D.stores.map(c => `<option value="${esc(c.id)}"${c.id === ask.customer ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>
@@ -1476,7 +1476,7 @@ function renderInbound() {
       <div class="kpi"><div class="l">Late now</div><div class="v">${late.length}<small>deliveries</small></div><div class="c">${n0(sum(late, shipUnits))} units past the committed day</div></div>
       <div class="kpi"><div class="l">Due in the next 7 days</div><div class="v">${soon.length}<small>deliveries</small></div><div class="c">${n0(sum(soon, shipUnits))} units</div></div>
       <div class="kpi"><div class="l">Suppliers to call</div><div class="v">${lateSup.length}</div><div class="c">${esc(lateSup.slice(0, 2).map(sup).join(", "))}${lateSup.length > 2 ? " and more" : ""}</div></div>
-      <button class="kpi" data-go="today"><div class="l">Ask to deliver sooner</div><div class="v">${asks.length}</div><div class="c">${asks.length ? `+${n0(sum(asks, x => x.gainBaskets))} baskets on time, in Today` : "Nothing to ask"}</div></button>
+      <button class="kpi" data-go="today"><div class="l">Ask to deliver sooner</div><div class="v">${asks.length}</div><div class="c">${asks.length ? `+${n0(sum(asks, x => Math.round(x.gainBaskets)))} baskets on time${(b => b ? ", " + b : "")(basketUsd(sum(asks, x => Math.round(x.gainBaskets))))}, in Today` : "Nothing to ask"}</div></button>
     </div><section class="panel" id="ib"></section>`;
   dataTable(main.querySelector("#ib"), { rows: INB, noun: "deliveries", sort: "late", dir: -1, page: 20,
     filters: [{ key: "w", type: "chips", label: "When", options: [["late", "Late now"], ["week", "Due in 7 days"], ["later", "Later"]], test: (x, v) => when(x) === v },
@@ -1510,7 +1510,7 @@ function inboundDrawer(x) {
       const n = dr.querySelector("#note"), eta = dr.querySelector("#eta").value;
       if (!n.value.trim()) { n.style.borderColor = "var(--crit)"; n.placeholder = "Write what they said first."; n.focus(); return; }
       drawerBusy("Saving the call", eta ? "Writing the new ETA to the delivery in SCO" : "Writing it to History");
-      post("/actions", { kind: "chase", ref: x.shipment, decision: "approve", note: n.value.trim(), eta }, () => toast(eta ? `Call logged. ${sup(x.supplier)}'s delivery now expected ${fd(eta)} in SCO.` : "Call logged."));
+      post("/actions", { kind: "chase", ref: x.shipment, decision: "approve", note: n.value.trim(), eta }, () => toast(eta ? `Call logged. The delivery from ${sup(x.supplier)} is now expected ${fd(eta)} in SCO.` : "Call logged."));
     };
     dr.querySelector("#sup").onclick = () => { const s = supRows().find(z => z.id === x.supplier); if (s) supplierDrawer(s); };
   });
@@ -1695,7 +1695,7 @@ function renderHistory() {
     filters: [{ key: "q", type: "search", label: "Search", test: (h, v) => (h.what + " " + h.note + " " + h.uid).toLowerCase().includes(v.toLowerCase()) },
       { key: "k", type: "chips", label: "Kind", options: Object.entries(KIND).filter(([k]) => history.some(h => h.kind === k)), test: (h, v) => h.kind === v },
       { key: "by", type: "select", label: "Who", options: [...new Set(history.map(h => h.by))].map(b => [b, b]), test: (h, v) => h.by === v }],
-    cols: [{ key: "at", label: "When", render: h => `<span class="tn nw">${esc(agoDay(h.a.decidedAt) ? agoDay(h.a.decidedAt) + " at " + hm(h.a.decidedAt) : hm(h.a.decidedAt))}</span>`, csv: h => h.at }, { key: "what", label: "Decision", render: h => `<b>${esc(h.what)}</b>${h.note ? `<div class="note">${esc(h.note)}</div>` : ""}`, csv: h => h.what },
+    cols: [{ key: "at", label: "When", render: h => (t => `<span class="tn nw">${esc(agoDay(t) ? agoDay(t) + " at " + hm(t) : hm(t))}</span>`)(h.a ? h.a.decidedAt : h.o.createdAt), csv: h => h.at }, { key: "what", label: "Decision", render: h => `<b>${esc(h.what)}</b>${h.note ? `<div class="note">${esc(h.note)}</div>` : ""}`, csv: h => h.what },
       { key: "status", label: "Status", render: h => chip(h.status === "rejected" || h.status === "cancelled" ? "info" : "good", h.status[0].toUpperCase() + h.status.slice(1)), csv: h => h.status }, { key: "by", label: "Who", hide: true },
       { key: "issue", label: "SCO issue", hide: true, render: h => `<span class="tn muted">${esc(h.issue || "")}</span>`, csv: h => h.issue }],
     onRow: h => h.a ? actionDrawer(h.a) : orderDrawer(h.o),

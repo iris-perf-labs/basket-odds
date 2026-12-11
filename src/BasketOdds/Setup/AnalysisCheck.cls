@@ -90,7 +90,17 @@ ClassMethod Options(uid As %String, issueId As %Integer, kind As %String, code A
             $$$ThrowStatus($$$ERROR($$$GeneralError, "Analysis of " _ uid _ " option " _ o.optionName _ " has no description or no baskets late"))
         }
         set:o.recommended recs = recs _ $listbuild(o.optionName)
+        // No option is worse than doing nothing, and no text says "+-": a loss read as a gain once.
+        if i = 1 { set none = o.timeImpact, noneCost = o.costImpact }
+        if (none '= "") && (o.timeImpact '= "") && (o.timeImpact > none) {
+            $$$ThrowStatus($$$ERROR($$$GeneralError, "Analysis of " _ uid _ " option " _ o.optionName _ " leaves " _ o.timeImpact _ " baskets late, more than doing nothing (" _ none _ ")"))
+        }
+        if (o.description [ "+-") || (o.description [ "US$ -") { $$$ThrowStatus($$$ERROR($$$GeneralError, "Analysis of " _ uid _ " option " _ o.optionName _ " reads: " _ o.description)) }
+        if (kind '= "order") && (o.costImpact = "") { $$$ThrowStatus($$$ERROR($$$GeneralError, "Analysis of " _ uid _ " option " _ o.optionName _ " has no cost")) }
+        if o.recommended && (kind = "supplier") && (o.timeImpact = "") { $$$ThrowStatus($$$ERROR($$$GeneralError, "Analysis of " _ uid _ " recommends " _ o.optionName _ " with no baskets late measured")) }
     }
+    // Doing nothing about a risk costs what is at stake.
+    if (kind = "humidity") && '(noneCost > 0) { $$$ThrowStatus($$$ERROR($$$GeneralError, "Analysis of " _ uid _ ": doing nothing about humidity costs " _ noneCost)) }
     set want = ##class(BasketOdds.SCO.AnalysisContext).OptionName(code)
     if recs '= $listbuild(want) { $$$ThrowStatus($$$ERROR($$$GeneralError, "Analysis of " _ uid _ " recommends options " _ $listtostring(recs) _ ", expected " _ want)) }
     quit n

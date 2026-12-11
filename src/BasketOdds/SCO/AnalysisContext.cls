@@ -66,9 +66,11 @@ ClassMethod Facts(trigger As %String, type As %String, impacted As %String, issu
         &sql(SELECT lateBasketsCaused, gainBaskets, partId, units, supplierId, plannedDay, deliveryKind
              INTO :late, :gain, :part, :units, :supplier, :planned, :kind
              FROM BasketOdds_Data.ExpediteOption WHERE oddsRun = :run AND deliveryRef = :impacted)
-        quit {"kind": "supplier", "delivery": (impacted), "transit": (kind = "transit"), "supplier": (supplier),
-            "planned": ($select(planned = "": "", 1: $zdate(planned, 3))), "part": (part), "units": (+units),
-            "late": (+late), "gain": (+gain), "oddsRun": (run)}
+        // The gain is a difference of two simulations: under one basket it is noise, never a loss.
+        set gain = $select(+gain < 1: 0, 1: +gain)
+        quit {"kind": "supplier", "delivery": (impacted), "transit": (kind = "transit"), "supplierId": (supplier), "supplier": (..Name("Supplier", supplier)),
+            "planned": ($select(planned = "": "", 1: $zdate(planned, 3))), "partId": (part), "part": (..Name("Product", part)), "units": (+units),
+            "late": (+late), "gain": (gain), "oddsRun": (run)}
     }
     if trigger = "BasketOdds.Engine.Promises" {
         set order = ##class(BasketOdds.Data.Promise).UidIndexOpen(issueUid)
@@ -77,13 +79,14 @@ ClassMethod Facts(trigger As %String, type As %String, impacted As %String, issu
         &sql(SELECT TOP 1 todo INTO :todo FROM BasketOdds_Data.PromiseCheck WHERE promiseUid = :issueUid ORDER BY checkedAt DESC, ID DESC)
         quit {"kind": "order", "order": (issueUid), "customer": (order.customerId), "product": (order.productId),
             "baskets": (order.baskets), "due": ($zdate(order.due, 3)), "chance": (+order.chance),
-            "bottleneck": (order.blockingPart), "todo": (todo)}
+            "bottleneck": (order.blockingPart), "todo": (todo), "unitPrice": (+order.unitPrice)}
     }
     if trigger = "BasketOdds.Humidity.Assess" {
         set spell = ##class(BasketOdds.Data.HumiditySpell).UidIndexOpen(issueUid)
         if '$isobject(spell) { $$$ThrowStatus($$$ERROR($$$GeneralError, "Humidity spell " _ issueUid _ " not found")) }
         quit {"kind": "humidity", "zone": (spell.zoneCode), "risk": (spell.riskLevel), "peak": (spell.peakHumidity),
-            "peakHour": (spell.peakHour), "lots": (spell.lots), "units": (spell.units), "action": (spell.action)}
+            "peakHour": (spell.peakHour), "lots": (spell.lots), "units": (spell.units), "action": (spell.action),
+            "value": (..ZoneValue(spell.zoneCode, spell.assessedAsOf, spell.peakHumidity))}
     }
     quit {"kind": "other", "trigger": (trigger)}
 }
@@ -149,30 +152,34 @@ ClassMethod Scenarios(code As %String, f As %DynamicObject) As %DynamicArray
 {
     set out = [], rec = ..OptionName(code), basket = ..BasketValue()
     if f.kind = "supplier" {
-        set late = $fnumber(f.late, "", 0), gain = $fnumber(f.gain, "", 0), onTime = ..SupplierOnTime(f.supplier)
-        do out.%Push(..Option("Do nothing", late _ " baskets ship late, about US$ " _ $fnumber(late * basket, ",", 0) _ " of store orders at an average US$ " _ $fnumber(basket, ",", 2) _ " a basket.",
-            0, late, 100, rec, {"basketsLate": (+late), "basketValue": (basket)}))
+        set late = $fnumber(f.late, "", 0), gain = $fnumber(f.gain, "", 0), onTime = ..SupplierOnTime(f.supplierId)
+        do out.%Push(..Option("Do nothing", late _ " baskets ship late, about US$ " _ $fnumber(late * basket, ",", 0) _ " of store orders (cost: that revenue, at US$ " _ $fnumber(basket, ",", 2) _ " a basket).",
+            $fnumber(late * basket, "", 2), late, 100, rec, {"basketsLate": (+late), "basketValue": (basket)}))
         do out.%Push(..Option("Hold the date", "Ask " _ f.supplier _ " to deliver " _ f.units _ " " _ f.part _ $select(f.transit: " on its ETA ", 1: " by ") _ f.planned
-            _ ": +" _ gain _ " baskets on time, about US$ " _ $fnumber(gain * basket, ",", 0) _ ". No extra cost: the line is already bought. Feasibility is the supplier's on-time record.",
-            0, late - gain, onTime, rec, {"basketsSaved": (+gain), "supplierOnTimePct": (onTime)}))
-        set run = f.oddsRun, part = f.part, (v, n) = ""
-        &sql(SELECT SUM(value), COUNT(*) INTO :v, :n FROM BasketOdds_Data.BuyLine WHERE oddsRun = :run AND partId = :part)
-        if (+n > 0) || (code = "buyElsewhere") {
-            do out.%Push(..Option("Buy per the buy plan", "Buy " _ part _ " per the Basket Odds buy plan: " _ (+n) _ " purchase" _ $select(+n = 1: "", 1: "s") _ ", US$ " _ $fnumber(+v, ",", 0) _ " at average unit cost.",
-                +v, "", "", rec, {"purchases": (+n), "value": (+v)}))
+            _ $select(gain > 0: ": +" _ gain _ " baskets on time, about US$ " _ $fnumber(gain * basket, ",", 0) _ ". No purchase: the line is already bought.", 1: ": no measurable gain, the baskets at risk need parts this delivery does not bring in time.")
+            _ " Feasibility is the supplier's on-time record.",
+            $fnumber((late - gain) * basket, "", 2), late - gain, onTime, rec, {"basketsSaved": (+gain), "supplierOnTimePct": (onTime)}))
+        set buy = ..BuyNow(f.oddsRun, f.partId)
+        if buy.lines || (code = "buyElsewhere") {
+            set left = buy.basketsLate
+            do out.%Push(..Option("Buy per the buy plan", $select(buy.lines: "Place this week's " _ buy.lines _ " purchase" _ $select(buy.lines = 1: "", 1: "s") _ " of " _ f.part _ " from the buy plan: " _ $fnumber(buy.units, ",", 0) _ " units, US$ " _ $fnumber(buy.value, ",", 0)
+                _ ", sized to cover 9 futures in 10; " _ $select(left > 0: "about " _ left _ " baskets are due before it can arrive and still ship late.", 1: "it arrives before the baskets need it.") _ " Feasibility is the slowest supplier's on-time record.",
+                1: "The buy plan has no purchase of " _ f.part _ " to place this week."),
+                buy.value + (left * basket), $select(buy.lines: left, 1: ""), buy.onTime, rec, {"purchases": (buy.lines), "units": (buy.units), "value": (buy.value), "basketsLate": (left)}))
         }
     } elseif f.kind = "order" {
         set atRisk = $fnumber(f.baskets * (1 - f.chance), "", 0)
-        do out.%Push(..Option("Do nothing", $fnumber(f.chance * 100, "", 0) _ "% chance that the " _ f.baskets _ " baskets ship by " _ f.due _ "; about " _ atRisk _ " baskets late in a typical future.",
-            0, atRisk, 100, rec, {"chance": (f.chance), "baskets": (f.baskets)}))
+        do out.%Push(..Option("Do nothing", $fnumber(f.chance * 100, "", 0) _ "% chance that the " _ f.baskets _ " baskets ship by " _ f.due _ "; about " _ atRisk _ " baskets late in a typical future (cost: their revenue).",
+            $fnumber(atRisk * f.unitPrice, "", 2), atRisk, 100, rec, {"chance": (f.chance), "baskets": (f.baskets)}))
         if code '= "keep" {
             do out.%Push(..Option(..OptionName(code), f.todo, "", "", "", rec, {"todo": (f.todo)}))
         }
     } elseif f.kind = "humidity" {
-        do out.%Push(..Option("Do nothing", f.lots _ " lots, " _ f.units _ " units, stay in the " _ ##class(BasketOdds.Cube.Fn).Label(f.zone) _ " zone up to " _ f.peak _ "% humidity at " _ $extract(f.peakHour, 1, 16) _ ".",
-            0, "", 100, rec, {"lots": (f.lots), "units": (f.units), "peak": (f.peak)}))
-        do out.%Push(..Option("Protect the lots", f.action, 0, "", 100, rec, {"risk": (f.risk)}))
-        do out.%Push(..Option("Watch the zone", "Check the zone again at the next forecast.", 0, "", 100, rec, {"risk": (f.risk)}))
+        set zone = ##class(BasketOdds.Cube.Fn).Label(f.zone)
+        do out.%Push(..Option("Do nothing", f.lots _ " lots, " _ f.units _ " units, US$ " _ $fnumber(f.value, ",", 0) _ " at cost, stay in the " _ zone _ " zone up to " _ f.peak _ "% humidity at " _ $extract(f.peakHour, 1, 16) _ " (cost: that stock at stake, not lost for sure).",
+            f.value, "", 100, rec, {"lots": (f.lots), "units": (f.units), "peak": (f.peak), "valueAtCost": (f.value)}))
+        do out.%Push(..Option("Protect the lots", f.action _ " Warehouse work, no purchase.", 0, "", 100, rec, {"risk": (f.risk)}))
+        do out.%Push(..Option("Watch the zone", "Leave the stock and check the " _ zone _ " zone again at the next forecast; the stock stays exposed (cost: the same stock at stake).", f.value, "", 100, rec, {"risk": (f.risk)}))
     }
     quit out
 }
@@ -184,6 +191,50 @@ ClassMethod Option(name As %String, text As %String, cost, late, feasibility, re
     do o.%Set("timeImpact", late, $select(late = "": "null", 1: "number"))
     do o.%Set("feasibility", feasibility, $select(feasibility = "": "null", 1: "number"))
     quit o
+}
+
+/// SCO's name for a supplier or a product, or the id if it has none.
+ClassMethod Name(table As %String, uid As %String) As %String
+{
+    set name = ""
+    if table = "Supplier" { &sql(SELECT name INTO :name FROM SC_Data.Supplier WHERE uid = :uid) }
+    else { &sql(SELECT name INTO :name FROM SC_Data.Product WHERE uid = :uid) }
+    quit $select(name '= "": name, 1: uid)
+}
+
+/// Value at cost of the stock a humidity spell exposes: the lots in the zone whose own watch limit
+/// the peak passes (the same lots Humidity.Assess counts), at the average price paid for each part.
+ClassMethod ZoneValue(zone As %String, asOf As %Date, peak As %Integer) As %Numeric
+{
+    set v = ""
+    &sql(SELECT SUM(i.quantity * c.uc) INTO :v
+         FROM BasketOdds_Data.LotSlot s
+         JOIN SC_Data.ProductInventory i ON i.uid = s.lotUid
+         JOIN SC_Data.Product p ON p.uid = i.productId
+         JOIN BasketOdds_Data.HumidityLimit l ON l.category = p.productCategory
+         JOIN (SELECT productId AS pid, SUM("value") / SUM(quantity) AS uc FROM SC_Data.PurchaseOrderLine GROUP BY productId) c ON c.pid = i.productId
+         WHERE s.zoneCode = :zone AND i.quantity > 0 AND CAST(i.expirationDate AS DATE) >= :asOf AND l.warnAbove < :peak)
+    quit +$fnumber(+v, "", 2)
+}
+
+/// This week's purchases of a part in the buy plan (order by the next working day): lines, units,
+/// value, baskets still late (units due before they can arrive, over the part's units per basket)
+/// and the on-time record of the slowest supplier among them.
+ClassMethod BuyNow(run As %Integer, part As %String) As %DynamicObject
+{
+    set asOf = ##class(BasketOdds.Config).AsOf(), by = asOf + $case($zdate(asOf, 10), 5: 3, 6: 2, : 1)
+    set out = {"lines": 0, "units": 0, "value": 0, "unitsLate": 0, "basketsLate": 0, "onTime": ""}
+    set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT units, ""value"", unitsLate, supplierId FROM BasketOdds_Data.BuyLine WHERE oddsRun = ? AND partId = ? AND orderBy <= ?", run, part, by)
+    while rs.%Next() {
+        set out.lines = out.lines + 1, out.units = out.units + rs.units, out.value = out.value + rs.value, out.unitsLate = out.unitsLate + rs.unitsLate
+        set t = ..SupplierOnTime(rs.supplierId)
+        set:(t '= "")&&((out.onTime = "")||(t < out.onTime)) out.onTime = +t
+    }
+    set per = ""
+    &sql(SELECT AVG(quantity) INTO :per FROM SC_Data.BOM WHERE itemId = :part AND (isAlternate IS NULL OR isAlternate = 0))
+    set:+per>0 out.basketsLate = +$fnumber(out.unitsLate / per, "", 0)
+    set out.value = +$fnumber(out.value, "", 2)
+    quit out
 }
 
 /// Average value of a basket in the open store orders of the newest run, in US dollars.
