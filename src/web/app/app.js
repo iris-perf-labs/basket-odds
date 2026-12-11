@@ -149,7 +149,7 @@ const locDay = d => d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.ge
 const agoDay = s => { const d = stamp(s); if (!d) return ""; const n = days(locDay(d), locDay(new Date())); return n <= 0 ? "" : n === 1 ? "yesterday" : MON[d.getMonth()] + " " + d.getDate(); };
 const when = s => [agoDay(s), hm(s)].filter(Boolean).join(" ");
 /* The account that starts the demo day over is not a person: say what it did. */
-const who = u => /^(irisowner|_system)$/i.test(u || "") ? "the demo reset" : u;
+const who = u => /^(irisowner|_system|superuser)$/i.test(u || "") ? "the demo reset" : u;
 const whenAt = s => agoDay(s) ? agoDay(s) + " at " + hm(s) : "at " + hm(s);
 const locStamp = s => { const d = stamp(s); return d ? locDay(d) + " " + hm(s) : String(s || "").slice(0, 16); };
 /* A picture full size over the page; a click or Escape closes it. */
@@ -354,7 +354,7 @@ function rushItem(x) {
   return {
     key: "exp:" + x.ref, group: "sup", posts: [{ kind: "expedite", ref: x.ref }], done: decisions["exp:" + x.ref], kind: "expedite", icon: "rush", tone: f.daysLate > 0 ? "serious" : "warn", safe: true,
     title: `Ask ${sup(x.supplier)} to deliver ${n0(x.units)} ${part(x.item)} sooner`,
-    sub: `${ref}, ${where}`,
+    sub: `${ref}, ${where}. Why: on time, it puts ${n0(x.gainBaskets)} more baskets out on their day, at no extra cost (the line is already bought)`,
     skip: `${n1(x.gainBaskets)} baskets ship late.`,
     impact: "+" + n0(x.gainBaskets), impactL: "baskets on time", due: "this week", okLabel: "Approve",
     stats: [["Gain", "+" + n1(x.gainBaskets), "baskets on time"], ["Units", n0(x.units), part(x.item)], ["Purchase order", ref || "-", sup(x.supplier)], [f.onTruck ? "Committed" : "Ships", f.due ? fd(f.due) : "-", f.onTruck ? (f.eta ? "expected " + fd(f.eta) : "on a truck") : "asked of the supplier"]],

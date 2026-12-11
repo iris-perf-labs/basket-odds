@@ -87,11 +87,26 @@ ClassMethod Run() As %Status
         } else {
             set errors = errors _ $listbuild(hcase)
         }
+        // Lots marked moved, then a new weather run that no longer sees the spell (its lots left
+        // the zone) deletes it: undoing the move must still put the lots back in their zone.
+        set ms = ##class(%SQL.Statement).%ExecDirect(, "SELECT TOP 1 uid, zoneCode FROM BasketOdds_Data.HumiditySpell WHERE riskLevel = 'Critical' AND zoneCode <> 'CORE' AND action %STARTSWITH 'Move ' ORDER BY uid")
+        set mcase = "no humid spell with lots to move"
+        if ms.%Next() {
+            set muid = ms.uid, mzone = ms.zoneCode
+            &sql(SELECT COUNT(*) INTO :mBefore FROM BasketOdds_Data.LotSlot WHERE zoneCode = :mzone)
+            $$$ThrowOnError(##class(BasketOdds.Engine.Actions).Decide("humidity", muid, "approve", "check: moved", .mv))
+            &sql(SELECT COUNT(*) INTO :mMoved FROM BasketOdds_Data.LotSlot WHERE zoneCode = :mzone)
+            $$$ThrowOnError(##class(BasketOdds.Data.HumiditySpell).UidIndexDelete(muid))
+            do ##class(BasketOdds.Engine.Actions).Undo(mv.uid, "check: moved by mistake")
+            &sql(SELECT COUNT(*) INTO :mAfter FROM BasketOdds_Data.LotSlot WHERE zoneCode = :mzone)
+            set:(mMoved>=mBefore)||(mAfter'=mBefore) errors = errors _ $listbuild("move undo after the spell was gone: " _ mzone _ " lots " _ mBefore _ ", moved " _ mMoved _ ", after undo " _ mAfter)
+            set mcase = (mBefore - mMoved) _ " lots moved out of " _ mzone _ " and back after the spell was gone"
+        }
         &sql(SELECT COUNT(*) INTO :kept FROM BasketOdds_Data.Action WHERE uid IN (:ruid, :auid))
         set:kept'=2 errors = errors _ $listbuild("undone actions deleted: " _ kept _ " of 2 left")
 
         write "Undo check: rejection withdrawn (", ruid, "), approval cancelled with SCO issue closed (", auid,
-            "), ", part, " suggested ", before, " again; ", hcase, "; ", refused, " of ", cases.%Size(), " bad undos refused", !
+            "), ", part, " suggested ", before, " again; ", hcase, "; ", mcase, "; ", refused, " of ", cases.%Size(), " bad undos refused", !
     } catch ex {
         set sc = ex.AsStatus()
         set:ex.%IsA("BasketOdds.API.Error") sc = $$$ERROR($$$GeneralError, ex.HttpStatus _ " " _ ex.Name)

@@ -2,9 +2,10 @@ services:
   basket-odds:
     build:
       context: .
-      args:
-        BO_ADMIN_PASSWORD: ${BO_ADMIN_PASSWORD:?Copy .env.example to .env and set the passwords}
-        BO_DEMO_PASSWORD: ${BO_DEMO_PASSWORD:?Copy .env.example to .env and set the passwords}
+      # Build secrets, not build args: the passwords never land in the image or its history.
+      secrets:
+        - bo_admin_password
+        - bo_demo_password
     image: basket-odds:local
     container_name: basket-odds
     restart: unless-stopped
@@ -34,3 +35,10 @@ services:
       - "127.0.0.1:${WEB_PORT:-52773}:52773"
       # Superserver: only needed for Power BI / ODBC
       - "127.0.0.1:${SUPERSERVER_PORT:-1972}:1972"
+
+secrets:
+  # Read from .env (copy .env.example to .env and set both before the first build).
+  bo_admin_password:
+    environment: BO_ADMIN_PASSWORD
+  bo_demo_password:
+    environment: BO_DEMO_PASSWORD

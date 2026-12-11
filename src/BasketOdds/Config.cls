@@ -45,6 +45,20 @@ ClassMethod Seed() As %Integer
     quit +$get(^BasketOdds.Config("seed"), 20261211)
 }
 
+/// Public demo only: the daily task starts the demo day over first, so every visitor finds the
+/// same clean day. Off by default: on your own machine nothing you decided is undone at night.
+/// Turn it on with: do ##class(BasketOdds.Config).SetDemoReset(1)
+ClassMethod DemoReset() As %Boolean
+{
+    quit ''$get(^BasketOdds.Config("demoReset"), 0)
+}
+
+ClassMethod SetDemoReset(on As %Boolean = 1) As %Status
+{
+    set ^BasketOdds.Config("demoReset") = ''on
+    quit $$$OK
+}
+
 /// Changes the business date (YYYY-MM-DD). Cubes must be rebuilt afterwards.
 ClassMethod SetAsOf(date As %String) As %Status
 {
