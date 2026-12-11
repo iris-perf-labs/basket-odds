@@ -1902,3 +1902,17 @@ recusada (401), a senha aleatoria funciona e o arquivo dela nao e servido (404).
 com .env, passou com todos os checks e o smoke.
 Nao mudamos o campo lot da API para o dia de embarque, como o jurado sugeriu: a Tarefa 2 pede o
 lote de hoje, e o lote do dia de embarque ja sai em lotOnShipDay.
+
+Revisao da rodada 12: Sam 9/10; jurado 9, 8, 8, 9, 8. O jurado achou uma falha no login de um
+clique: com uma senha propria no .env, o demo.json publicava essa senha sem login. Agora a tela so
+oferece as contas quando a senha de demo e a publica (holiday-demo) ou quando BO_DEMO_PUBLIC=1 (para
+uma demo online, de proposito); fora disso o instalador apaga o demo.json antigo. Testado: com
+senha propria o demo.json da 404; sem .env a caixa aparece e o sam entra. Os dois revisores
+estranharam o "deliver sooner" que pedia a mesma data do pedido: quando a entrega ainda nao esta
+atrasada, a linha diz "Make sure ... ships by Dec 23 (expected late)", e a gaveta explica que as
+simulacoes usam os prazos do historico do fornecedor, que podem passar da data do pedido. Compra
+dividida entre dois fornecedores diz "the order is split". Campos do login com o estilo do app e
+sem o espaco antes da virgula. No celular as tabelas rolam para o lado em vez de quebrar uma
+palavra por linha. O README pede para manter as portas em 127.0.0.1 (o login e HTTP Basic sem TLS).
+Ficam como estao: telefone do fornecedor (os dados do concurso nao tem) e os nomes dos
+fornecedores e itens, que sao os do dataset.
