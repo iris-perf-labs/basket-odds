@@ -400,6 +400,7 @@ body.busyapp #main, body.busyapp #drawerWrap { pointer-events: none; opacity: .6
   .tl .tr2 > :last-child { display: none; }
   .hb { grid-template-columns: minmax(90px, 130px) minmax(0, 1fr) 60px; }
   .hide-m { display: none; }
+  .tw table { min-width: 560px; }
   .search { width: 100%; }
   .filters .count { margin-left: 0; }
   .facts { grid-template-columns: minmax(0, 1fr); }

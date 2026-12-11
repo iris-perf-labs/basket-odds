@@ -361,7 +361,8 @@ function rushItem(x) {
   const where = f.onTruck ? (f.daysLate > 0 ? `on a truck, committed ${fd(f.committed)}, ${f.daysLate} ${f.daysLate === 1 ? "day" : "days"} late by ${DOW[dt(NEXTWORK).getDay()]}` : `on a truck, committed for ${fd(f.committed)}`) : `not shipped yet, due to ship ${fd(f.due)}`;
   return {
     key: "exp:" + x.ref, group: "sup", posts: [{ kind: "expedite", ref: x.ref }], done: decisions["exp:" + x.ref], kind: "expedite", icon: "rush", tone: f.daysLate > 0 ? "serious" : "warn", safe: true,
-    title: `Ask ${sup(x.supplier)} to deliver ${n0(x.units)} ${part(x.item)} sooner`,
+    // Not late yet: the ask is to hold the date on the order, which the simulations expect it to miss.
+    title: f.daysLate > 0 ? `Ask ${sup(x.supplier)} to deliver ${n0(x.units)} ${part(x.item)} sooner` : `Make sure ${sup(x.supplier)} ${f.onTruck ? "delivers" : "ships"} ${n0(x.units)} ${part(x.item)} by ${fd(f.onTruck ? f.committed : f.due)} (expected late)`,
     sub: `${ref}, ${where}. Why: on time, it puts ${n0(x.gainBaskets)} more baskets out on their day, at no extra cost (the line is already bought)`,
     skip: `${n0(x.gainBaskets)} baskets ship late.`,
     impact: "+" + n0(x.gainBaskets), impactL: "baskets on time", due: "this week", okLabel: "Approve",
