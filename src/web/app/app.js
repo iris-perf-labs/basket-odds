@@ -545,7 +545,7 @@ const revenueAtRisk = () => sum(M.revenue, r => r.atRisk);
 
 /* ---------- the 2-minute tour ---------- */
 /* Five steps through the screens a first visitor should see; each "Show me" opens the
-   next one. Closed once, it stays closed in this browser. */
+   next one. Hidden, it stays hidden until the tab is closed. */
 const TOUR = [
   ["Sam's Monday", "The day as a list, each line ticked off.", () => { KEEP.how = true; go("today"); }, "#main .headline",
     "The app opens on the next working day after the data, as a list in the order of the day: dock, pick, humid zones, calls, purchase decisions, expired stock. Each line names its lots, zones or purchase orders, and its box writes: a humidity tick closes the SCO issue, a call sets the delivery's ETA in SCO. Show how it works (on now) labels the SCO tables and API behind each line."],
@@ -559,20 +559,13 @@ const TOUR = [
     "Supplier on time, orders ready, % of stock that cannot go to stores, humid zones and late store orders, each tagged with its task and the hour of its line on the list. Above them: revenue by basket and the same KPIs as an SCO dashboard (IRIS BI). Promise an order and Proof show what else the simulation does."],
 ];
 /* Back from "Hide": the tour bar shows again, from step 1. */
-function tourAgain() { try { localStorage.removeItem("bo.tour"); } catch (e) { /* private mode */ } KEEP.tourOff = false; KEEP.tour = 0; KEEP.tourCur = null; go("today"); }
-function tourOff() { try { return localStorage.getItem("bo.tour") === "off"; } catch (e) { return false; } }
+function tourAgain() { try { sessionStorage.removeItem("bo.tour"); localStorage.removeItem("bo.tour"); } catch (e) { /* private mode */ } KEEP.tourOff = false; KEEP.tour = 0; KEEP.tourCur = null; go("today"); }
+function tourOff() { try { return sessionStorage.getItem("bo.tour") === "off"; } catch (e) { return false; } }
 let tourPlace = null;
 function tourClear() { if (tourPlace) { removeEventListener("scroll", tourPlace); removeEventListener("resize", tourPlace); tourPlace = null; } document.querySelectorAll(".tspot").forEach(e => e.classList.remove("tspot")); ["tbub", "tdim", "tblock"].forEach(id => { const b = document.getElementById(id); if (b) b.remove(); }); }
 function tourBar() {
   tourClear();
-  if (tourOff() || KEEP.tourOff) {
-    // Hidden tour: the four contest tasks stay one click away on Today.
-    if (page !== "today") return;
-    main.insertAdjacentHTML("afterbegin", `<div class="tasksbar"><b>Contest tasks</b>${[["inbound", "1. Supplier on-time KPI"], ["expiry", "2. Next-expiring lot API"], ["humidity", "3. Humidity alerts"], ["wkpis", "4. Warehouse dashboard"]].map(([g, l]) => `<button class="inl" data-tk="${g}">${l}</button>`).join("")}<button class="inl" id="tourOn">2-minute tour</button></div>`);
-    main.querySelectorAll("[data-tk]").forEach(b => b.onclick = () => { const g = b.dataset.tk; if (g === "wkpis") { const k = document.getElementById("wkpis"); if (k) k.scrollIntoView({ behavior: "smooth", block: "center" }); } else { if (g === "expiry") tab.expiry = "pick"; go(g); } });
-    main.querySelector("#tourOn").onclick = tourAgain;
-    return;
-  }
+  if (tourOff() || KEEP.tourOff) return;
   const at = KEEP.tourCur != null ? KEEP.tourCur : KEEP.tour || 0, done = at >= TOUR.length, nx = TOUR[Math.min(at, TOUR.length - 1)];
   main.insertAdjacentHTML("afterbegin", `<div class="tour"><b>2-minute tour</b>
     <ol>${TOUR.map((t, i) => `<li class="${i < at ? "done" : i === at ? "on" : ""}"><button data-tour="${i}">${i + 1}. ${esc(t[0])}</button></li>`).join("")}</ol>
@@ -580,7 +573,7 @@ function tourBar() {
     ${done ? "" : `<button class="btn pri sm" id="tourGo">${at ? "Next step" : "Start the tour"}</button>`}<button class="inl" id="tourOff">Hide</button></div>`);
   main.querySelectorAll("[data-tour]").forEach(b => b.onclick = () => tourRun(+b.dataset.tour));
   const g = main.querySelector("#tourGo"); if (g) g.onclick = () => tourRun(at);
-  main.querySelector("#tourOff").onclick = () => { KEEP.tourOff = true; try { localStorage.setItem("bo.tour", "off"); } catch (e) { /* private mode */ } render(); };
+  main.querySelector("#tourOff").onclick = () => { KEEP.tourOff = true; try { sessionStorage.setItem("bo.tour", "off"); } catch (e) { /* private mode */ } render(); };
 }
 /* One step: open the screen, light up the part to look at, and say what it shows. */
 function tourRun(i) {
