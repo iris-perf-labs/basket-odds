@@ -1825,3 +1825,9 @@ o ano (um lote "Dec 5" do ano que vem nao parece vencido). A entrega recebida en
 separacao como linha da doca, com o PO. A marcacao de umidade guarda o que a previsao mediu, nao
 repete a acao. A API /lots/next continua contando os dias a partir do dia dos dados quando o
 asOf nao vem; a tela pede o dia de embarque e mostra a URL com o asOf.
+Depois, o resto dos numeros que nao batiam. GET /lots/next sem asOf continua contando da sexta
+(a regra da tarefa), mas devolve tambem o dia de embarque (shipDay) e, em cada lote, os dias que
+restam nesse dia (daysLeftOnShipDay), o numero que o app mostra. A gaveta do painel do SCO diz
+que o "Late" dele conta no dia dos dados e o Today conta ate o dia de embarque. A tela Suppliers
+diz que os tres "piores" respondem a tres perguntas: promessa, atraso de agora e cestas perdidas.
+O check das explicacoes voltou a passar: faltava explicar raw e base dos KPIs do SCO.

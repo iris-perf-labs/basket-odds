@@ -917,7 +917,7 @@ function renderToday() {
   const r2 = main.querySelector("#reset2"); if (r2) r2.onclick = () => $id("resetday").click();
   const spv = main.querySelector("#scoprev"); if (spv) spv.onclick = () => openDrawer(`${dhead(chip("info", "IRIS BI in SCO"), "The Basket Odds dashboard in SCO", "Six widgets on the Basket Odds cubes and the SCO sales cube, from the run of " + fdw(AS) + ".")}
     <div class="db"><a href="sco-dashboard.png" target="_blank" rel="noopener" title="Open the picture full size"><img class="scoshot" src="sco-dashboard.png" alt="The Basket Odds dashboard in SCO analytics: late store orders by customer, open orders by ship timing, supplier on-time delivery, stock by shelf life, revenue by product and humidity hours by zone"></a>
-    <p class="note">A picture taken from SCO. <a href="${DASHBOARD}" target="_blank" rel="noopener">Open it live in SCO</a>: SCO asks you to sign in as sam once.</p></div>`);
+    <p class="note">SCO counts on the data day: its "Late" are the ${S.alreadyLate} orders already late on ${fdw(AS)}. Today counts to the shipping day: ${F.lateAll} past due by ${DAY}. A picture taken from SCO. <a href="${DASHBOARD}" target="_blank" rel="noopener">Open it live in SCO</a>: SCO asks you to sign in as sam once.</p></div>`);
   const pb = main.querySelector("#printDay"), pop = main.querySelector("#printPop");
   pb.onclick = e => { e.stopPropagation(); pop.hidden = !pop.hidden; pb.setAttribute("aria-expanded", String(!pop.hidden)); if (!pop.hidden) setTimeout(() => document.addEventListener("click", () => { pop.hidden = true; pb.setAttribute("aria-expanded", "false"); }, { once: true })); };
   pop.querySelectorAll("[data-print]").forEach(b => b.onclick = () => { pop.hidden = true; printDay(T, F, b.dataset.print === "full"); });
@@ -1486,7 +1486,7 @@ function renderSuppliers() {
   const sp = supRows();
   const all = sum(sp, s => s.delivered), allCom = sum(sp, s => s.onTimeCommitted) / all, allReq = sum(sp, s => s.onTimeRequested) / all;
   const worst = sp.filter(s => s.delivered > 0).sort((a, b) => a.com - b.com)[0], risk = sp.slice().sort((a, b) => b.lateBaskets - a.lateBaskets)[0], mxL = Math.max(1, ...sp.map(z => z.lateBaskets));
-  main.innerHTML = head("Supplier on-time KPI", (KEEP.how ? "Task 1: o" : "O") + "n-time delivery for each supplier, the same numbers as the SCO cube and the two Business KPIs, and how much of the risk to your baskets comes from each one.") + scoLine(["SupplierOnTimeCommitted", "SupplierOnTimeRequested"]) + `
+  main.innerHTML = head("Supplier on-time KPI", (KEEP.how ? "Task 1: o" : "O") + "n-time delivery for each supplier, the same numbers as the SCO cube and the two Business KPIs, and how much of the risk to your baskets comes from each one. Three questions, three answers: who keeps promises worst (past deliveries), who is most late now (open deliveries), who costs the most baskets (simulation).") + scoLine(["SupplierOnTimeCommitted", "SupplierOnTimeRequested"]) + `
     <div class="kpis">
       <div class="kpi"><div class="l">On time vs committed date</div><div class="v">${pct(allCom)}</div><div class="c">${n0(sum(sp, s => s.onTimeCommitted))} of ${n0(all)} deliveries</div></div>
       <div class="kpi"><div class="l">On time vs requested date</div><div class="v">${pct(allReq)}</div><div class="c">${n0(sum(sp, s => s.onTimeRequested))} of ${n0(all)} deliveries</div></div>

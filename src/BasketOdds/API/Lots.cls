@@ -22,8 +22,12 @@ ClassMethod Next(item As %String, asOfText As %String = "", minDays As %String =
     if item = "" {
         throw ##class(BasketOdds.API.Error).New(400, "item is required, for example ?item=PART004")
     }
+    set shipDay = ""
     if asOfText = "" {
         set asOf = ##class(BasketOdds.Config).AsOf()
+        // The app works on the next working day (Friday's data, Monday's shipping): with no asOf the
+        // answer also gives the days left on that day, the number the app shows.
+        set shipDay = asOf + $case($zdate(asOf, 10), 5: 3, 6: 2, : 1)
     } else {
         set asOf = $zdateh(asOfText, 3, , , , , , , "")
         if asOf = "" {
@@ -61,6 +65,10 @@ ClassMethod Next(item As %String, asOfText As %String = "", minDays As %String =
     if location '= "" {
         set answer.location = location
     }
+    if shipDay '= "" {
+        set answer.shipDay = $zdate(shipDay, 3)
+        set answer.shipDayNote = "daysLeft counts from asOf, daysLeftOnShipDay from " _ $zdate(shipDay, 3) _ ", the shipping day the app shows. Pass asOf=" _ $zdate(shipDay, 3) _ " to apply the rule on that day."
+    }
 
     // The zone comes from our slotting (BasketOdds_Data.LotSlot): SCO only
     // knows the site, and the team needs to know where in it to look.
@@ -94,6 +102,7 @@ ClassMethod Next(item As %String, asOfText As %String = "", minDays As %String =
         }
         if day '= "" {
             set lot.daysLeft = day - asOf
+            set:shipDay'="" lot.daysLeftOnShipDay = day - shipDay
         }
         if +rs.quantity <= 0 {
             set lot.reason = "empty"
