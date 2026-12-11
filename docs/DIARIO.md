@@ -1916,3 +1916,19 @@ sem o espaco antes da virgula. No celular as tabelas rolam para o lado em vez de
 palavra por linha. O README pede para manter as portas em 127.0.0.1 (o login e HTTP Basic sem TLS).
 Ficam como estao: telefone do fornecedor (os dados do concurso nao tem) e os nomes dos
 fornecedores e itens, que sao os do dataset.
+
+Do estudo dos concorrentes de 11/12, tres itens entraram, feitos do nosso jeito. A analise de issue
+do SCO passou a gravar as opcoes que pesou, na tabela do proprio SCO para isso (ActionScenario,
+ligada a analise pela lista scenarios), com a opcao 0 sendo nao fazer nada. Cada opcao leva o
+custo em dolar, as cestas ainda atrasadas depois dela e a viabilidade; num fornecedor, a
+viabilidade e a parcela das entregas dele que chegaram ate o dia combinado. Exemplo de uma issue
+de atraso: nao fazer nada, 121 cestas atrasadas (cerca de US$ 6.114); cobrar a data, 40 atrasadas,
+custo zero, viabilidade 62, recomendada; comprar pelo plano de compra, US$ 34.622. O check da
+analise confere que toda analise lista as opcoes, numeradas a partir de 0, com uma so recomendada
+e igual a recomendacao esperada; uma analise antiga sem opcoes e pedida de novo. Resultado: 14
+issues, 42 opcoes. As linhas de decisao do Today mostram o valor em dolar das cestas (cestas vezes
+US$ 50,53, a cesta media dos pedidos de loja em aberto, o mesmo valor que a analise usa), sem mudar
+a ordem da lista. O README ganhou a porta alternativa para quem ja tem um IRIS na 52773.
+Ficaram de fora, com motivo: recolher o tour (o padrao e a barra a mostra), levar a receita para o
+"Show how it works" (e item da Tarefa 4) e mexer nos dois "60%" (sao metricas diferentes, com
+rotulos diferentes).
