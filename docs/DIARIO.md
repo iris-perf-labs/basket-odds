@@ -1810,5 +1810,6 @@ numero grande (% das unidades que nao vao para loja). A umidade mostra as horas 
 para agir lado a lado, e o card diz que as zonas a agir sao as de segunda. Um lote que vence ate
 o dia da tela vai para o descarte, nao para a lista da zona umida. Como todo votante entra com o
 mesmo usuario, o Today avisa quando ha decisoes feitas em outro navegador e oferece recomecar o
-dia. O tour de 2 minutos voltou: ao esconder, ficava escondido para sempre; agora tem link no
-rodape, e com ele escondido o Today mostra as quatro tarefas do concurso, cada uma a um clique.
+dia. O tour de 2 minutos voltou: ao esconder, ficava escondido para sempre. Agora toda visita
+nova abre com a barra do tour; esconder vale so para a aba aberta, e o rodape tem o link para
+reabrir.
