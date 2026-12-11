@@ -247,7 +247,7 @@ D.decided.forEach(a => {
 });
 const groupDecided = refs => refs.length && refs.every(r => decisions[r]) ? decisions[refs[0]] : null;
 const tracked = D.decided.filter(a => a.kind === "buy" && ["approved", "ordered", "arrived", "done"].includes(a.status));
-const whatOf = a => a.kind === "discard" ? `Write off ${n0(a.units)} ${part(a.item)}` : a.kind === "buy" ? `Order ${n0(a.units)} ${part(a.item)} from ${sup(a.supplier)}` : a.kind === "reduce" ? `Reduce ${part(a.item)} with ${sup(a.supplier)} to ${n0(a.keep)} units` : a.kind === "expedite" ? `Ask ${sup(a.supplier)} to deliver ${n0(a.units)} ${part(a.item)} sooner` : a.kind === "chase" ? `Called ${sup(a.supplier)} about ${(SHIP[a.ref] && shipPOs(SHIP[a.ref])) || "delivery " + String(a.ref || "").slice(0, 8)}${a.arriveBy ? ": new ETA " + fd(a.arriveBy) : ""}` : `${KIND[a.kind] || a.kind}: ${fixText(a.effect)}`;
+const whatOf = a => a.kind === "discard" ? `Write off ${n0(a.units)} ${part(a.item)}` : a.kind === "buy" ? `Order ${n0(a.units)} ${part(a.item)} from ${sup(a.supplier)}` : a.kind === "reduce" ? `Reduce ${part(a.item)} with ${sup(a.supplier)} to ${n0(a.keep)} units` : a.kind === "expedite" ? `Ask ${sup(a.supplier)} to deliver ${n0(a.units)} ${part(a.item)} sooner` : a.kind === "chase" ? `Called ${sup(a.supplier)} about ${(SHIP[a.ref] && shipPOs(SHIP[a.ref])) || "delivery " + String(a.ref || "").slice(0, 8)}${a.arriveBy ? ": new ETA " + fd(a.arriveBy) : ""}` : a.kind === "humidity" && D.spells.some(x => x.uid === a.ref) ? humItem(D.spells.find(x => x.uid === a.ref)).title : `${KIND[a.kind] || a.kind}: ${fixText(a.effect)}`;
 const promised = D.promised.filter(o => R.products[o.product]);
 const sim = KEEP.sim || (KEEP.sim = { customer: D.stores.length ? D.stores[0].id : "", product: "PROD003", qty: 1500, by: addDays(D.asOf, 12) });
 if (!STORE[sim.customer] && D.stores.length) sim.customer = D.stores[0].id;
@@ -484,6 +484,7 @@ function dataTable(host, cfg) {
     if (st.sort) { const c = cfg.cols.find(c => c.key === st.sort); rows = rows.slice().sort((a, b) => { const x = c.sortv ? c.sortv(a) : a[c.key], y = c.sortv ? c.sortv(b) : b[c.key]; return (x > y ? 1 : x < y ? -1 : 0) * st.dir; }); }
     const fil = (cfg.filters || []).map(f => {
       if (f.type === "search") return `<input class="search" data-f="${f.key}" placeholder="${esc(f.label)}" aria-label="${esc(f.label)}" value="${esc(st.f[f.key] || "")}">`;
+      if (f.type === "select" && !f.options.length) return "";
       if (f.type === "select") return `<select class="fsel" data-f="${f.key}" aria-label="${esc(f.label)}"><option value="all">${esc(f.label)}: all</option>${f.options.map(o => `<option value="${esc(o[0])}"${st.f[f.key] === o[0] ? " selected" : ""}>${esc(o[1])}</option>`).join("")}</select>`;
       const cur = st.f[f.key] || "all";
       return `<div class="fchips" role="group" aria-label="${esc(f.label)}"><button data-c="${f.key}" data-v="all" aria-pressed="${cur === "all"}">All<span>${cfg.rows.length}</span></button>${f.options.map(o => `<button data-c="${f.key}" data-v="${esc(o[0])}" aria-pressed="${cur === o[0]}">${esc(o[1])}<span>${cfg.rows.filter(r => f.test(r, o[0])).length}</span></button>`).join("")}</div>`;
@@ -752,7 +753,7 @@ function dayFacts() {
   const kitEnd = addDays(NEXTWORK, WAVE.minDays);
   const kits = M.lots.filter(l => { const e = String(l.expires || "").slice(0, 10); return e > NEXTWORK && e <= kitEnd && l.units > 0; });
   return { ok, here, ready: ok.length, wait, onArr, waitItems, need, arrW, arrShip, dock, overdue, dueMon, between, first, calls, rest, expBy, kits, kitEnd,
-    baskets: sum(ok, o => o.baskets), okLate: ok.filter(o => o.late).length, lateAll: WAVE.orders.filter(o => o.late).length, lots: sum(WAVE.parts, p => p.lots.length) };
+    baskets: sum(ok, o => o.baskets), okLate: ok.filter(o => o.late).length, lateAll: WAVE.orders.filter(o => o.late).length, lots: sum(WAVE.parts, p => p.lots.length) + dockRows().length };
 }
 const plural = (n, one, many) => `${n0(n)} ${n === 1 ? one : many}`;
 /* The list. Each task: time, title, what it is about, what its box writes and what opens. */
@@ -882,7 +883,7 @@ function renderToday() {
   }).join("");
   main.innerHTML = head(`${DAY}, ${fd(NEXTWORK)}`, `Your list for the day. Figures from the run of ${fdw(AS)}, counted to ${DAY}.`,
     `<div class="pmenu"><button class="btn pri printbtn" id="printDay" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true">${IC.print}</svg>Print the day's list</button><div class="pop" id="printPop" hidden><button data-print="short"><b>Short</b><span>One line per job, a box to tick. One page.</span></button><button data-print="full"><b>Detailed</b><span>Each job with its deliveries, lots, calls and decisions, and room to write.</span></button></div></div>`) + (CAN ? "" : `<div class="ro">Signed in as a viewer: every screen reads, nothing can be ticked or saved.</div>`) + `
-    ${(o => o.length ? `<div class="feed others">${icon("history", "warn")}<div><b>Someone else is using this demo:</b> ${plural(o.length, "decision on screen was", "decisions on screen were")} made in another browser or tab (the latest at ${esc(o.map(d => d.at).sort().pop())}), so the numbers may differ from a fresh start. <button class="inl" id="reset2">Start the demo day over</button></div></div>` : "")((m => Object.values(decisions).filter(d => d.a && !m.includes(d.uid)))(mineGet()))}
+    ${(o => o.length ? `<div class="feed others">${icon("history", "warn")}<div><b>Someone else is using this demo:</b> ${plural(o.length, "decision was", "decisions were")} made in another browser or tab (${(k => Object.entries(k).map(([n, c]) => c + " " + n).join(", "))(o.reduce((m, d) => { const n = ({ discard: "lot write-offs", task: "ticks", humidity: "humidity checks", chase: "calls", buy: "purchases", reduce: "cuts", expedite: "rush requests" })[d.a.kind] || d.a.kind; m[n] = (m[n] || 0) + 1; return m; }, {}))}) (the latest at ${esc(o.map(d => d.at).sort().pop())}), so the numbers may differ from a fresh start. <button class="inl" id="reset2">Start the demo day over</button></div></div>` : "")((m => Object.values(decisions).filter(d => d.a && !m.includes(d.uid)))(mineGet()))}
     <section class="panel mb headline"><p>${headline}</p></section>
     <div class="dashl"><span><b>Warehouse dashboard</b>${how ? " (Task 4)" : ""}</span><span class="dl"><button class="inl" id="scoprev">See the SCO dashboard</button><a class="inl" href="${DASHBOARD}" target="_blank" rel="noopener" title="Opens SCO analytics in a new tab; SCO asks you to sign in as sam once">Open it in SCO</a></span>
       ${(rv => `<button class="rvgrid" data-go="orders:revenue"><span class="rh">Revenue by basket, shipped and open orders: <b>${usdk(sum(rv, r => r.v))}</b></span>${rv.map(r => `<span class="rb" title="${esc(r.n)}: ${usdk(r.s)} shipped, ${usdk(r.o)} open"><span class="nm">${esc(r.n)}</span><i style="width:${Math.max(3, Math.round(r.v / rv[0].v * 100))}%"></i><b>${usdk(r.v)}</b></span>`).join("")}</button>`)(M.revenue.map(r => ({ n: prod(r.product), v: r.closed + r.open, s: r.closed, o: r.open })).sort((a, b) => b.v - a.v))}</div>
@@ -939,7 +940,7 @@ function printDay(T, F, detailed) {
   const detail = t => {
     const k = t.key;
     if (/\|receive$/.test(k)) { const need = new Set(F.arrW.map(a => a.shipment)); return tbl(["Supplier", "Purchase order", "What", "Units", "Status", "For"], F.dock.map(x => [...ship(x), need.has(x.shipment) ? "waiting orders" : ""])) + `<p class="n">Not here at the end of the day: call the supplier and write the new day.</p>`; }
-    if (/\|pick$/.test(k)) return tbl(["Where", "Item", "Lot", "Expires", "Take"], ["Dock", "Perimeter", "Core", "Not placed"].flatMap(z => waveRows().filter(r => r.where === z)).map(r => [r.where, r.item, short(r.lot), fdp(r.expires), +r.take])) + `<p class="n">${F.okLate} past due go first. One sheet per store order: Pick list, Print sheets.${F.wait.length ? ` ${F.wait.length} orders wait for ${F.waitItems.map(part).join(", ")}.` : ""}</p>`;
+    if (/\|pick$/.test(k)) return tbl(["Where", "Item", "Lot", "Expires", "Take"], ["Dock", "Perimeter", "Core", "Not placed"].flatMap(z => waveRows().filter(r => r.where === z)).map(r => [r.where, r.item, (r.po ? "PO " : "") + short(r.lot), r.expires ? fdp(r.expires) : "-", +r.take])) + `<p class="n">${F.okLate} past due go first. One sheet per store order: Pick list, Print sheets.${F.wait.length ? ` ${F.wait.length} orders wait for ${F.waitItems.map(part).join(", ")}.` : ""}</p>`;
     if (t.hum) { const ls = t.hum.lots || [], move = /^Move /.test(t.hum.title);
       if (move) return tbl(LH(), lotRows(ls)) + write("Moved to the core racks at") + write("Note");
       const by = Object.values(ls.reduce((m, l) => { const r = m[l.item] || (m[l.item] = { item: l.item, n: 0, u: 0 }); r.n++; r.u += l.units; return m; }, {})).sort((a, b) => b.u - a.u);
@@ -1021,14 +1022,14 @@ function callDrawer(r) {
 function dockRows() {
   const take = {}; WAVE.orders.forEach(o => (o.fromDock || []).forEach(x => { take[x.item] = (take[x.item] || 0) + x.units; }));
   return Object.keys(take).map(it => { const a = (WAVE.arrivals || []).find(a => a.item === it && isHere(a.shipment)), x = a && INB.find(i => i.shipment === a.shipment), po = x && (x.lines.find(l => l.po) || {}).po;
-    return { item: part(it) + ", new delivery", lot: po || (a ? a.shipment : ""), where: "Dock", expires: "", take: take[it] }; });
+    return { item: part(it) + ", new delivery", lot: po || (a ? a.shipment : ""), po: !!po, where: "Dock", expires: "", take: take[it] }; });
 }
 function waveRows() { return dockRows().concat(WAVE.parts.flatMap(p => p.lots.map(l => ({ item: part(p.item), lot: l.lot, where: ZSHORT[l.zone] || "Not placed", expires: l.expires, take: l.take })))); }
 function waveDrawer() {
   const ok = waveOk(), wait = waveWait(), rows = waveRows();
   openDrawer(`${dhead(chip(wait.length ? "warn" : "good", "Ships " + fdw(WAVE.shipDay)), `Pick list: ${ok.length} store orders, ${n0(sum(ok, o => o.baskets))} baskets`, `${ok.filter(o => o.late).length} already late go first. ${wait.length ? wait.length + " wait for stock." : "Every order is covered."}`)}
     <div class="db">${explain(`${KEEP.how ? "Task 2's rule" : "The rule"} for the whole day: lots in stock, first expiry first, each still with ${WAVE.minDays} days of shelf life on ${fdw(WAVE.shipDay)}. An order gets lots only when it can ship whole, so a short order never holds stock another order could use.`)}
-      <div><h4>Lots to pull (${rows.length})</h4>${tableHtml({ head: ["Item", "Take", "Where", "Lot", "Expires"], rows: rows.map(r => [r.item, n0(r.take), r.where, r.where === "Dock" ? "PO " + short(r.lot) : short(r.lot), r.expires ? fd(r.expires) : "-"]) })}</div>
+      <div><h4>Lots to pull (${rows.length})</h4>${tableHtml({ head: ["Item", "Take", "Where", "Lot", "Expires"], rows: rows.map(r => [r.item, n0(r.take), r.where, r.po ? "PO " + short(r.lot) : short(r.lot), r.expires ? fd(r.expires) : "-"]) })}</div>
       ${wait.length ? `<div><h4>Waiting for stock (${wait.length})</h4>${tableHtml({ head: ["Store", "Due", "Baskets", "Missing", "Ships"], rows: wait.map(o => [o.customer || short(o.id), fd(o.due), String(o.baskets), o.short.map(s => n0(s.units) + " " + part(s.item)).join(", "), o.onArrival ? "once the deliveries due by " + DOW[dt(WAVE.shipDay).getDay()] + " are received" : (ds => ds.some(d => !d) ? "nothing on order" : "after " + fd(ds.sort().slice(-1)[0]))(o.short.map(s => nextIn(s.item)))]) })}</div>` : ""}
       <div><h4>Orders on this list (${ok.length})</h4>${tableHtml({ head: ["Store", "Due", "Baskets", "Status"], rows: ok.map(o => [o.customer || short(o.id), fd(o.due), String(o.baskets), (o.late ? `Late since ${fd(o.due)}` : "Due " + dayName(WAVE.shipDay)) + (o.fromDock ? ", from the delivery received" : "")]) })}</div>
       <div class="note">Shipping is recorded in SCO, as a sales shipment; the next morning's run sees the stock go.</div></div>
@@ -1654,7 +1655,7 @@ function renderAccuracy() {
 
 /* ===== History ===== */
 function renderHistory() {
-  main.innerHTML = head("History", "Every decision, who made it, when it was saved (server clock), with the note and the SCO issue it opened. Nothing is deleted.") + `<section class="panel" id="hx"></section>`;
+  main.innerHTML = head("History", "Every decision, who made it, when it was saved (your clock), with the note and the SCO issue it opened. Nothing is deleted.") + `<section class="panel" id="hx"></section>`;
   dataTable(main.querySelector("#hx"), { rows: history, noun: "decisions", sort: "at", dir: -1,
     filters: [{ key: "q", type: "search", label: "Search", test: (h, v) => (h.what + " " + h.note + " " + h.uid).toLowerCase().includes(v.toLowerCase()) },
       { key: "k", type: "chips", label: "Kind", options: Object.entries(KIND).filter(([k]) => history.some(h => h.kind === k)), test: (h, v) => h.kind === v },

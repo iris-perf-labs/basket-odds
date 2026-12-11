@@ -1831,3 +1831,11 @@ restam nesse dia (daysLeftOnShipDay), o numero que o app mostra. A gaveta do pai
 que o "Late" dele conta no dia dos dados e o Today conta ate o dia de embarque. A tela Suppliers
 diz que os tres "piores" respondem a tres perguntas: promessa, atraso de agora e cestas perdidas.
 O check das explicacoes voltou a passar: faltava explicar raw e base dos KPIs do SCO.
+
+Revisao da rodada 8: Sam 8/10 (subiu de 7); jurado 9, 7, 7, 9, 7, com as 9 correcoes conferidas.
+Corrigidos os restos: so a entrega recebida leva "PO" na lista de separacao (um lote que ja estava
+na zona da doca levava o prefixo por engano); a contagem de lotes da linha do Today inclui a linha
+da doca, igual a gaveta; a decisao de umidade tem como titulo a acao, nao a medicao; o History diz
+que as horas sao do relogio de quem le; filtro sem opcoes nao aparece; o aviso de outro navegador
+diz que tipo de decisao foi feita (baixa de lote, tique, ligacao); e GET /lots/next sem asOf marca
+em cada lote se ele passa na regra dos 21 dias no dia de embarque (okOnShipDay).
