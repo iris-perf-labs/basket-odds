@@ -1166,7 +1166,10 @@ function answer() {
   /* The page counts stock and SCO orders; the API also counts purchases approved today. When it says
      the order holds without buying, its answer wins, so page and panel agree. */
   const g0 = KEEP.cache.goal[goalKey()];
-  if (r.chance < 0.9 && g0 && !g0.error && !g0.withPurchase && g0.chance >= 0.9) r = { ...r, chance: g0.chance, sure: Math.max(r.sure, Math.min(sim.qty, g0.mostWith90 || sim.qty)), later: null };
+  const api = g0 && !g0.error && g0.chance !== undefined;
+  if (r.chance < 0.9 && api && !g0.withPurchase && g0.chance >= 0.9) r = { ...r, chance: g0.chance, sure: Math.max(r.sure, Math.min(sim.qty, g0.mostWith90 || sim.qty)), later: null };
+  else if (api) r = { ...r, chance: g0.chance };
+  const approvedToday = D.buy.buy.filter(b => decisions[buyKey(b)] && decisions[buyKey(b)].status === "approved").length;
   const host = main.querySelector("#sans"), safe = r.sure;
   const P = R.products[sim.product], arrives = P.buyArrives, tooSoon = !arrives || sim.by < arrives;
   const need = r.chance < 0.9, plan = need && !tooSoon ? buyPlan(r) : null, wp = plan && plan.chance;
@@ -1185,7 +1188,7 @@ function answer() {
   const busy = need && !tooSoon && wp == null && plan.from !== "error";
   host.innerHTML = `<div class="answer">${busy ? `<div class="ringwait" role="status" aria-label="Simulating the purchase"><i class="spin"></i></div>` : ring(need && !tooSoon ? (wp == null ? null : wp) : r.chance, tone)}<div>${chip(tone, verdict, true)}<h2>${esc(line)}</h2><p>${esc(act)}</p></div></div>
     <div class="plan3">
-      <div><span>Without buying anything</span><b>${pct(r.chance)}</b><em>Safe: ${n0(safe)} baskets${safe !== sim.qty && safe > 0 ? ` <button class="inl" id="useSafe">use it</button>` : ""}</em></div>
+      <div><span>Without buying anything</span><b>${pct(r.chance)}</b><em>Safe: ${n0(safe)} baskets${safe !== sim.qty && safe > 0 ? ` <button class="inl" id="useSafe">use it</button>` : ""}${api && approvedToday ? `<br>The ${approvedToday} purchase${approvedToday === 1 ? "" : "s"} approved today ${approvedToday === 1 ? "is" : "are"} counted; ${approvedToday === 1 ? "it covers" : "they cover"} the orders already accepted first.` : ""}</em></div>
       <div><span>${need ? `Buying for ${n0(fromBuy)} baskets` : "Buying"}</span><b>${!need ? "-" : tooSoon ? "Too late" : wp == null ? `<span class="wait">${plan.from === "error" ? "Not checked" : `<i class="spin xs"></i>Checking`}</span>` : pct(wp)}</b><em>${!need ? "Not needed" : tooSoon ? `An order today arrives by ${arrives ? fd(arrives) : "-"}` : plan.from === "error" ? esc(plan.error) : wp == null ? "Simulating the purchase as a delivery" : `${n0(sum(orders, o => o.units))} units, ${usd(value)}`}</em></div>
       <div><span>Order on</span><b>${need && !tooSoon && firstOn ? (firstOn <= NEXTWORK ? dayName(NEXTWORK) : fd(firstOn)) : "-"}</b><em>${need && !tooSoon && firstOn ? (lastDay ? `Last safe day ${fd(lastDay)}` : "") + (notBefore ? `, not before ${fd(notBefore)}` : "") : need && !tooSoon ? "No supplier in time" : "Nothing to order"}</em></div>
     </div>
