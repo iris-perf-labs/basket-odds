@@ -2004,3 +2004,10 @@ Depois da rodada 15: recomecar o dia cancela tambem as promessas abertas (com as
 a linha das 10:00 abre a primeira decisao de compra. Conferido no navegador pelo Sam: simulador,
 cancelamento, 10:00 e recomeco OK. Os cortes so mudam numa corrida nova: com ela, caem de 6 para 3
 linhas, nenhuma antes de segunda.
+
+Rodada 16: Sam 9/10, jurado 9, 8, 8, 9, 8. Corrigido: as issues de acao no SCO (comprar, cortar,
+pedir antes, descartar) usam nomes e dias legiveis; a tabela de pecas e o grafico do simulador
+seguem a resposta do servidor, que conta as compras aprovadas no dia (o grafico avisa que as curvas
+sao da manha); o botao de login espera o script carregar; o aviso de conflito ao aprovar duas vezes
+nao some mais; a aba de promessas conta so as abertas; "goes to the write-off". As analises
+duplicadas no SCO so somem num build do zero.
