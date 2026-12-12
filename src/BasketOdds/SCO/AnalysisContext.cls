@@ -179,7 +179,7 @@ ClassMethod Scenarios(code As %String, f As %DynamicObject) As %DynamicArray
     } elseif f.kind = "humidity" {
         // Stock is at stake only when the peak passes the act limit; under it, watching costs nothing.
         set zone = ##class(BasketOdds.Cube.Fn).Label(f.zone), crit = ($zconvert(f.risk, "L") = "critical"), stake = $select(crit: f.value, 1: 0)
-        set exp = $select(f.expiring: " " _ f.expiring _ " of them " _ $select(f.expiring = 1: "expires", 1: "expire") _ " by " _ ..Day(f.shipDay) _ " and go to the write-off instead (the app lists " _ (f.lots - f.expiring) _ ").", 1: "")
+        set exp = $select(f.expiring: " " _ f.expiring _ " of them " _ $select(f.expiring = 1: "expires", 1: "expire") _ " by " _ ..Day(f.shipDay) _ " and " _ $select(f.expiring = 1: "goes", 1: "go") _ " to the write-off instead (the app lists " _ (f.lots - f.expiring) _ ").", 1: "")
         do out.%Push(..Option("Do nothing", f.lots _ " lots, " _ $fnumber(f.units, ",", 0) _ " units, US$ " _ $fnumber(f.value, ",", 0) _ " at cost, stay in the " _ zone _ " zone up to " _ f.peak _ "% humidity at " _ ..Day(f.peakHour)
             _ $select(crit: ", above the act limit (cost: that stock at stake, not lost for sure).", 1: ", under the act limit (no stock at stake).") _ exp,
             stake, "", 100, rec, {"lots": (f.lots), "units": (f.units), "peak": (f.peak), "valueAtCost": (f.value), "atStake": (stake), "expiringByShipDay": (f.expiring)}))

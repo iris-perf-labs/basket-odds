@@ -575,20 +575,22 @@ ClassMethod Event(action As BasketOdds.Data.Action, from As %String, to As %Stri
 /// issueData to 512 characters; the full record is the Action row.
 ClassMethod Issue(a As BasketOdds.Data.Action) As %DynamicObject
 {
-    set asOf = ##class(BasketOdds.Config).AsOf()
+    set asOf = ##class(BasketOdds.Config).AsOf(), ctx = "BasketOdds.SCO.AnalysisContext"
+    // Names and readable days, as in the other Basket Odds issues; ids stay in issueData.
+    set part = $classmethod(ctx, "Name", "Product", a.partId), sup = $classmethod(ctx, "Name", "Supplier", a.supplierId)
     if a.kind = "buy" {
-        set text = "Buy " _ $fnumber(a.units, ",", 0) _ " " _ a.partId _ " from " _ a.supplierId _ ": order by "
-            _ $zdate(a.orderBy, 3) _ ", arrive by " _ $zdate(a.arriveBy, 3)
+        set text = "Buy " _ $fnumber(a.units, ",", 0) _ " " _ part _ " from " _ sup _ ": order by "
+            _ $classmethod(ctx, "Day", $zdate(a.orderBy, 3)) _ ", arrive by " _ $classmethod(ctx, "Day", $zdate(a.arriveBy, 3))
         set due = a.orderBy
     } elseif a.kind = "reduce" {
-        set text = "Reduce PO line of " _ a.partId _ " with " _ a.supplierId _ " to " _ $fnumber(a.keepUnits, ",", 0)
+        set text = "Reduce PO line of " _ part _ " with " _ sup _ " to " _ $fnumber(a.keepUnits, ",", 0)
             _ " units (cut " _ $fnumber(a.units, ",", 0) _ ", would expire)"
         set due = asOf
     } elseif a.kind = "expedite" {
-        set text = "Ask " _ a.supplierId _ " to deliver " _ $fnumber(a.units, ",", 0) _ " " _ a.partId _ " by " _ $zdate(a.arriveBy, 3)
+        set text = "Ask " _ sup _ " to deliver " _ $fnumber(a.units, ",", 0) _ " " _ part _ " by " _ $classmethod(ctx, "Day", $zdate(a.arriveBy, 3))
         set due = a.arriveBy
     } else {
-        set text = "Discard expired lot of " _ a.partId _ " (" _ $fnumber(a.units, ",", 0) _ " units) and take it out of stock"
+        set text = "Discard expired lot of " _ part _ " (" _ $fnumber(a.units, ",", 0) _ " units) and take it out of stock"
         set due = asOf
     }
     set data = {"action": (a.kind), "origin": (a.origin), "part": (a.partId), "supplier": (a.supplierId), "units": (a.units),

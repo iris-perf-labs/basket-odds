@@ -112,6 +112,9 @@ $id("signin").addEventListener("submit", async e => {
     m.hidden = false;
   } finally { b.disabled = false; }
 });
+/* The button waits for this script: a click before it loads would be a plain form post, which the page refuses. */
+{ const go = $id("go"); go.disabled = false; go.textContent = "Sign in"; }
+
 /* Demo accounts: the build writes demo.json when it creates the demo users. One click fills the form. */
 fetch("demo.json", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(d => {
   if (!d || !d.password || !Array.isArray(d.users)) return;
@@ -490,17 +493,17 @@ async function decide(list, decision, note, thenNext) {
   const stay = thenNext && wrap.classList.contains("open");
   if (stay) { drawer.classList.add("busy"); drawer.insertAdjacentHTML("beforeend", `<div class="dbusy"><i class="spin"></i><b>Saving</b><span>Writing the audit trail and the SCO issue</span></div>`); }
   else toast(posts.length > 1 ? `Saving ${posts.length} decisions` : "Saving");
-  let saved = 0, last = null;
+  let saved = 0, last = null, failed = "";
   for (const p of posts) {
     try { last = await call("/actions", { kind: p.kind, ref: p.ref, decision, note }); saved++; } catch (e) {
       if (e.status === 401) return signOut("Signed out: the API no longer accepts this user.");
-      toast(e.status === 409 ? "Already decided in the meantime: the screen now shows what is saved." : e.message); break;
+      failed = e.status === 409 ? "Already decided in the meantime: the screen now shows what is saved." : e.message; break;
     }
   }
   const skip = list[0].key;
   if (!(stay && saved)) { closeDrawer(); busyApp(true); }
   refresh(app => {
-    toast(saved ? `${list.length > 1 ? list.length + " decisions" : list[0].title}: ${decision === "reject" ? "rejected" : list[0].noteNeeded ? "checked" : "approved"}${saved === 1 && last ? ". SCO issue " + (last.scoIssue || last.uid) : ""}` : "Nothing was saved");
+    toast(failed && !saved ? failed : saved ? `${list.length > 1 ? list.length + " decisions" : list[0].title}: ${decision === "reject" ? "rejected" : list[0].noteNeeded ? "checked" : "approved"}${saved === 1 && last ? ". SCO issue " + (last.scoIssue || last.uid) : ""}` : "Nothing was saved" + (failed ? " " + failed : ""));
     if (thenNext && saved) app.openNext(skip);
   });
 }
@@ -1098,7 +1101,7 @@ function renderSimulator() {
   if (sim.by < NEXTWORK) sim.by = NEXTWORK;
   const cur = tab.simulator || "sim";
   main.innerHTML = head("Promise an order", "Ask whether a store order can be promised by a day and what you have to buy for it. Promising checks it against every accepted order and writes it to SCO as a sales order, checked every morning.") +
-    tabsHtml("simulator", [["sim", "Simulator"], ["orders", "Promised orders", promised.length]]) + (cur === "sim" ? `
+    tabsHtml("simulator", [["sim", "Simulator"], ["orders", "Promised orders", promised.filter(o => o.status !== "cancelled").length]]) + (cur === "sim" ? `
     <div class="grid g-sim">
       <section class="panel"><div class="ph"><h2>The order</h2></div><div class="pb ctl">
         <label class="field">Basket<select id="sp">${BASKETS.map(p => `<option value="${p}">${esc(prod(p))}</option>`).join("")}</select></label>
@@ -1161,14 +1164,21 @@ function buyPlan(r) {
   });
   return { from: g && g.error ? "error" : "estimate", error: g && g.error, chance: null, orders, late };
 }
-function answer() {
+/* The simulator table comes from the morning run (stock and SCO orders); the API answer also counts
+   purchases approved since. Once it is back, its chance and its parts win, so the answer, the parts
+   table and the chart say the same. */
+function simNow() {
   let r = simulate(sim.product, sim.qty, sim.by);
-  /* The page counts stock and SCO orders; the API also counts purchases approved today. When it says
-     the order holds without buying, its answer wins, so page and panel agree. */
   const g0 = KEEP.cache.goal[goalKey()];
-  const api = g0 && !g0.error && g0.chance !== undefined;
-  if (r.chance < 0.9 && api && !g0.withPurchase && g0.chance >= 0.9) r = { ...r, chance: g0.chance, sure: Math.max(r.sure, Math.min(sim.qty, g0.mostWith90 || sim.qty)), later: null };
-  else if (api) r = { ...r, chance: g0.chance };
+  if (!(g0 && !g0.error && g0.chance !== undefined)) return { ...r, api: false };
+  if (r.chance < 0.9 && !g0.withPurchase && g0.chance >= 0.9) r = { ...r, chance: g0.chance, sure: Math.max(r.sure, Math.min(sim.qty, g0.mostWith90 || sim.qty)), later: null };
+  else r = { ...r, chance: g0.chance };
+  const ap = Object.fromEntries((g0.parts || []).map(p => [p.part, p]));
+  const parts = r.parts.map(p => { const a = ap[p.pt]; if (!a) return p; const short = Math.max(0, a.shortWith90 || 0); return { ...p, need: a.need, short, have: Math.max(0, a.need - short) }; }).sort((x, y) => y.short - x.short);
+  return { ...r, parts, short: parts.filter(p => p.short > 0), api: true };
+}
+function answer() {
+  const r = simNow(), api = r.api;
   const approvedToday = D.buy.buy.filter(b => decisions[buyKey(b)] && decisions[buyKey(b)].status === "approved").length;
   const host = main.querySelector("#sans"), safe = r.sure;
   const P = R.products[sim.product], arrives = P.buyArrives, tooSoon = !arrives || sim.by < arrives;
@@ -1221,7 +1231,7 @@ function planFacts(o) {
   return `<div class="facts2">${cap}<span>${chip("info", `Arrives ${fd(o.arriveFrom)} to ${fd(o.arriveBy90)}`)}<span class="note"> fast 1 in 10, slow 9 in 10 of past deliveries</span></span>${shelf}<span>${hum}</span></div>`;
 }
 function partsTable() {
-  const r = simulate(sim.product, sim.qty, sim.by), g = KEEP.cache.goal[goalKey()];
+  const r = simNow(), g = KEEP.cache.goal[goalKey()];
   const byPart = Object.fromEntries(((g && g.withPurchase && g.withPurchase.orders) || []).map(o => [o.part, o]));
   main.querySelector("#sparts").innerHTML = `<table><thead><tr><th>Part</th><th class="r">Per basket</th><th class="r">Needed</th><th class="r hide-m">Sure to have</th><th class="r">Short</th><th>Order more from</th></tr></thead><tbody>
     ${r.parts.map(p => { const o = byPart[p.pt]; return `<tr><td>${esc(part(p.pt))}</td><td class="r tn">${p.per}</td><td class="r tn">${n0(p.need)}</td><td class="r tn hide-m">${n0(p.have)}</td><td class="r tn">${p.short ? `<b style="color:var(--crit-ink)">${n0(p.short)}</b>` : chip("good", "0")}</td>
@@ -1307,6 +1317,8 @@ async function promiseDrawer() {
   });
 }
 function reach(host) {
+  const nt = host.parentElement && host.parentElement.querySelector(".note"), nApp = D.buy.buy.filter(b => decisions[buyKey(b)] && decisions[buyKey(b)].status === "approved").length;
+  if (nt) nt.textContent = "Click a day to move the order there." + (nApp && simNow().api ? ` The curves are from this morning's run; the bar, the answer and the parts table also count the ${nApp} purchase${nApp === 1 ? "" : "s"} approved since.` : "");
   sized(host, (W, H) => {
     const P = R.products[sim.product], k = P.kits, m = { l: 48, r: 14, t: 12, b: 40 };
     const max = Math.max(sim.qty * 1.15, ...k.map(v => v[18])), st = niceStep(max), top = Math.ceil(max / st) * st;
@@ -1327,7 +1339,7 @@ function reach(host) {
     const band = k.map((v, i) => `${x(i)},${y(v[18])}`).join(" ") + " " + k.map((v, i) => `${x(i)},${y(v[2])}`).reverse().join(" ");
     g += `<polygon points="${band}" fill="var(--s1)" opacity=".18"/>`;
     g += `<path d="${k.map((v, i) => (i ? "L" : "M") + x(i).toFixed(1) + "," + y(v[2]).toFixed(1)).join("")}" fill="none" stroke="var(--s1)" stroke-width="2.5"/>`;
-    const di = dayIx(sim.by), r = simulate(sim.product, sim.qty, sim.by), safe = Math.min(r.sure, sim.qty);
+    const di = dayIx(sim.by), r = simNow(), safe = Math.min(r.sure, sim.qty);
     const tooSoon = !P.buyArrives || sim.by < P.buyArrives, plan = r.chance < 0.9 && !tooSoon ? buyPlan(r) : null;
     g += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(sim.qty)}" y2="${y(sim.qty)}" stroke="var(--ink)" stroke-width="1.2" stroke-dasharray="5 4" opacity=".6"/>`;
     /* The order as a bar: the part the stock covers, and the part a purchase has to bring. */
