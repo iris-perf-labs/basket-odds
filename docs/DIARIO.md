@@ -2011,3 +2011,6 @@ seguem a resposta do servidor, que conta as compras aprovadas no dia (o grafico 
 sao da manha); o botao de login espera o script carregar; o aviso de conflito ao aprovar duas vezes
 nao some mais; a aba de promessas conta so as abertas; "goes to the write-off". As analises
 duplicadas no SCO so somem num build do zero.
+
+Build do zero depois da rodada 16: container saudavel, smoke OK, nenhum segredo na imagem. O SCO
+ficou com 14 analises para 14 issues, todas com o texto novo.
