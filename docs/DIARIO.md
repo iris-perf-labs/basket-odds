@@ -1999,3 +1999,8 @@ Rodada 15: Sam 8,5/10, o dia inteiro fecha e os numeros batem entre as telas; ju
 - README: cada tarefa diz onde aparece no app; a tarefa 4 cita o KPI StockNotStoreReady.
 Ficam: telefone do fornecedor (o SCO nao tem); o reset do dia nao desfaz promessas.
 
+
+Depois da rodada 15: recomecar o dia cancela tambem as promessas abertas (com as compras delas), e
+a linha das 10:00 abre a primeira decisao de compra. Conferido no navegador pelo Sam: simulador,
+cancelamento, 10:00 e recomeco OK. Os cortes so mudam numa corrida nova: com ela, caem de 6 para 3
+linhas, nenhuma antes de segunda.
