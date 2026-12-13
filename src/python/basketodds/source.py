@@ -11,6 +11,7 @@ import datetime
 from collections import defaultdict
 
 from .decisions import apply_decisions
+from .travel import delays, supplier_travel
 
 
 HOROLOG_ZERO = datetime.date(1840, 12, 31).toordinal()
@@ -72,13 +73,26 @@ def build_snapshot(query, as_of, horizon, mrsl_days=21, rule="EDD", with_plan=Tr
     for line, qty in query("SELECT %EXACT(purchaseOrderLineId), SUM(quantityShipped) FROM SC_Data.SupplyShipmentLine "
                            "GROUP BY %EXACT(purchaseOrderLineId)"):
         received[line] = int(qty or 0)
+    travel = supplier_travel(
+        [{"supplier": supplier, "shipped": day(shipped), "arrived": day(arrived) if str(status).upper() == "DELIVERED" else None}
+         for supplier, status, shipped, arrived in query(
+             "SELECT supplierId, status, actualShipDate, actualTimeOfArrival FROM SC_Data.SupplyShipment "
+             "WHERE status IN (?, ?)", "SHIPPED", "DELIVERED")], as_of)
+    # An ETA given on a call to the supplier, or moved by the storm scenario, is news
+    # about that shipment: it counts instead of the usual travel time.
+    news = {row[0] for row in query("SELECT ref FROM BasketOdds_Data.Action WHERE kind = ? AND status = ? "
+                                    "AND arriveBy IS NOT NULL", "chase", "done")} if with_decisions else set()
+    news |= {row[0] for row in query("SELECT uid FROM SC_Data.SupplyShipment WHERE status = ? "
+                                     "AND BasketOdds_Setup.Scenario_MovedEta(uid) = 1", "SHIPPED")}
     inbound = []
-    for uid, supplier, eta, part, qty in query(
-            "SELECT s.uid, s.supplierId, s.estimatedTimeOfArrival, l.productId, l.quantityShipped "
+    for uid, supplier, shipped, eta, part, qty in query(
+            "SELECT s.uid, s.supplierId, s.actualShipDate, s.estimatedTimeOfArrival, l.productId, l.quantityShipped "
             "FROM SC_Data.SupplyShipment s JOIN SC_Data.SupplyShipmentLine l ON l.supplyShipmentId = s.uid "
             "WHERE s.status = ?", "SHIPPED"):
         inbound.append({"id": "SHIP|%s|%s" % (uid, part), "kind": "transit", "supplier": supplier,
                         "part": part, "qty": int(qty), "base": day(eta), "ref": uid})
+        if uid not in news and shipped and eta and travel.get(supplier):
+            inbound[-1]["pool"] = delays(travel[supplier], day(shipped), day(eta))
     for line, supplier, ship, part, qty in query(
             "SELECT l.uid, p.supplierId, p.requestedShipDate, l.productId, l.quantity "
             "FROM SC_Data.PurchaseOrder p JOIN SC_Data.PurchaseOrderLine l ON l.purchaseOrderId = p.uid "

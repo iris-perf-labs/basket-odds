@@ -1,0 +1,50 @@
+# What a judge does, from a clean clone: build, wait for healthy, smoke test, checks.
+name: Clean install
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    name: Engine tests (pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest
+      - run: python -m pytest -q tests/python
+
+  install:
+    name: Docker build, smoke and IRIS checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space (the SCO image alone is 5.7 GB)
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc && df -h /
+      - name: Build and start, as the README says
+        run: docker compose up -d --build
+      - name: Wait for healthy
+        run: |
+          for i in $(seq 1 60); do
+            state=$(docker inspect -f '{{.State.Health.Status}}' basket-odds)
+            [ "$state" = healthy ] && exit 0
+            sleep 10
+          done
+          echo "Not healthy after 10 minutes: $state"; exit 1
+      - name: Smoke test
+        run: sh scripts/smoke.sh
+      - name: Installer checks as IRIS unit tests
+        run: sh scripts/unit-tests.sh | tee unit-tests.txt && grep -q "UNIT TESTS: OK" unit-tests.txt
+      - name: Container log
+        if: failure()
+        run: docker logs --tail 200 basket-odds

@@ -15,7 +15,7 @@ ClassMethod Run(Output id As %Integer) As %Status
         set bt = ##class(BasketOdds.Data.Backtest).%New()
         set bt.asOf = asOf, bt.ranAt = $zdatetime($horolog, 3)
         set bt.firstCutoff = r.firstCutoff
-        for name = "points", "shipments", "cutoffs", "cameTrue", "brier", "brierBase", "skill" {
+        for name = "points", "shipments", "cutoffs", "cameTrue", "brier", "brierBase", "brierSupplier", "brierHindsight", "skill" {
             set $property(bt, name) = r.%Get(name)
         }
         set bt.bands = r.bands.%ToJSON()

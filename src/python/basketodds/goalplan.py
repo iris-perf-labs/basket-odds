@@ -15,15 +15,13 @@ from collections import defaultdict
 
 import random
 
-from .odds import _available, _pct, goal, order_by, prepare, run_once
+from .odds import _available, _eligible_offsets, _pct, goal, order_by, prepare, run_once
 from .whatif import lead_pool
 from .source import build_snapshot
 
 
 def _p_by(item, due, offsets, as_of):
-    pool = offsets.get(item["supplier"], {}).get(item["kind"]) or [0]
-    floor = as_of if item["kind"] == "transit" else as_of + 1
-    ok = [d for d in pool if item["base"] + d >= floor]
+    ok, floor = _eligible_offsets(item, offsets, as_of)
     if not ok:
         return 1.0 if floor <= due else 0.0
     return sum(1 for d in ok if item["base"] + d <= due) / len(ok)

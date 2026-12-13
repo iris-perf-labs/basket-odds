@@ -3,8 +3,10 @@ to come, ship on time with the parts the warehouse has and is waiting for.
 
 What is uncertain, and where each number comes from:
 
-- When each inbound delivery arrives. In-transit shipments: their ETA plus a
-  delay drawn from the same supplier's past deliveries (actual day minus ETA).
+- When each inbound delivery arrives. In-transit shipments: their ship day plus
+  the days the same supplier's shipments take to reach the dock (travel.py). An
+  ETA the supplier confirmed on a call, or that the storm scenario moved, is
+  used instead, plus a delay drawn from the supplier's past (actual day minus ETA).
   Purchase orders not shipped yet: their requested ship date plus a delay drawn
   from the supplier's past (actual delivery day minus requested ship day). A
   delivery that is already overdue only draws delays at least as long as the
@@ -47,9 +49,11 @@ INF = float("inf")
 
 def _eligible_offsets(item, offsets, as_of):
     """Delays a delivery can still have, given that it has not arrived yet.
-    An approved purchase not yet ordered in SCO carries its own pool: the
-    supplier's lead times for the part, counted from the day it is ordered."""
-    pool = item.get("pool") or offsets.get(item["supplier"], {}).get(item["kind"])         or offsets.get("*", {}).get(item["kind"]) or [0]
+    An item may carry its own pool: a shipment on the road its travel times, an
+    approved purchase not yet ordered in SCO the supplier's lead times for the
+    part, counted from the day it is ordered."""
+    pool = item.get("pool") or offsets.get(item["supplier"], {}).get(item["kind"]) \
+        or offsets.get("*", {}).get(item["kind"]) or [0]
     floor = as_of if item["kind"] == "transit" else as_of + 1
     ok = sorted(d for d in pool if item["base"] + d >= floor)
     return ok, floor

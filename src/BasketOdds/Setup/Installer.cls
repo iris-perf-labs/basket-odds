@@ -23,6 +23,7 @@ ClassMethod Run(dataDir As %String, fromPackage As %Boolean = 0) As %Status
         $$$ThrowOnError(##class(BasketOdds.Setup.LotsCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Humidity.Assess).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.HumidityCheck).Run())
+        $$$ThrowOnError(##class(BasketOdds.Setup.TravelCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Engine.Odds).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.OddsCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Engine.Backtest).Run())
@@ -279,7 +280,8 @@ ClassMethod Users(replaceDefaults As %Boolean = 1, root As %String = "") As %Sta
     for sql = "GRANT SELECT ON SCHEMA SC_Data TO BasketOddsViewer", "GRANT SELECT ON SCHEMA BasketOdds_Data TO BasketOddsViewer",
               "GRANT SELECT ON SCHEMA BasketOdds_BI TO BasketOddsViewer", "GRANT SELECT, INSERT, UPDATE ON SCHEMA BasketOdds_Data TO BasketOddsWriter",
               // SCO's KPI definitions and issue analyses: the app shows SCO's own KPI values and recommendations.
-              "GRANT SELECT ON SC_Core_Analytics_KPI.KpiDefinition TO BasketOddsViewer", "GRANT SELECT ON SC_Core_Data_Internal.IssueAnalysis TO BasketOddsViewer" {
+              "GRANT SELECT ON SC_Core_Analytics_KPI.KpiDefinition TO BasketOddsViewer", "GRANT SELECT ON SC_Core_Data_Internal.IssueAnalysis TO BasketOddsViewer",
+              "GRANT EXECUTE ON BasketOdds_Setup.Scenario_MovedEta TO BasketOddsViewer" {
         set rs = ##class(%SQL.Statement).%ExecDirect(, sql)
         if rs.%SQLCODE < 0 quit
     }

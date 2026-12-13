@@ -25,6 +25,12 @@ Property brier As %Numeric(SCALE = 4);
 /// Brier score of the share of on-time deliveries known on the cutoff.
 Property brierBase As %Numeric(SCALE = 4);
 
+/// Brier score when each supplier gets its own on-time share known on the cutoff.
+Property brierSupplier As %Numeric(SCALE = 4);
+
+/// Brier score of the best single number for everyone, known only afterwards.
+Property brierHindsight As %Numeric(SCALE = 4);
+
 /// 1 - brier / brierBase.
 Property skill As %Numeric(SCALE = 3);
 

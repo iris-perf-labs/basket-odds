@@ -2014,3 +2014,23 @@ duplicadas no SCO so somem num build do zero.
 
 Build do zero depois da rodada 16: container saudavel, smoke OK, nenhum segredo na imagem. O SCO
 ficou com 14 analises para 14 issues, todas com o texto novo.
+
+## Motor de atrasos refeito
+
+O backtest mostrava um defeito nosso: quando o motor dizia 96%, acontecia 77%. Em vez de por um teto,
+fomos atras da causa nos dados. O motor somava um atraso antigo ao ETA, mas a viagem leva perto de
+tres dias qualquer que seja o ETA: prazo de 1 dia e cumprido em 21% das vezes, prazo de 6 dias em 99%.
+- `travel.py`: a chegada agora sai dos dias de viagem do fornecedor, contados do embarque. Os caminhoes
+  que ainda nao chegaram entram como "pelo menos tantos dias" (Kaplan-Meier); sem eles a viagem
+  parece mais curta do que e. ETA dado numa ligacao, ou mudado pela tempestade, vale no lugar.
+- Backtest, mesmas 3.092 perguntas: Brier de 0,207 para 0,180. Quando diz 99%, acontece 96%. Duas
+  reguas novas: a pontualidade de cada fornecedor (0,269) e o melhor numero unico, que so se sabe
+  depois (0,243). Fica dito no README que mudamos o motor depois de ver essas mesmas 16 manhas.
+- Erro que quase passou: a simulacao do dia seguia no modelo antigo, porque o SCO grava "Delivered" e
+  o codigo comparava com "DELIVERED". Todas as checagens passavam; so apareceu ao comparar a saida de
+  antes e depois, identica. Nasceu o TravelCheck, que reprova o build se um embarque nao usar os
+  tempos de viagem, ou se uma ligacao ou a tempestade forem ignoradas.
+- O smoke pegou outro: o usuario do app nao tinha permissao na funcao SQL nova.
+- Today ganhou uma segunda linha: a temporada com e sem as compras, e quanto as chances acertaram.
+- README abre com as respostas. A regra dos 21 dias estava escrita de dois jeitos; o codigo sempre
+  pediu mais de 21 dias. Workflow de instalacao limpa em `.github/workflows/ci.yml`.

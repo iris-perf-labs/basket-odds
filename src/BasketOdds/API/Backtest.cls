@@ -21,10 +21,14 @@ ClassMethod Report() As %DynamicObject
         "cameTrue": (+bt.cameTrue),
         "brier": (+bt.brier),
         "brierPlainShare": (+bt.brierBase),
+        "brierSupplierShare": (+bt.brierSupplier),
+        "brierHindsight": (+bt.brierHindsight),
         "skill": (+bt.skill),
         "meaning": ("Brier is the mean of (chance - outcome) squared: 0 is perfect. Giving everyone the plain share of"
             _ " on-time deliveries scores " _ $fnumber(bt.brierBase, "", 4) _ "; the engine scores " _ $fnumber(bt.brier, "", 4) _ ", "
-            _ $fnumber(bt.skill * 100, "", 0) _ "% better. In each band below, a calibrated forecast has the mean chance close to the share that came true."
+            _ $fnumber(bt.skill * 100, "", 0) _ "% better. Giving each supplier its own share scores "
+            _ $fnumber(bt.brierSupplier, "", 4) _ ", and the best single number, known only afterwards, " _ $fnumber(bt.brierHindsight, "", 4)
+            _ ". In each band below, a calibrated forecast has the mean chance close to the share that came true."
             _ " A shipment is asked again every day it travels, so the questions are not independent."),
         "bands": (##class(%DynamicArray).%FromJSON(bt.bands))
     }

@@ -334,6 +334,9 @@ tbody tr.click:hover td { background: var(--hover); }
 @media (max-width: 1150px) { .g-main, .g-sim { grid-template-columns: minmax(0, 1fr); } }
 /* Today: one headline, five KPIs with a state, the day's list with boxes that write */
 .headline p { margin: 0; padding: 18px 22px; font-size: 17px; line-height: 1.55; }
+.headline p.ahead { border-top: 1px solid var(--line); padding: 12px 22px; font-size: 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 28px; color: var(--ink2); }
+.headline p.ahead b { display: inline; font-size: inherit; margin: 0; letter-spacing: 0; color: var(--ink); }
+@media (max-width: 760px) { .headline p.ahead { grid-template-columns: 1fr; } }
 .headline b { font-weight: 700; font-size: 23px; display: block; margin-bottom: 4px; letter-spacing: -.01em; }
 .task .eff { font-size: 12px; color: var(--ink3, var(--ink2)); margin-top: 4px; }
 .task .eff::before { content: ""; display: inline-block; width: 9px; height: 9px; border: 1.5px solid currentColor; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }

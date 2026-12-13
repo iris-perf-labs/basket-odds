@@ -43,7 +43,7 @@ connections (the refresh opens one per table at once): close other SQL clients a
 | Shelf life | value expired, under 21 days and expiring unused, per item |
 
 The cards read the same numbers as the API on the same run (504 open orders, 308.9 expected on
-time, 51.1% of the plan on time, $885,010 expiring unused on the demo data).
+time, 51.1% of the plan on time, $892,470 expiring unused on the demo data).
 
 ### Source of the report
 

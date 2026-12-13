@@ -180,6 +180,13 @@ ClassMethod Apply(name As %String, dir As %String, hours As %Integer, ByRef read
     quit $$$OK
 }
 
+/// 1 when the scenario moved this shipment's ETA. Called from SQL by the engine
+/// (source.py), which then trusts that ETA instead of the usual travel time.
+ClassMethod MovedEta(uid As %String) As %Integer [ SqlName = Scenario_MovedEta, SqlProc ]
+{
+    quit $select(uid = "": 0, 1: ''$data(^BasketOdds.Scenario("eta", uid)))
+}
+
 /// Puts back what the scenario changed: the SCO ETAs, no sensor readings, the forecast.
 ClassMethod Restore() As %Status
 {

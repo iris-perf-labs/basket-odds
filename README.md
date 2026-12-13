@@ -4,26 +4,36 @@
 
 ![Today in Basket Odds: the day in one sentence, the warehouse dashboard and the day's list, each line saying what its tick does](docs/img/today.png)
 
+**Online demo:** coming soon. **Video:** coming soon. Until then, one command runs it all: see
+[Run it](#run-it).
+
 ## TL;DR
 
-- Every morning Basket Odds simulates the season 500 times from the real InterSystems Supply Chain
-  Orchestrator (SCO) data: supplier delays, shelf life, purchase orders on the way, baskets
-  exploded into parts.
-- It gives the chance each store order ships on time, the part that holds it, and what to buy,
-  from whom and by when.
-- Every suggestion is measured before Sam acts, approved by a person, kept in an audit trail and
-  opened as an SCO issue.
-- A backtest on past deliveries shows how good the odds are: 23% better than the plain on-time
-  share.
+- **The morning, answered.** 117 of 140 store orders can ship Monday; the other 23 wait for 50
+  Candy Canes that are already on their way. Sam gets the day as a list, hour by hour.
+- **The season, answered.** As things are, about 5,400 of 10,341 baskets would ship on time. With
+  the ten purchases the app suggests (about $80,000), about 9,500 would.
+- **Can I promise this order?** Pick a basket, a quantity and a day: the app gives the chance, what
+  to buy and by when, and refuses if an order already accepted would pay for it. Accepted, it
+  becomes a real sales order in InterSystems Supply Chain Orchestrator (SCO).
+- **Odds you can check.** We replayed 16 past mornings with only what was known then. Deliveries
+  given 90% or more (99% on average) came on time 96% of the time, and the error is 33% lower than
+  with the usual on-time share.
+
+How: every morning a simulation plays the season 500 times from the SCO data (how long each
+supplier's trucks take, shelf life, purchase orders on the way, baskets exploded into parts). Every
+suggestion is measured before Sam acts, approved by a person, kept in an audit trail and opened as
+an SCO issue.
 
 ## Monday morning in 2 minutes
 
 Run it (next section), sign in as `sam`, then:
 
 1. **Today.** One sentence answers the morning: "117 of 140 store orders can ship Monday. The
-   other 23 ship once 50 Candy Canes (12 ct) come in at the dock". Below it, the Task 1 to 4 KPIs
-   and the day's list by the hour, from the dock at 07:30 to the kit bench. Each line says what its
-   tick writes. The "2-minute tour" bar walks you through the steps below.
+   other 23 ship once 50 Candy Canes (12 ct) come in at the dock". A second line looks at the whole
+   season and says how often the odds came true in the past. Below it, the Task 1 to 4 KPIs and the
+   day's list by the hour, from the dock at 07:30 to the kit bench. Each line says what its tick
+   writes. The "2-minute tour" bar walks you through the steps below.
 2. **Work the list.** Mark a delivery "Here" at the dock and the 23 waiting orders join the pick
    list. Open "Purchase decisions (10:00)": why each purchase, from which supplier, by when, what
    it is worth. Approve it: it goes to History and to an SCO issue, and the next run counts it as
@@ -45,8 +55,8 @@ Run it (next section), sign in as `sam`, then:
 
 You need Docker with a recent Compose (tested with Docker 29 and Compose v5.1), about 4 GB of free memory for the container and about 10 GB of free
 disk (the SCO image alone is 5.7 GB). The first build downloads the SCO image and the contest
-dataset (pinned commit, checked by SHA-256) and runs the first simulation; after that everything
-runs offline.
+dataset (pinned commit, checked by SHA-256), runs the first simulation and checks itself: about 10
+minutes after the download. After that everything runs offline.
 
 ```sh
 git clone https://github.com/iris-perf-labs/basket-odds.git
@@ -94,7 +104,8 @@ checks in [src/BasketOdds/Setup](src/BasketOdds/Setup).
    on time against the requested date and against the committed date
    ([Setup/KPIs.cls](src/BasketOdds/Setup/KPIs.cls)). In the app: **Suppliers** (Task 1).
 2. **Next lot API.** `GET /api/basketodds/v1/lots/next?item=` picks the first-expiring lot, skipping
-   expired lots and lots with fewer than 21 days left ([API/Lots.cls](src/BasketOdds/API/Lots.cls)).
+   expired lots and lots that do not have more than 21 days left: one that expires on day 21 itself
+   is too soon ([API/Lots.cls](src/BasketOdds/API/Lots.cls)).
    In the app: **Stock and lots** (Task 2).
 3. **Humidity.** The Open-Meteo forecast for Harrisburg, PA comes in through an SCO Data
    Integration pipeline ([src/BasketOdds/DI](src/BasketOdds/DI)), is estimated per warehouse zone,
@@ -111,21 +122,36 @@ checks in [src/BasketOdds/Setup](src/BasketOdds/Setup).
 
 - **Backtest.** Every day from Nov 25 to Dec 10, the engine knew only the deliveries that had
   arrived by then and gave each shipment in transit its chance; the real arrival said yes or no.
-  3,092 questions on 1,386 shipments. Brier score 0.207 against 0.269 for the plain on-time share,
-  23% better. From 20% to 90% the chances are close to what came true; above 90% they are
-  optimistic (96% given, 77% came true).
-- **The build checks itself.** 18 groups of checks run on every build and fail it if a number is
+  3,092 questions on 1,386 shipments. Brier score (0 is perfect):
+
+  | Forecast | Brier score |
+  |---|---|
+  | Basket Odds | **0.180** |
+  | Best single number for everyone, known only afterwards | 0.243 |
+  | Each supplier's own on-time share so far | 0.269 |
+  | On-time share of all deliveries so far | 0.269 |
+
+- **What the backtest changed.** Our first version added a past delay to the ETA. It scored 0.207,
+  and when it said 96%, 77% came true. The backtest showed why: an ETA one day after shipping is
+  met 21% of the time, one six days after 99%, because a trip takes about three days either way.
+  Now the engine counts days on the road, the trucks still travelling included
+  ([travel.py](src/python/basketodds/travel.py)): when it says 99%, 96% comes true. Lower down it
+  is still too cautious (25% given, 37% came true at the furthest point).
+- **The build checks itself.** 21 groups of checks run on every build and fail it if a number is
   off: loaded row counts, KPI values recomputed by SQL, odds against their own run summary,
-  backtest, data health, approvals and undo, purchases, promised orders, the BI views against the API, the
+  travel times, backtest, data health, approvals and undo, purchases, promised orders, the BI views against the API, the
   dashboard against SQL, the API description against the routes, and the SCO issue analysis of
   every issue Basket Odds raises. Several also plant a wrong value and must catch it.
 - **Tests.** `sh scripts/smoke.sh` (over 80 checks against the running app, reads and refusals, plus
   every GET example of the API description), `sh scripts/unit-tests.sh` (the installer checks as
   IRIS `%UnitTest`) and `pytest tests/python` (the engine outside IRIS).
+  [.github/workflows/ci.yml](.github/workflows/ci.yml) runs all three from a clean clone.
 
 ## Limitations
 
-- The backtest measures supplier delays only, the input with the most uncertainty, not whole store
+- We changed the engine after seeing the first backtest on these same 16 mornings, so the new score
+  is not a test on days nobody had looked at. The data has no later ones.
+- The backtest measures shipments on the road only, the input with the most uncertainty, not whole store
   orders: the stock of a past day cannot be rebuilt lot by lot from the data.
 - "Today" is fixed at Friday, December 11, 2026, the day of the data snapshot, so the story is the
   same for everyone who runs it. It is set in one place (`BasketOdds.Config`).
@@ -163,8 +189,8 @@ checks in [src/BasketOdds/Setup](src/BasketOdds/Setup).
 | BI (Power BI) | A four-page report, [powerbi/BasketOdds.pbix](powerbi/BasketOdds.pbix), on six read-only SQL views whose numbers match the API; source as a Power BI project. [docs/POWERBI.md](docs/POWERBI.md) | + |
 | Own dataset | "Storm week": a winter storm at the warehouse as input data (weather, a humidity sensor per zone, 21 delayed supply shipments), switched on with `sh scripts/scenario.sh storm-week`. [data/scenarios/storm-week](data/scenarios/storm-week/README.md) | + |
 | Community Idea | DPI-I-978, audit trail at the field level: every change to a purchase or a promised order is kept field by field (old value, new value, who, when), also changes made by SQL, and cannot be edited | |
-| Online Demo | | |
-| Video | | |
+| Online Demo | Coming soon | |
+| Video | Coming soon | |
 | First Article | | |
 | Second Article | | |
 | Bug in SCO | | |
@@ -180,7 +206,11 @@ the reason, and in the diary:
 
 - **On time.** A store order is on time if it ships on or before its committed day. A supplier
   delivery is measured both ways, against the requested and the committed day.
-- A lot can go to a store only with 21 days of shelf life left.
+- A lot can go to a store only with more than 21 days of shelf life left on the day it ships. One
+  that expires on day 21 itself stays, in the API, the pick list and the simulation alike.
+- A shipment on the road arrives as its supplier's trucks usually do, counted from the day it left.
+  In the data a trip takes about three days whatever the ETA says. An ETA the supplier gives Sam on
+  a call counts instead.
 - A suggestion counts as on the way as soon as Sam approves it, so it is never suggested twice.
 - A promise needs the parts of the new order ready on its committed day in 9 of 10 futures, and no
   accepted order may lose 5 points or more. The chance it also ships that day (past handling

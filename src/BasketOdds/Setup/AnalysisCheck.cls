@@ -41,8 +41,9 @@ ClassMethod Run() As %Status
         if n = 0 { $$$ThrowStatus($$$ERROR($$$GeneralError, "No open Basket Odds issue names " _ item)) }
         // A critical spell must end in "protect": the tree cannot quietly send every spell to "watch".
         if $get(count("critical")) && '$get(count("code", "protect")) { $$$ThrowStatus($$$ERROR($$$GeneralError, count("critical") _ " critical spells and no analysis recommends protecting the zone")) }
-        // SCO's queue starts one analysis every CallInterval seconds (30).
-        $$$ThrowOnError(..WaitAll(.expect, 30 * n + 120))
+        // SCO's queue starts one analysis every CallInterval seconds (30). Twice that and a
+        // margin, so a slow machine does not fail the build; a fast one leaves as soon as it ends.
+        $$$ThrowOnError(..WaitAll(.expect, 60 * n + 300))
 
         set uid = "", wrong = 0, options = 0
         for {

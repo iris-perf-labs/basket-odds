@@ -26,6 +26,11 @@ Method TestOdds()
     do $$$AssertStatusOK(##class(BasketOdds.Setup.OddsCheck).Run(), "latest simulation run and buy plan")
 }
 
+Method TestTravel()
+{
+    do $$$AssertStatusOK(##class(BasketOdds.Setup.TravelCheck).Run(), "shipments on the road drawn from travel times, rolled back")
+}
+
 Method TestBacktest()
 {
     do $$$AssertStatusOK(##class(BasketOdds.Setup.BacktestCheck).Run(), "backtest and calibration")
