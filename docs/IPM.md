@@ -26,7 +26,7 @@ zpm "load /path/to/basket-odds -v"
 
 The install downloads the contest dataset at a pinned commit, checks each file against
 `data/SHA256SUMS`, loads it, and runs the same steps and checks as the Docker build.
-It needs internet once, for the dataset. It takes about 3 minutes, most of it the
+It needs internet once, for the dataset. It takes 3 to 10 minutes, depending on the CPUs the instance has, most of it the
 simulation of 500 futures.
 
 Your instance keeps its own passwords. The roles BasketOddsViewer and BasketOddsApprover
