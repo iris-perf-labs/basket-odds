@@ -173,7 +173,7 @@ checks in [src/BasketOdds/Setup](src/BasketOdds/Setup).
 |---|---|
 | The SCO loader skips `BOM.csv` from the contest dataset | Rewrite its headers and load it with `LoadBOM` |
 | The built-in cubes judge lateness with the real clock, so their numbers change every day | Our own cubes and KPIs use the business date |
-| The KPI API expects a REST request; called from inside IRIS it stops with `<UNDEFINED> %response` | Create a `%CSP.Response` first and read the HTTP status from it |
+| The KPI and issue APIs expect a REST request: called from inside IRIS, saving a KPI or an issue stops with `<UNDEFINED> %response`, and reading a KPI value needs a `%request`, which `GetKpiValue` then dumps into the output | Create a `%CSP.Response` first and read the HTTP status from it; read KPI values with SCO's own MDX builder and an empty `%CSP.Request` |
 | SCO rounds percentages up (89.5% shows as 90, just outside an alert band) | Our screens use the raw counts |
 | An issue description holds 128 characters and its data 512 | The full record stays in our `HumiditySpell` table under the issue's uid |
 | SCO's predicted inventory still counts expired lots | The engine leaves them out and suggests writing them off |
