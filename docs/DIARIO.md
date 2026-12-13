@@ -2034,3 +2034,9 @@ tres dias qualquer que seja o ETA: prazo de 1 dia e cumprido em 21% das vezes, p
 - Today ganhou uma segunda linha: a temporada com e sem as compras, e quanto as chances acertaram.
 - README abre com as respostas. A regra dos 21 dias estava escrita de dois jeitos; o codigo sempre
   pediu mais de 21 dias. Workflow de instalacao limpa em `.github/workflows/ci.yml`.
+
+Pacote IPM conferido de novo com a versao atual, num SCO Community limpo, sem nada do app: IPM em
+%SYS mapeado para SC, depois zpm "load". Todas as fases com SUCCESS, CHECK: OK, e a API sem senha
+responde 401. Com poucos processadores a instalacao leva perto de 10 minutos; o guia passou a dar a
+faixa de 3 a 10. No README, a linha das APIs do SCO chamadas de dentro do IRIS ficou precisa: gravar
+KPI ou issue pede um %response, e ler o valor de um KPI pede um %request.
