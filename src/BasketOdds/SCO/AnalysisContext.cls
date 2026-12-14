@@ -130,10 +130,31 @@ ClassMethod Text(code As %String, f As %DynamicObject) As %String
             _ " baskets by " _ f.due _ ". No action.",
         "act": f.todo,
         "lower": f.todo,
-        "protect": f.action,
+        "protect": $select($extract(..Fit(f.action), *-2, *) = "...": $replace(f.action, " between trucks", ""), 1: f.action),
         "watch": "Watch the " _ ##class(BasketOdds.Cube.Fn).Label(f.zone) _ " zone: peak " _ f.peak _ "% at " _ ..Day(f.peakHour) _ ", check again at the next forecast.",
         : "Not raised by Basket Odds: review manually.")
-    quit $extract(text, 1, 128)
+    quit ..Fit(text, 128)
+}
+
+/// Fits a recommendation in SCO's field without cutting a word: drops the asides in
+/// brackets first, then keeps whole sentences, then whole words with "...".
+ClassMethod Fit(text As %String, max As %Integer = 128) As %String
+{
+    quit:$length(text)<=max text
+    // Drop " (...)" asides, one at a time, while still too long.
+    while ($length(text) > max) && (text [ " (") {
+        set a = $find(text, " ("), b = $find(text, ")", a)
+        quit:'b
+        set text = $extract(text, 1, a - 3) _ $extract(text, b, *)
+    }
+    quit:$length(text)<=max text
+    // Whole sentences that fit.
+    set cut = $extract(text, 1, max), keep = ""
+    for i = 1:1:$length(cut, ". ") - 1 { set keep = $piece(cut, ". ", 1, i) _ "." }
+    quit:keep'="" keep
+    // Whole words, with "..." at the end.
+    set cut = $extract(text, 1, max - 3)
+    quit $piece(cut, " ", 1, $length(cut, " ") - 1) _ "..."
 }
 
 /// Name of the option each recommendation picks, as the analysis lists it.

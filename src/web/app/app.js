@@ -1174,8 +1174,10 @@ function simNow() {
   let r = simulate(sim.product, sim.qty, sim.by);
   const g0 = KEEP.cache.goal[goalKey()];
   if (!(g0 && !g0.error && g0.chance !== undefined)) return { ...r, api: false };
-  if (r.chance < 0.9 && !g0.withPurchase && g0.chance >= 0.9) r = { ...r, chance: g0.chance, sure: Math.max(r.sure, Math.min(sim.qty, g0.mostWith90 || sim.qty)), later: null };
-  else r = { ...r, chance: g0.chance };
+  /* The most that is safe also comes from the API: the morning number misses purchases approved since. */
+  const sure = g0.mostWith90 != null ? g0.mostWith90 : r.sure;
+  if (r.chance < 0.9 && !g0.withPurchase && g0.chance >= 0.9) r = { ...r, chance: g0.chance, sure: Math.max(sure, Math.min(sim.qty, g0.mostWith90 || sim.qty)), later: null };
+  else r = { ...r, chance: g0.chance, sure };
   const ap = Object.fromEntries((g0.parts || []).map(p => [p.part, p]));
   const parts = r.parts.map(p => { const a = ap[p.pt]; if (!a) return p; const short = Math.max(0, a.shortWith90 || 0); return { ...p, need: a.need, short, have: Math.max(0, a.need - short) }; }).sort((x, y) => y.short - x.short);
   return { ...r, parts, short: parts.filter(p => p.short > 0), api: true };

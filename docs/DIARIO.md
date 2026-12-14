@@ -2040,3 +2040,10 @@ Pacote IPM conferido de novo com a versao atual, num SCO Community limpo, sem na
 responde 401. Com poucos processadores a instalacao leva perto de 10 minutos; o guia passou a dar a
 faixa de 3 a 10. No README, a linha das APIs do SCO chamadas de dentro do IRIS ficou precisa: gravar
 KPI ou issue pede um %response, e ler o valor de um KPI pede um %request.
+
+Dois achados ao gravar o video. Na promessa, o cartao "Without buying anything" dizia "Safe: 952"
+para 3.000 cestas, mas com a compra aprovada mais cedo o numero seguro era 2.182: o cartao usava a
+conta da manha e nao a resposta da API, que ja conta as compras aprovadas. Agora usa a da API. Na
+analise de issue do SCO, a recomendacao tem 128 caracteres e a de umidade era cortada no meio da
+palavra ("from Mon Dec 1"). Agora tira o aparte entre parenteses, depois fica com frases inteiras e,
+so em ultimo caso, com palavras inteiras e reticencias. O AnalysisCheck espera o mesmo texto.
