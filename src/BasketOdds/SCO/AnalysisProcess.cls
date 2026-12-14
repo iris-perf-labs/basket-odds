@@ -1,7 +1,9 @@
 /// Issue analysis for the problems Basket Odds raises in SCO: late supplier,
 /// promised order at risk, humidity. SCO's router sends one IssueAnalysisRequest per
 /// analysis; the tree below asks its questions from the newest Basket Odds
-/// numbers and leaves a one-line recommendation on SCO's analysis row.
+/// numbers and leaves a one-line recommendation on SCO's analysis row. For a late
+/// supplier or a humid zone the process then waits for the planner to choose one of
+/// the options, carries that option out and tells SCO, which closes the issue.
 /// Same shape as the SCO Workbench issue-analysis processes, so it shows as a
 /// decision tree in the Management Portal BPL viewer.
 Class BasketOdds.SCO.AnalysisProcess Extends Ens.BusinessProcessBPL [ ClassType = persistent, DependsOn = BasketOdds.SCO.AnalysisContext ]
@@ -15,8 +17,8 @@ XData BPL [ XMLNamespace = "http://www.intersystems.com/bpl" ]
   <code name='Load issue, analysis and Basket Odds numbers'><![CDATA[ do context.Load(request) ]]></code>
   <switch name='Which problem?'>
     <case name='Late supplier' condition='context.kind = "supplier"'>
-      <code name='Ask: the delay puts baskets at risk?'><![CDATA[ do context.Ask("atRisk") ]]></code>
-      <switch name='Baskets at risk?'>
+      <code name='Ask: late baskets wait for it?'><![CDATA[ do context.Ask("atRisk") ]]></code>
+      <switch name='Late baskets?'>
         <case name='No' condition='context.answer = "no"'>
           <code name='Recommend: track the new date'><![CDATA[ do context.Recommend("track") ]]></code>
         </case>
@@ -67,7 +69,24 @@ XData BPL [ XMLNamespace = "http://www.intersystems.com/bpl" ]
       <code name='Recommend: review manually'><![CDATA[ do context.Recommend("other") ]]></code>
     </default>
   </switch>
-  <code name='Save recommendation'><![CDATA[ do context.Finalise() ]]></code>
+  <code name='Save recommendation and options'><![CDATA[ do context.Finalise() ]]></code>
+  <if name='Is there a choice to make?' condition='context.waiting'>
+    <true>
+      <call name='Ask the planner to choose' target='Basket Odds Planner Choice' async='1'>
+        <request type='EnsLib.Workflow.TaskRequest'>
+          <assign property='callrequest.%Subject' value='context.taskSubject' action='set' />
+          <assign property='callrequest.%Message' value='context.taskMessage' action='set' />
+          <assign property='callrequest.%Actions' value='context.taskActions' action='set' />
+        </request>
+        <response type='EnsLib.Workflow.TaskResponse'>
+          <assign property='context.choice' value='callresponse.%Action' action='set' />
+          <assign property='context.chosenBy' value='callresponse.%UserName' action='set' />
+        </response>
+      </call>
+      <sync name='Wait for the choice' calls='Ask the planner to choose' type='all' />
+      <code name='Carry out the choice and report to SCO'><![CDATA[ do context.CarryOut() ]]></code>
+    </true>
+  </if>
   <faulthandlers>
     <catchall name='Record failure'>
       <code name='Mark analysis failed'><![CDATA[ do context.Fail() ]]></code>

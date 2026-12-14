@@ -5,7 +5,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src", "python"))
 
-from basketodds.backtest import arrival_backtest, summarize  # noqa: E402
+from basketodds.backtest import arrival_backtest, summarize, window_backtest  # noqa: E402
 
 D = 1000
 
@@ -17,17 +17,17 @@ def ship(i, supplier, shipped, eta, arrived):
 
 def test_only_what_was_known_on_the_cutoff_is_used():
     shipments = [
-        ship("h1", "S", 0, 1, 1),     # took 1 day, known from day 1
+        ship("h1", "S", 0, 1, 2),     # took 2 days, known from day 2
         ship("h2", "S", 0, 2, 4),     # took 4 days, known from day 4
         ship("q", "S", 3, 5, 5),      # the question: left on day 3, 2 days to its ETA
     ]
     points, _ = arrival_backtest(shipments, D + 3, D + 6)
     by_cutoff = {p["cutoff"] - D: p for p in points if p["id"] == "q"}
-    # Day 3: h1 took 1 day; h2 (at least 4 days) and q itself (at least 1) are on the
-    # road: one of three took 1 day, so about a third is the chance by the ETA.
-    assert round(by_cutoff[3]["chance"], 2) == 0.33
-    # Day 4: h2 took 4 days, and q has at least 2 to go: only 4 is left, too late.
-    assert by_cutoff[4]["chance"] == 0
+    # Day 3: h1 took 2 days, h2 is on the road for at least 4: one of two takes 2 days,
+    # in time for q. h2 counts as the longest trip and another one, 4 days: too late.
+    assert by_cutoff[3]["chance"] == 0.5
+    # Day 4: h2 took 4 days, and q itself is still out after 2: one of three takes 2.
+    assert round(by_cutoff[4]["chance"], 2) == 0.33
     # Shipments that are not asked: h2 on day 3 has an ETA already past.
     assert all(p["id"] == "q" for p in points)
     assert all(p["outcome"] == 1 for p in points)
@@ -55,3 +55,17 @@ def test_scores():
     s = summarize(pts)
     assert s["brier"] == 0.04 and s["brierBase"] == 0.25 and s["skill"] == 0.84
     assert [b["cameTrue"] for b in s["bands"]] == [0.0, 1.0]
+
+
+def test_the_next_working_day_question_asks_the_overdue_trucks_too():
+    past = [ship("h%d" % i, "S", 0, 1, d) for i, d in enumerate((1, 2, 3, 4))]
+    late = ship("late", "S", 3, 4, 6)     # past its ETA on day 4, here on day 6
+    due = ship("due", "S", 4, 7, 9)       # not due on day 4, not here by day 7
+    r = window_backtest(past + [late, due], {"late": {"P"}, "due": {"P"}}, D + 4, D + 7, 3)
+    assert r["every"]["questions"] == 2 and r["overdue"]["questions"] == 1
+    assert r["every"]["cameTrue"] == 0.5 and r["overdue"]["cameTrue"] == 1
+    # One of the two is enough for the part, so its chance is at least the best of them.
+    assert r["anyOfPart"]["questions"] == 1 and r["anyOfPart"]["cameTrue"] == 1 and r["anyOfPart"]["most"] == 2
+    assert r["anyOfPart"]["meanChance"] >= r["overdue"]["meanChance"]
+    # Each answer must be known today: no morning is asked past the last one that leaves 3 days.
+    assert r["cutoffs"] == 1

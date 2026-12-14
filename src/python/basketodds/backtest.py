@@ -25,10 +25,36 @@ Scores:
               share that came true. A calibrated forecast has them close.
 A shipment is asked again on every cutoff while it travels, so the points are
 not independent; the number of distinct shipments is reported too.
+
+That question leaves out the trucks already past their ETA, and the first sentence
+of the app is about them. window_backtest asks the question of that sentence: will
+it be here by the next working day, for every truck on the road, overdue ones too;
+and will at least one of the deliveries that carry a part be here by then.
 """
 
+import datetime
+
 from .odds import _eligible_offsets
-from .travel import delays, supplier_travel
+from .travel import chance_by, delays, supplier_travel
+
+
+def _known(shipments, cutoff):
+    """The shipments as they stood on the evening of the cutoff: {supplier: Trips}."""
+    return supplier_travel(
+        [dict(s, arrived=s["arrived"] if s["arrived"] is not None and s["arrived"] <= cutoff else None)
+         for s in shipments if s["shipped"] is not None and s["shipped"] <= cutoff], cutoff + 1)
+
+
+def _on_the_road(s, cutoff):
+    return s["eta"] is not None and s["shipped"] is not None and s["shipped"] <= cutoff \
+        and (s["arrived"] is None or s["arrived"] > cutoff)
+
+
+def _draws(s, travel, cutoff):
+    """The arrivals the simulation can draw for a shipment on the road, as days from its ETA."""
+    item = {"supplier": s["supplier"], "kind": "transit", "base": s["eta"],
+            "pool": delays(travel[s["supplier"]], s["shipped"], s["eta"], cutoff + 1) if s["supplier"] in travel else []}
+    return _eligible_offsets(item, {}, cutoff + 1)[0] if item["pool"] else []
 
 
 def arrival_backtest(shipments, first_cutoff, as_of):
@@ -44,19 +70,11 @@ def arrival_backtest(shipments, first_cutoff, as_of):
         if not history:
             continue
         base = sum(1 for d in history if d <= 0) / len(history)
-        travel = supplier_travel(
-            [dict(s, arrived=s["arrived"] if s["arrived"] is not None and s["arrived"] <= cutoff else None)
-             for s in shipments if s["shipped"] is not None and s["shipped"] <= cutoff], cutoff + 1)
+        travel = _known(shipments, cutoff)
         for s in shipments:
-            if s["eta"] is None or s["shipped"] is None or s["shipped"] > cutoff:
+            if not _on_the_road(s, cutoff) or not (cutoff < s["eta"] <= as_of):
                 continue
-            if s["arrived"] is not None and s["arrived"] <= cutoff:
-                continue
-            if not (cutoff < s["eta"] <= as_of):
-                continue
-            item = {"supplier": s["supplier"], "kind": "transit", "base": s["eta"],
-                    "pool": delays(travel.get(s["supplier"], []), s["shipped"], s["eta"])}
-            ok = _eligible_offsets(item, {}, cutoff + 1)[0] if item["pool"] else []
+            ok = _draws(s, travel, cutoff)
             chance = sum(1 for d in ok if d <= 0) / len(ok) if ok else base
             own = past.get(s["supplier"])
             outcome = 1 if s["arrived"] is not None and s["arrived"] <= s["eta"] else 0
@@ -64,6 +82,41 @@ def arrival_backtest(shipments, first_cutoff, as_of):
                            "base": base, "outcome": outcome,
                            "baseSupplier": sum(1 for d in own if d <= 0) / len(own) if own else base})
     return points, summarize(points)
+
+
+def window_backtest(shipments, parts, first_cutoff, as_of, days):
+    """Will it be here `days` days after the cutoff? Every truck on the road is asked, the
+    overdue ones included. parts: {shipment id: parts it carries}, for the question of the
+    first sentence of the app: at least one of the deliveries of a part is here by then."""
+    asked, groups = [], []
+    for cutoff in range(first_cutoff, as_of - days + 1):
+        travel, carry = _known(shipments, cutoff), {}
+        for s in shipments:
+            ok = _draws(s, travel, cutoff) if _on_the_road(s, cutoff) else []
+            if not ok:
+                continue
+            p = {"cutoff": cutoff, "id": s["id"], "overdue": s["eta"] <= cutoff,
+                 "chance": chance_by(ok, s["eta"], cutoff + days),
+                 "outcome": 1 if s["arrived"] is not None and s["arrived"] <= cutoff + days else 0}
+            asked.append(p)
+            for part in parts.get(s["id"], ()):
+                carry.setdefault(part, []).append(p)
+        for part, trucks in carry.items():
+            none = 1.0
+            for p in trucks:
+                none *= 1 - p["chance"]
+            groups.append({"cutoff": cutoff, "chance": 1 - none, "trucks": len(trucks),
+                           "outcome": max(p["outcome"] for p in trucks)})
+
+    def told(points):
+        n = len(points)
+        return {"questions": n, "meanChance": round(sum(p["chance"] for p in points) / n, 4) if n else None,
+                "cameTrue": round(sum(p["outcome"] for p in points) / n, 4) if n else None}
+    return {"days": days, "cutoffs": len(set(p["cutoff"] for p in asked)), "shipments": len(set(p["id"] for p in asked)),
+            "every": told(asked), "overdue": told([p for p in asked if p["overdue"]]),
+            "sure": told([p for p in asked if p["chance"] >= 0.9]),
+            "anyOfPart": dict(told(groups), fewest=min((g["trucks"] for g in groups), default=0),
+                              most=max((g["trucks"] for g in groups), default=0))}
 
 
 def summarize(points):
@@ -103,6 +156,7 @@ def run_json(query, as_of):
 
     from .source import day
     from .store import to_horolog
+    from .wave import next_work_day
 
     shipments = []
     for uid, supplier, shipped, eta, arrived in query(
@@ -117,4 +171,10 @@ def run_json(query, as_of):
     first = min(arrivals) + 5
     _, summary = arrival_backtest(shipments, first, as_of)
     summary["firstCutoff"] = to_horolog(first)
+    parts = {}
+    for uid, part in query("SELECT supplyShipmentId, productId FROM SC_Data.SupplyShipmentLine"):
+        parts.setdefault(uid, set()).add(part)
+    # As far ahead as the app looks: from the data's day to the next working day.
+    ahead = next_work_day(datetime.date.fromordinal(as_of).isoformat()).toordinal() - as_of
+    summary["nextWorkingDay"] = window_backtest(shipments, parts, first, as_of, ahead)
     return json.dumps(summary)

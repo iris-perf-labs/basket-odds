@@ -35,6 +35,21 @@ Property outcome As %String(MAXLEN = 128);
 /// Code of the recommendation reached (track, onTime, buyElsewhere, keep, act, lower, protect, watch, other).
 Property outcomeCode As %String(MAXLEN = 16);
 
+/// True while the analysis waits for the planner to choose an option.
+Property waiting As %Boolean [ InitialExpression = 0 ];
+
+/// The task the planner answers: the same options as the analysis, by number.
+Property taskSubject As %String(MAXLEN = 256);
+
+Property taskMessage As %String(MAXLEN = 2000);
+
+Property taskActions As %String(MAXLEN = 64);
+
+/// Number of the option chosen, and who answered the task when it was not the app.
+Property choice As %String(MAXLEN = 16);
+
+Property chosenBy As %String(MAXLEN = 128);
+
 /// Opens the analysis row and the issue, and loads the facts for its kind.
 Method Load(request As SC.Core.BP.Message.IssueAnalysisRequest)
 {
@@ -123,8 +138,8 @@ ClassMethod Text(code As %String, f As %DynamicObject) As %String
     set text = $case(code,
         "track": "No basket depends on this delay now: track the delivery.",
         "onTime": "Ask " _ f.supplier _ " to deliver " _ f.part _ $select(f.transit: " on its ETA ", 1: " by ") _ ..Day(f.planned)
-            _ ": +" _ $fnumber(f.gain, ",", 0) _ " baskets on time (" _ $fnumber(f.late, ",", 0) _ " at risk).",
-        "buyElsewhere": $fnumber(f.late, ",", 0) _ " baskets at risk and an on-time delivery alone does not save them: buy "
+            _ ": +" _ $fnumber(f.gain, ",", 0) _ " baskets on time (" _ $fnumber(f.late, ",", 0) _ " late now).",
+        "buyElsewhere": $fnumber(f.late, ",", 0) _ " baskets late waiting for it, and on time it would not save them: buy "
             _ f.part _ " per the buy plan.",
         "keep": "On track: " _ $fnumber(f.chance * 100, "", 0) _ "% chance of " _ $fnumber(f.baskets, ",", 0)
             _ " baskets by " _ f.due _ ". No action.",
@@ -176,10 +191,10 @@ ClassMethod Scenarios(code As %String, f As %DynamicObject) As %DynamicArray
     set out = [], rec = ..OptionName(code), basket = ..BasketValue()
     if f.kind = "supplier" {
         set late = $fnumber(f.late, "", 0), gain = $fnumber(f.gain, "", 0), onTime = ..SupplierOnTime(f.supplierId)
-        do out.%Push(..Option("Do nothing", late _ " baskets ship late, about US$ " _ $fnumber(late * basket, ",", 0) _ " of store orders (cost: that revenue, at US$ " _ $fnumber(basket, ",", 2) _ " a basket).",
+        do out.%Push(..Option("Do nothing", late _ " baskets ship late waiting for it, about US$ " _ $fnumber(late * basket, ",", 0) _ " of store orders (cost: that revenue, at US$ " _ $fnumber(basket, ",", 2) _ " a basket).",
             $fnumber(late * basket, "", 2), late, 100, rec, {"basketsLate": (+late), "basketValue": (basket)}))
         do out.%Push(..Option("Hold the date", "Ask " _ f.supplier _ " to deliver " _ f.units _ " " _ f.part _ $select(f.transit: " on its ETA ", 1: " by ") _ ..Day(f.planned)
-            _ $select(gain > 0: ": +" _ gain _ " baskets on time if the supplier keeps the date, about US$ " _ $fnumber(gain * basket, ",", 0) _ ". No purchase: the line is already bought.", 1: ": no measurable gain, the baskets at risk need parts this delivery does not bring in time.")
+            _ $select(gain > 0: ": +" _ gain _ " baskets on time if the supplier keeps the date, about US$ " _ $fnumber(gain * basket, ",", 0) _ ". No purchase: the line is already bought.", 1: ": no measurable gain, on its day it is still too late or too small for the baskets waiting for it.")
             _ " Feasibility is the supplier's on-time record.",
             $fnumber((late - gain) * basket, "", 2), late - gain, onTime, rec, {"basketsSaved": (+gain), "supplierOnTimePct": (onTime)}))
         set buy = ..BuyNow(f.oddsRun, f.partId)
@@ -200,7 +215,7 @@ ClassMethod Scenarios(code As %String, f As %DynamicObject) As %DynamicArray
     } elseif f.kind = "humidity" {
         // Stock is at stake only when the peak passes the act limit; under it, watching costs nothing.
         set zone = ##class(BasketOdds.Cube.Fn).Label(f.zone), crit = ($zconvert(f.risk, "L") = "critical"), stake = $select(crit: f.value, 1: 0)
-        set exp = $select(f.expiring: " " _ f.expiring _ " of them " _ $select(f.expiring = 1: "expires", 1: "expire") _ " by " _ ..Day(f.shipDay) _ " and " _ $select(f.expiring = 1: "goes", 1: "go") _ " to the write-off instead (the app lists " _ (f.lots - f.expiring) _ ").", 1: "")
+        set exp = $select(f.expiring: " " _ f.expiring _ " more " _ $select(f.expiring = 1: "expires", 1: "expire") _ " by " _ ..Day(f.shipDay) _ " and " _ $select(f.expiring = 1: "goes", 1: "go") _ " to the write-off instead.", 1: "")
         do out.%Push(..Option("Do nothing", f.lots _ " lots, " _ $fnumber(f.units, ",", 0) _ " units, US$ " _ $fnumber(f.value, ",", 0) _ " at cost, stay in the " _ zone _ " zone up to " _ f.peak _ "% humidity at " _ ..Day(f.peakHour)
             _ $select(crit: ", above the act limit (cost: that stock at stake, not lost for sure).", 1: ", under the act limit (no stock at stake).") _ exp,
             stake, "", 100, rec, {"lots": (f.lots), "units": (f.units), "peak": (f.peak), "valueAtCost": (f.value), "atStake": (stake), "expiringByShipDay": (f.expiring)}))
@@ -249,7 +264,8 @@ ClassMethod Name(table As %String, uid As %String) As %String
 
 /// Value at cost of the stock a humidity spell exposes: the lots in the zone whose own watch limit
 /// the peak passes (the same lots Humidity.Assess counts), at the average price paid for each part.
-/// With expiringBy, returns instead how many of those lots expire by that day (they go to the write-off).
+/// Lots that expire by the next working day go to the write-off and are left out; with
+/// expiringBy, returns instead how many of them there are.
 ClassMethod ZoneValue(zone As %String, asOf As %Date, peak As %Integer, expiringBy As %Date = "") As %Numeric
 {
     if expiringBy '= "" {
@@ -262,14 +278,14 @@ ClassMethod ZoneValue(zone As %String, asOf As %Date, peak As %Integer, expiring
              AND CAST(i.expirationDate AS DATE) <= :expiringBy AND l.warnAbove < :peak)
         quit +n
     }
-    set v = ""
+    set v = "", shipDay = ..ShipDay(asOf)
     &sql(SELECT SUM(i.quantity * c.uc) INTO :v
          FROM BasketOdds_Data.LotSlot s
          JOIN SC_Data.ProductInventory i ON i.uid = s.lotUid
          JOIN SC_Data.Product p ON p.uid = i.productId
          JOIN BasketOdds_Data.HumidityLimit l ON l.category = p.productCategory
          JOIN (SELECT productId AS pid, SUM("value") / SUM(quantity) AS uc FROM SC_Data.PurchaseOrderLine GROUP BY productId) c ON c.pid = i.productId
-         WHERE s.zoneCode = :zone AND i.quantity > 0 AND CAST(i.expirationDate AS DATE) >= :asOf AND l.warnAbove < :peak)
+         WHERE s.zoneCode = :zone AND i.quantity > 0 AND CAST(i.expirationDate AS DATE) > :shipDay AND l.warnAbove < :peak)
     quit +$fnumber(+v, "", 2)
 }
 
@@ -292,7 +308,7 @@ ClassMethod BuyNow(run As %Integer, part As %String) As %DynamicObject
     // Other open late-supplier issues of the same part point at the same purchases.
     set shared = ""
     &sql(SELECT COUNT(*) INTO :shared FROM BasketOdds_Data.ExpediteOption e
-         JOIN SC_Data.Issue i ON i.impactedObjectId = e.deliveryRef AND i.status = 'open' AND i.triggerObjectId = 'BasketOdds.Engine.LateShipments'
+         JOIN SC_Data.Issue i ON i.impactedObjectId = e.deliveryRef AND i.status <> 'closed' AND i.triggerObjectId = 'BasketOdds.Engine.LateShipments'
          WHERE e.oddsRun = :run AND e.partId = :part)
     set out.shared = +shared
     set out.value = +$fnumber(out.value, "", 2)
@@ -302,10 +318,16 @@ ClassMethod BuyNow(run As %Integer, part As %String) As %DynamicObject
 /// Average value of a basket in the open store orders of the newest run, in US dollars.
 ClassMethod BasketValue() As %Numeric
 {
-    set run = ##class(BasketOdds.Engine.Odds).LatestRun(), (v, q) = ""
-    &sql(SELECT SUM(l."value"), SUM(l.quantity) INTO :v, :q FROM SC_Data.SalesOrderLine l
-         JOIN BasketOdds_Data.OrderOdds o ON o.orderUid = l.salesOrderId AND o.oddsRun = :run)
-    quit $select(+q > 0: $fnumber(v / q, "", 2), 1: 0)
+    // Only the baskets still to ship, the same average the screens use.
+    set run = ##class(BasketOdds.Engine.Odds).LatestRun(), (v, q) = 0
+    set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT l.""value"" AS val, l.quantity AS qty, (SELECT SUM(s.quantityShipped) FROM SC_Data.SalesShipmentLine s WHERE s.salesOrderLineId = l.uid) AS gone "
+        _ "FROM SC_Data.SalesOrderLine l JOIN BasketOdds_Data.OrderOdds o ON o.orderUid = l.salesOrderId AND o.oddsRun = ?", run)
+    if rs.%SQLCODE < 0 { $$$ThrowStatus($$$ERROR($$$SQLCode, rs.%SQLCODE, rs.%Message)) }
+    while rs.%Next() {
+        set rest = rs.qty - rs.gone
+        if (rest > 0) && (rs.qty > 0) { set q = q + rest, v = v + (rs.val * rest / rs.qty) }
+    }
+    quit $select(q > 0: $fnumber(v / q, "", 2), 1: 0)
 }
 
 /// Share of a supplier's deliveries that arrived by the committed day, up to the business date (0 to 100).
@@ -334,15 +356,37 @@ Method SaveScenarios()
     }
 }
 
-/// Saves the recommendation and the options on the analysis row and marks it completed.
+/// Saves the recommendation and the options on the analysis row. A late supplier or a humid
+/// zone then waits for a choice (SCO marks the issue and the analysis "workflow"); a promised
+/// order is decided on its own screen, with another date or quantity, so it completes here.
 Method Finalise()
 {
     do ..SaveScenarios()
     set ..analysis.recommendation = ..outcome
     set ..analysis.supportingData = $extract(..decisionPath, 1, 512)
+    set ..waiting = ((..kind = "supplier") || (..kind = "humidity")) && (..issue.status '= "closed")
+    if ..waiting {
+        set ..analysis.statusMessage = "Waiting for the planner to choose an option"
+        // SCO copies both from the analysis to the issue; left empty they would blank the issue's own.
+        set ..analysis.severity = ..issue.severity, ..analysis.urgency = ..issue.urgency
+        $$$ThrowOnError(..saveWorkflowAnalysisToIssue())
+        set ..taskSubject = $extract(..issue.description, 1, 256), ..taskMessage = ..outcome, ..taskActions = ""
+        for i = 1:1:..analysis.scenarios.Count() {
+            set s = ..analysis.scenarios.GetAt(i)
+            set ..taskActions = ..taskActions _ $select(i = 1: "", 1: ",") _ s.optionNumber
+            set ..taskMessage = $extract(..taskMessage _ $char(10) _ s.optionNumber _ ": " _ s.optionName _ ". " _ s.description, 1, 2000)
+        }
+        quit
+    }
     set ..analysis.statusMessage = "Completed by Basket Odds"
     set ..analysis.status = ..analysis.#STATUSCOMPLETED
     $$$ThrowOnError(..analysis.%Save())
+}
+
+/// The planner chose: does what the option says and reports the result to SCO.
+Method CarryOut()
+{
+    do ##class(BasketOdds.SCO.Choice).CarryOut(..runIssueUid, ..runAnalysisId, ..choice, ..chosenBy)
 }
 
 /// Marks the analysis failed with the error text.

@@ -30,6 +30,8 @@ XData UrlMap [ XMLNamespace = "http://www.intersystems.com/urlmap" ]
   <Route Url="/actions/:uid" Method="GET" Call="Action"/>
   <Route Url="/actions/:uid/cancel" Method="POST" Call="Cancel"/>
   <Route Url="/actions/:uid/undo" Method="POST" Call="Undo"/>
+  <Route Url="/issues/:uid" Method="GET" Call="Issue"/>
+  <Route Url="/issues/:uid/choose" Method="POST" Call="Choose"/>
   <Route Url="/demo/reset" Method="POST" Call="ResetDemo"/>
   <Route Url="/promise" Method="GET" Call="CheckPromise"/>
   <Route Url="/orders" Method="GET" Call="Orders"/>
@@ -283,6 +285,28 @@ ClassMethod Undo(uid As %String) As %Status
 {
     try {
         write ##class(BasketOdds.API.Actions).Undo(uid, ..Body()).%ToJSON()
+    } catch ex {
+        do ..Fail(ex)
+    }
+    quit $$$OK
+}
+
+/// GET /issues/:uid
+ClassMethod Issue(uid As %String) As %Status
+{
+    try {
+        write ##class(BasketOdds.API.Issues).One(uid).%ToJSON()
+    } catch ex {
+        do ..Fail(ex)
+    }
+    quit $$$OK
+}
+
+/// POST /issues/:uid/choose {"option": 1, "note": "..."}
+ClassMethod Choose(uid As %String) As %Status
+{
+    try {
+        write ##class(BasketOdds.API.Issues).Choose(uid, ..Body()).%ToJSON()
     } catch ex {
         do ..Fail(ex)
     }

@@ -27,9 +27,13 @@ Parameter OPEN = ",approved,ordered,";
 /// purchase with another quantity, supplier or order day, or, with ref "new"
 /// and item, a purchase the run did not suggest. Both are measured in the
 /// simulation before they are saved, and the measured effect is kept.
+/// change.choice {issue, by, move} comes only from BasketOdds.SCO.Choice, never from the REST layer: the
+/// decision was an option chosen on that SCO issue, and SCO closes the issue itself.
 ClassMethod Decide(kind As %String, ref As %String, decision As %String, note As %String, Output action As BasketOdds.Data.Action, change As %DynamicObject = "") As %Status
 {
     set sc = $$$OK, started = 0
+    set choice = $select($isobject(change) && $isobject(change.choice): change.choice, 1: "")
+    set who = $select($isobject(choice): choice.by, 1: $username)
     try {
         if '$SYSTEM.Security.Check(..#RESOURCE, "USE") {
             throw ##class(BasketOdds.API.Error).New(403, "Approving needs the " _ ..#RESOURCE _ " resource")
@@ -87,6 +91,13 @@ ClassMethod Decide(kind As %String, ref As %String, decision As %String, note As
                 set action.arriveBy = day
             }
         }
+        // Two people deciding the same thing at once: the second waits here, then finds it decided.
+        set lockRef = $extract(action.kind _ "|" _ action.ref, 1, 200)
+        lock +^BasketOdds.Deciding(lockRef):10
+        if '$test {
+            set lockRef = ""
+            throw ##class(BasketOdds.API.Error).New(409, "Someone else is deciding this right now")
+        }
         set dup = ..OpenFor(action.kind, action.ref, $select(kind = "buy": action.oddsRun, 1: ""))
         if dup '= "" {
             throw ##class(BasketOdds.API.Error).New(409, "Already decided as " _ dup)
@@ -95,14 +106,15 @@ ClassMethod Decide(kind As %String, ref As %String, decision As %String, note As
         set:action.origin="planned" action.ref = action.partId _ "|new|" _ action.uid
         set action.status = $case(decision, "reject": "rejected", : $select((kind = "humidity") || (kind = "chase") || (kind = "task"): "done", 1: "approved"))
         set action.note = note
-        set action.decidedBy = $username
+        set action.decidedBy = who
+        set:$isobject(choice) action.choiceIssue = choice.issue
         set action.decidedAt = $zdatetime($horolog, 3)
         set action.decidedAsOf = ##class(BasketOdds.Config).AsOf()
         set action.updatedAt = action.decidedAt
         tstart
         set started = 1
         $$$ThrowOnError(action.%Save())
-        $$$ThrowOnError(..Event(action, "", action.status, ..ChangeNote(action, note), $username))
+        $$$ThrowOnError(..Event(action, "", action.status, ..ChangeNote(action, note), who))
         if action.status = "approved" {
             set action.issueUid = action.uid
             $$$ThrowOnError(action.%Save())
@@ -110,17 +122,22 @@ ClassMethod Decide(kind As %String, ref As %String, decision As %String, note As
         } elseif kind = "humidity" {
             set action.issueUid = action.ref
             $$$ThrowOnError(action.%Save())
-            $$$ThrowOnError(##class(BasketOdds.SCO.Issues).Close(action.ref, "Checked: " _ note, $username))
+            if '$isobject(choice) { $$$ThrowOnError(##class(BasketOdds.SCO.Issues).Close(action.ref, "Checked: " _ note, who)) }
             // A spell whose action is to move the stock: the lots now sit in
             // the core, so the next run no longer counts them in the zone.
-            $$$ThrowOnError(..MoveLots(action.ref, action.uid))
+            if '$isobject(choice) || choice.move { $$$ThrowOnError(..MoveLots(action.ref, action.uid)) }
         } elseif (kind = "chase") && (action.arriveBy '= "") {
             $$$ThrowOnError(..SetEta(action.ref, action.arriveBy))
         }
         tcommit
         set started = 0
+        lock -^BasketOdds.Deciding(lockRef)
+        set lockRef = ""
+        // Closed here, not by a choice: SCO must stop waiting for one.
+        do:(kind="humidity")&&'$isobject(choice) ##class(BasketOdds.SCO.Choice).Sweep()
     } catch ex {
         trollback:started 1
+        lock:$get(lockRef)'="" -^BasketOdds.Deciding(lockRef)
         set sc = ex.AsStatus()
         // Keep the HTTP status for the REST layer.
         throw:ex.%IsA("BasketOdds.API.Error") ex
@@ -150,14 +167,14 @@ ClassMethod MoveLots(spellUid As %String, actionUid As %String) As %Status
     set spell = ##class(BasketOdds.Data.HumiditySpell).UidIndexOpen(spellUid)
     quit:'$isobject(spell) $$$OK
     quit:(spell.riskLevel '= "Critical")||(spell.zoneCode = "CORE")||($extract(spell.action, 1, 5) '= "Move ") $$$OK
-    set zone = spell.zoneCode, peak = spell.peakHumidity, asOf = ##class(BasketOdds.Config).AsOf()
+    set zone = spell.zoneCode, peak = spell.peakHumidity, shipDay = ##class(BasketOdds.SCO.AnalysisContext).ShipDay(##class(BasketOdds.Config).AsOf())
     set reason = "moved by " _ actionUid
     &sql(UPDATE BasketOdds_Data.LotSlot SET zoneCode = 'CORE', reason = :reason
          WHERE zoneCode = :zone AND lotUid IN (
              SELECT i.uid FROM SC_Data.ProductInventory i
              JOIN SC_Data.Product p ON p.uid = i.productId
              JOIN BasketOdds_Data.HumidityLimit l ON l.category = p.productCategory
-             WHERE i.quantity > 0 AND CAST(i.expirationDate AS DATE) >= :asOf AND l.warnAbove < :peak))
+             WHERE i.quantity > 0 AND CAST(i.expirationDate AS DATE) > :shipDay AND l.warnAbove < :peak))
     quit $select(SQLCODE < 0: $$$ERROR($$$SQLError, SQLCODE, $get(%msg)), 1: $$$OK)
 }
 
@@ -190,10 +207,17 @@ ClassMethod Cancel(uid As %String, note As %String) As BasketOdds.Data.Action
     if action.status '= "approved" {
         throw ##class(BasketOdds.API.Error).New(409, "Only an approved action can be cancelled; " _ uid _ " is " _ action.status)
     }
+    // The action and its SCO issue change together or not at all.
     tstart
-    $$$ThrowOnError(..Move(action, "cancelled", "Cancelled: " _ note, $username))
-    $$$ThrowOnError(##class(BasketOdds.SCO.Issues).Close(action.issueUid, "Cancelled in Basket Odds: " _ note, $username, "noLongerValid"))
-    tcommit
+    try {
+        $$$ThrowOnError(..Move(action, "cancelled", "Cancelled: " _ note, $username))
+        $$$ThrowOnError(##class(BasketOdds.SCO.Issues).Close(action.issueUid, "Cancelled in Basket Odds: " _ note, $username, "noLongerValid"))
+        tcommit
+    } catch ex {
+        trollback 1
+        throw ex
+    }
+    do ##class(BasketOdds.SCO.Choice).AskAgain(action.choiceIssue, uid _ " cancelled: " _ note)
     quit action
 }
 
@@ -232,6 +256,7 @@ ClassMethod Undo(uid As %String, note As %String) As BasketOdds.Data.Action
             $$$ThrowStatus(sc)
         }
         tcommit
+        do ##class(BasketOdds.SCO.Choice).AskAgain(action.ref, note)
         quit action
     }
     if ((action.kind = "chase") || (action.kind = "task")) && (action.status = "done") {
@@ -264,6 +289,7 @@ ClassMethod Undo(uid As %String, note As %String) As BasketOdds.Data.Action
             $$$ThrowStatus(sc)
         }
         tcommit
+        do ##class(BasketOdds.SCO.Choice).AskAgain(action.choiceIssue, uid _ " withdrawn: " _ note)
         quit action
     }
     set why = $case(action.status,
@@ -520,9 +546,10 @@ ClassMethod ChangeNote(a As BasketOdds.Data.Action, note As %String) As %String
 ClassMethod PlanEffect(runId As %Integer) As %String
 {
     set check = ##class(%DynamicObject).%FromJSON(##class(BasketOdds.Data.OddsRun).%OpenId(runId).buyCheck)
-    quit "Buy plan of run " _ runId _ ", measured: baskets on time " _ check.now.basketsOnTime _ " now, "
-        _ check.withBuys.basketsOnTime _ " with the purchases; shelf-life loss $" _ $fnumber(check.now.expiredValue, ",", 0)
-        _ " now, $" _ $fnumber(check.withBoth.expiredValue, ",", 0) _ " with purchases and reductions."
+    // Whole baskets, and the loss as a difference: the same numbers, written the same way, as on the screens.
+    quit "The whole buy plan of run " _ runId _ ", measured: " _ $fnumber(check.now.basketsOnTime, ",", 0) _ " baskets on time as things are, "
+        _ $fnumber(check.withBuys.basketsOnTime, ",", 0) _ " with the purchases; with the cuts too, $" _ $fnumber(check.now.expiredValue - check.withBoth.expiredValue, ",", 0)
+        _ " less stock lost to expiry."
 }
 
 /// uid of an open action (approved or ordered) on the same thing, or "".

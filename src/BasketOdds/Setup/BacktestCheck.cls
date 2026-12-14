@@ -3,6 +3,7 @@
 /// date (the questions), and how many arrived by their ETA (the answers).
 /// Also: the bands add up to the questions, the scores are possible, the engine beats the
 /// best single number, and chances of 90% or more are at most 5 points too hopeful.
+/// The next-working-day question is recounted the same way, overdue trucks included.
 Class BasketOdds.Setup.BacktestCheck
 {
 
@@ -53,6 +54,7 @@ ClassMethod Run() As %Status
         if (top.from < .9) || ((top.meanChance - top.cameTrue) > .05) {
             set errors = errors _ $listbuild("chances of 90% or more came true " _ top.cameTrue _ ", given " _ top.meanChance)
         }
+        set errors = errors _ ..NextWorkingDay(bt)
         write "Backtest check: ", points, " questions, ", yes, " arrived by the ETA, from ", $zdate(bt.firstCutoff, 3), !
         if errors '= "" {
             set sc = $$$ERROR($$$GeneralError, "Backtest differs: " _ $listtostring(errors, "; "))
@@ -61,6 +63,43 @@ ClassMethod Run() As %Status
         set sc = ex.AsStatus()
     }
     quit sc
+}
+
+/// Every truck on the road on each morning, the overdue ones apart, and whether it was here in
+/// time; and per part and morning, whether at least one of its deliveries was.
+ClassMethod NextWorkingDay(bt As BasketOdds.Data.Backtest) As %List
+{
+    set n = ##class(%DynamicObject).%FromJSON(bt.nextWorkingDay), asOf = bt.asOf, errors = ""
+    set road = "FROM SC_Data.SupplyShipment s WHERE CAST(s.actualShipDate AS DATE) <= ? AND (s.actualTimeOfArrival IS NULL OR CAST(s.actualTimeOfArrival AS DATE) > ?)"
+    // Only suppliers with a delivery by then have trips to draw from.
+    set road = road _ " AND EXISTS (SELECT 1 FROM SC_Data.SupplyShipment d WHERE d.supplierId = s.supplierId AND CAST(d.actualTimeOfArrival AS DATE) <= ?)"
+    set here = "CASE WHEN CAST(s.actualTimeOfArrival AS DATE) <= ? THEN 1 ELSE 0 END"
+    set late = "CASE WHEN CAST(s.estimatedTimeOfArrival AS DATE) <= ? THEN 1 ELSE 0 END"
+    set (q, yes, over, overYes, parts, partsYes) = 0
+    for c = bt.firstCutoff:1:asOf - n.days {
+        set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT COUNT(*) AS n, SUM(" _ here _ ") AS yes, SUM(" _ late _ ") AS o, SUM((" _ late _ ") * (" _ here _ ")) AS oy " _ road,
+            c + n.days, c, c, c + n.days, c, c, c)
+        if rs.%SQLCODE < 0 { $$$ThrowStatus($$$ERROR($$$SQLError, rs.%SQLCODE, rs.%Message)) }
+        do rs.%Next()
+        set q = q + rs.n, yes = yes + rs.yes, over = over + rs.o, overYes = overYes + rs.oy
+        set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT COUNT(*) AS n, SUM(g) AS yes FROM (SELECT l.productId, MAX(" _ here _ ") AS g FROM SC_Data.SupplyShipmentLine l "
+            _ "JOIN SC_Data.SupplyShipment s ON s.uid = l.supplyShipmentId " _ $piece(road, "FROM SC_Data.SupplyShipment s ", 2, 99) _ " GROUP BY l.productId)", c + n.days, c, c, c)
+        if rs.%SQLCODE < 0 { $$$ThrowStatus($$$ERROR($$$SQLError, rs.%SQLCODE, rs.%Message)) }
+        do rs.%Next()
+        set parts = parts + rs.n, partsYes = partsYes + rs.yes
+    }
+    for row = $listbuild("every", q, yes), $listbuild("overdue", over, overYes), $listbuild("anyOfPart", parts, partsYes) {
+        set name = $list(row, 1), want = $list(row, 2), got = n.%Get(name)
+        set came = $select(want: +$fnumber($list(row, 3) / want, "", 4), 1: "")
+        if (got.questions '= want) || (+got.cameTrue '= +came) {
+            set errors = errors _ $listbuild("next working day, " _ name _ ": engine " _ got.questions _ "/" _ got.cameTrue _ " sql " _ want _ "/" _ came)
+        }
+    }
+    // The claims on screen: the overdue trucks are in it, and one of the deliveries of a part does come.
+    set:'over errors = errors _ $listbuild("no overdue truck was asked about")
+    set:((n.anyOfPart.meanChance - n.anyOfPart.cameTrue) > .02) errors = errors _ $listbuild("one of the deliveries of a part came " _ n.anyOfPart.cameTrue _ ", given " _ n.anyOfPart.meanChance)
+    write "Next working day: ", q, " trucks asked about (", over, " past their ETA), ", yes, " here in ", n.days, " days; at least one delivery of a part, ", partsYes, " of ", parts, !
+    quit errors
 }
 
 }

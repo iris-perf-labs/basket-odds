@@ -10,6 +10,10 @@ import datetime
 import json
 from collections import defaultdict
 
+from .odds import _eligible_offsets
+from .source import build_snapshot
+from .store import from_horolog
+from .travel import chance_by, chance_enough
 from .wave import next_work_day, wave
 
 H0 = datetime.date(1840, 12, 31)
@@ -104,8 +108,9 @@ def board(query, as_of_h):
         r["weeks"] = [{"week": k, "delivered": v[0], "onTime": v[1]} for k, v in sorted(r["weeks"].items())]
     out["suppliers"] = sorted(sup.values(), key=lambda r: r["id"])
 
-    # Open purchase lines: what is already bought and on its way.
-    shipped = defaultdict(lambda: [0.0, None, None])
+    # Purchase lines bought and not received yet: not shipped, or on a truck. An order whose
+    # lines have all shipped (FullShip) is still on its way until its trucks arrive.
+    shipped = defaultdict(lambda: [0.0, None, None, 0.0])
     for line, qty, status, eta, arrived in query(
             "SELECT l.purchaseOrderLineId, l.quantityShipped, s.status, CAST(s.estimatedTimeOfArrival AS DATE), "
             "CAST(s.actualTimeOfArrival AS DATE) FROM SC_Data.SupplyShipmentLine l "
@@ -113,14 +118,17 @@ def board(query, as_of_h):
         x = shipped[line]
         x[0] += _f(qty)
         x[1] = status
+        x[3] += _f(qty) if _d(arrived) else 0
         x[2] = _d(arrived) or _d(eta)
     po = []
     for uid, poid, sid, pid, qty, val, req, com, st, placed in query(
             "SELECT l.uid, o.uid, o.supplierId, l.productId, l.quantity, l.value, CAST(l.requestedDeliveryDate AS DATE), "
             "CAST(o.committedDeliveryDate AS DATE), o.orderStatus, CAST(o.orderPlacedDate AS DATE) "
             "FROM SC_Data.PurchaseOrderLine l JOIN SC_Data.PurchaseOrder o ON o.uid = l.purchaseOrderId "
-            "WHERE o.orderStatus IN ('Open', 'PartialShip') ORDER BY l.uid"):
-        s = shipped.get(uid, [0.0, None, None])
+            "WHERE o.orderStatus IN ('Open', 'PartialShip', 'FullShip') ORDER BY l.uid"):
+        s = shipped.get(uid, [0.0, None, None, 0.0])
+        if s[3] >= _f(qty):
+            continue
         po.append({"line": uid, "po": poid, "supplier": sid, "item": pid, "units": _f(qty), "value": _f(val),
                    "placed": _d(placed), "requested": _d(req), "committed": _d(com), "poStatus": st,
                    "shippedUnits": s[0], "shipmentStatus": s[1], "eta": s[2]})
@@ -194,21 +202,27 @@ def board(query, as_of_h):
     out["wave"] = wave(todo, dict(bom), [{"lot": x["lot"], "item": x["item"], "units": x["units"],
                                           "expires": x["expires"], "zone": x["zone"]} for x in out["lots"]], ship_day,
                        arrivals=expected)
+    _arrival_chances(query, as_of_h, ship_day, out["wave"])
 
-    # Revenue by basket: shipped (closed orders) and still open, with the part at risk.
+    # Revenue by basket: shipped and still open, with the part at risk. An order shipped in
+    # part counts on both sides: the baskets that left, and the ones that did not.
     p_on = {o: (lt, p) for o, lt, p in query(
         "SELECT orderUid, alreadyLate, pOnTime FROM BasketOdds_Data.OrderOdds WHERE oddsRun = ?", run)}
     rev = defaultdict(lambda: {"closed": 0.0, "open": 0.0, "atRisk": 0.0, "openUnits": 0})
-    for so, pid, qty, val in query(
-            "SELECT o.uid, l.productId, l.quantity, l.value FROM SC_Data.SalesOrderLine l "
+    for so, line, pid, qty, val in query(
+            "SELECT o.uid, l.uid, l.productId, l.quantity, l.value FROM SC_Data.SalesOrderLine l "
             "JOIN SC_Data.SalesOrder o ON o.uid = l.salesOrderId "
             "WHERE UPPER(o.orderStatus) <> 'CANCELLED'"):  # a promise cancelled in the app is not revenue
         r = rev[pid]
         v = _f(val)
         if so in p_on:
             lt, p = p_on[so]
+            q = int(_f(qty))
+            rest = max(0, q - shipped[line])
+            r["closed"] += v * (q - rest) / q if q else 0
+            v = v * rest / q if q else 0
             r["open"] += v
-            r["openUnits"] += int(_f(qty))
+            r["openUnits"] += rest
             r["atRisk"] += v if lt else v * (1 - _f(p))
         else:
             r["closed"] += v
@@ -256,7 +270,7 @@ def board(query, as_of_h):
         sp["scoAnalysis"] = next(({"recommendation": r or "", "path": pa or "", "status": st or ""}
                                   for r, pa, st in query(
             "SELECT TOP 1 a.recommendation, a.supportingData, a.status FROM SC_Core_Data_Internal.IssueAnalysis a "
-            "JOIN SC_Data.Issue i ON i.ID = a.issueId WHERE i.uid = ? AND a.status = 'completed' ORDER BY a.ID DESC", sp["uid"])), None)
+            "JOIN SC_Data.Issue i ON i.ID = a.issueId WHERE i.uid = ? AND a.status IN ('completed', 'workflow') ORDER BY a.ID DESC", sp["uid"])), None)
 
     out["issues"] = [{"uid": u, "category": c, "status": s, "severity": sv, "description": de,
                       "created": _d(t), "object": o}
@@ -266,5 +280,32 @@ def board(query, as_of_h):
     return out
 
 
-def board_json(query, as_of_h):
-    return json.dumps(board(query, as_of_h), separators=(",", ":"))
+def _arrival_chances(query, as_of_h, ship_day, w):
+    """Adds to the pick list how likely each delivery the waiting orders need is to be at the
+    dock by the shipping day, from the same arrival times the simulation draws, and how
+    likely they are, together, to bring enough of each missing part."""
+    w["enough"] = []
+    if not w["arrivals"]:
+        return
+    as_of = from_horolog(as_of_h)
+    snap = build_snapshot(query, as_of, ship_day.toordinal(), with_plan=False)
+    p = {}
+    for item in snap["inbound"]:
+        if item["kind"] == "transit":
+            p[item["ref"]] = chance_by(_eligible_offsets(item, snap["offsets"], as_of)[0], item["base"], ship_day.toordinal())
+    for a in w["arrivals"]:
+        a["chance"] = None if p.get(a["shipment"]) is None else round(p[a["shipment"]], 3)
+    need = defaultdict(int)
+    for o in w["orders"]:
+        for s in o["short"]:
+            need[s["item"]] += int(s["units"])
+    w["enough"] = [{"item": i, "units": n, "chance": round(chance_enough(
+        [(int(a["units"]), a["chance"]) for a in w["arrivals"] if a["item"] == i and a["chance"] is not None], n), 4)}
+        for i, n in sorted(need.items())]
+
+
+def board_json(query, as_of_h, offers=None):
+    out = board(query, as_of_h)
+    # Options of the open SCO issue analyses, by issue (BasketOdds.SCO.Choice.Offers).
+    out["offers"] = offers or {}
+    return json.dumps(out, separators=(",", ":"))

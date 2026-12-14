@@ -1,6 +1,7 @@
 /// Checks the SCO issue analysis of the issues Basket Odds raises: the process
 /// is in the production next to SCO's analysis queue and router, every open
-/// Basket Odds issue gets a completed analysis, and each recommendation is the
+/// Basket Odds issue gets an analysis (a late supplier or a humid zone then waits for the
+/// planner's choice), and each recommendation is the
 /// one the rules below expect from the same numbers. The rules here are written
 /// apart from the process tree on purpose, so a wrong branch shows up.
 /// Negative test: an order issue whose promised order does not exist (SCO itself refuses an
@@ -21,7 +22,7 @@ ClassMethod Run() As %Status
         // Every open issue that names our process, analysed now.
         kill expect
         set rs = ##class(%SQL.Statement).%ExecDirect(,
-            "SELECT ID, uid, triggerObjectId, impactedObjectType, impactedObjectId FROM SC_Data.Issue WHERE processName = ? AND status = 'open' ORDER BY uid", item)
+            "SELECT ID, uid, triggerObjectId, impactedObjectType, impactedObjectId FROM SC_Data.Issue WHERE processName = ? AND status <> 'closed' ORDER BY uid", item)
         set n = 0
         while rs.%Next() {
             set f = ##class(BasketOdds.SCO.AnalysisContext).Facts(rs.triggerObjectId, rs.impactedObjectType, rs.impactedObjectId, rs.uid)
@@ -35,22 +36,23 @@ ClassMethod Run() As %Status
             // finished before the analysis saved its options. One still queued or running is
             // left alone: SCO refuses a second one, and WaitAll waits for it.
             set last = $list(..Latest(rs.ID), 1)
-            continue:(last'="")&&((f.kind="other")||(last'=##class(SC.Core.Data.Internal.IssueAnalysis).#STATUSCOMPLETED)||..HasOptions(rs.ID))
+            continue:(last'="")&&((f.kind="other")||((last'=##class(SC.Core.Data.Internal.IssueAnalysis).#STATUSCOMPLETED)&&(last'=##class(SC.Core.Data.Internal.IssueAnalysis).#STATUSTERMINATED))||((f.kind="order")&&..HasOptions(rs.ID)))
             $$$ThrowOnError(##class(BasketOdds.SCO.Issues).Analyse(rs.uid, item))
         }
         if n = 0 { $$$ThrowStatus($$$ERROR($$$GeneralError, "No open Basket Odds issue names " _ item)) }
         // A critical spell must end in "protect": the tree cannot quietly send every spell to "watch".
         if $get(count("critical")) && '$get(count("code", "protect")) { $$$ThrowStatus($$$ERROR($$$GeneralError, count("critical") _ " critical spells and no analysis recommends protecting the zone")) }
-        // SCO's queue starts one analysis every CallInterval seconds (30). Twice that and a
+        // SCO's queue starts one analysis every CallInterval seconds (5). Three times that and a
         // margin, so a slow machine does not fail the build; a fast one leaves as soon as it ends.
-        $$$ThrowOnError(..WaitAll(.expect, 60 * n + 300))
+        $$$ThrowOnError(..WaitAll(.expect, 15 * n + 300))
 
         set uid = "", wrong = 0, options = 0
         for {
             set uid = $order(expect(uid), 1, row)
             quit:uid=""
             set a = ..Latest($list(row, 1))
-            if $list(a, 1) '= ##class(SC.Core.Data.Internal.IssueAnalysis).#STATUSCOMPLETED {
+            set want = $select(($list(row, 2) = "supplier") || ($list(row, 2) = "humidity"): ##class(SC.Core.Data.Internal.IssueAnalysis).#STATUSWORKFLOW, 1: ##class(SC.Core.Data.Internal.IssueAnalysis).#STATUSCOMPLETED)
+            if $list(a, 1) '= want {
                 $$$ThrowStatus($$$ERROR($$$GeneralError, "Analysis of " _ uid _ " ended " _ $list(a, 1) _ ": " _ $list(a, 3)))
             }
             if $list(a, 2) '= $list(row, 3) {
@@ -61,6 +63,9 @@ ClassMethod Run() As %Status
             if $list(a, 4) '[ ("-> " _ $list(row, 4)) {
                 $$$ThrowStatus($$$ERROR($$$GeneralError, "Analysis of " _ uid _ " took path " _ $list(a, 4)))
             }
+            // Waiting for a choice must not cost the issue its severity (SCO copies the analysis's own over it).
+            &sql(SELECT severity, urgency INTO :severity, :urgency FROM SC_Data.Issue WHERE uid = :uid)
+            if ('severity) || ('urgency) { $$$ThrowStatus($$$ERROR($$$GeneralError, "Issue " _ uid _ " has no severity or urgency after its analysis")) }
             set options = options + ..Options(uid, $list(row, 1), $list(row, 2), $list(row, 4), $list(row, 5))
         }
 
@@ -181,13 +186,14 @@ ClassMethod WaitAll(ByRef expect, seconds As %Integer) As %Status
 {
     set done = ##class(SC.Core.Data.Internal.IssueAnalysis).#STATUSCOMPLETED
     set failed = ##class(SC.Core.Data.Internal.IssueAnalysis).#STATUSFAILED
+    set waits = ##class(SC.Core.Data.Internal.IssueAnalysis).#STATUSWORKFLOW
     for i = 1:1:seconds {
         set open = "", uid = ""
         for {
             set uid = $order(expect(uid), 1, row)
             quit:uid=""
             set s = $list(..Latest($list(row, 1)), 1)
-            if (s '= done) && (s '= failed) { set open = uid  quit }
+            if (s '= done) && (s '= failed) && (s '= waits) { set open = uid  quit }
         }
         quit:open=""
         hang 1

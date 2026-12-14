@@ -1,0 +1,135 @@
+# How it works, in detail
+
+What the README leaves out: the rules we chose, the proof behind the numbers, the limits and the
+SCO behaviour we met. Every rule is also in the code, with its reason.
+
+## The choice on an SCO issue
+
+Every late supplier and every humid spell is an SCO issue. SCO starts our analysis for it
+([SCO/AnalysisProcess.cls](../src/BasketOdds/SCO/AnalysisProcess.cls), a BPL decision tree), which saves
+the options it weighed as SCO action scenarios and then **waits**: the analysis and the issue are in
+SCO's own "workflow" state, and a task sits in the IRIS workflow inbox.
+
+Sam chooses in the app, which answers through SCO's own workflow call. The analysis wakes up, carries the option out with
+the same rules, records and undo as any other decision ([SCO/Choice.cls](../src/BasketOdds/SCO/Choice.cls)),
+and reports the result; SCO closes the issue. The right to approve is checked for the person who answers;
+an answer sent straight to SCO that does not say who gave it is refused.
+
+| Issue | Option | What happens |
+|---|---|---|
+| Late supplier | Hold the date | The supplier is asked to deliver by the planned day; followed until SCO shows the delivery |
+| Late supplier | Buy per the buy plan | This week's purchases of the part are approved, once, however many issues point at them |
+| Late supplier | Do nothing | Recorded as rejected, with the reason Sam must give |
+| Humidity | Protect the lots | The check is recorded and, where the advice is to move them, the lots are marked in the core racks |
+| Humidity | Watch the zone, Do nothing | The check is recorded, the lots stay |
+
+Undo in History opens the issue again and asks SCO for a new analysis, so the options come back with
+the numbers of that moment. A promised order at risk is decided on its own screen (another day or
+another quantity), so its analysis recommends and does not wait. SCO takes about 5 seconds to carry
+out a choice, its own pause between the answer and the action.
+
+The table that holds the options is an SCO internal class, so a new SCO version may need a look there.
+
+![A humid zone opened: the humidity, the lots it exposes and the options](img/humidity.png)
+
+## Choices we made
+
+The contest data does not settle everything, so some rules are ours. Each one is in the code with
+the reason, and in the diary:
+
+- **On time.** A store order is on time if it ships on or before its committed day. A supplier
+  delivery is measured both ways, against the requested and the committed day.
+- A lot can go to a store only with more than 21 days of shelf life left on the day it ships. One
+  that expires on day 21 itself stays, in the API, the pick list and the simulation alike.
+- A shipment on the road arrives as its supplier's trucks usually do, counted from the day it left.
+  In the data a trip takes about three days whatever the ETA says. An ETA the supplier gives Sam on
+  a call counts instead.
+- A suggestion counts as on the way as soon as Sam approves it, so it is never suggested twice.
+- A promise needs the parts of the new order ready on its committed day in 9 of 10 futures, and no
+  accepted order may lose 5 points or more. The chance it also ships that day (past handling
+  delays) is shown beside it but does not decide: a promise cannot change the handling.
+- A promised order is a real SCO sales order (`dataSource` BasketOdds, same uid), not a table of
+  our own, so SCO and every later simulation see the stock it takes. Cancelling it sets the sales
+  order to CANCELLED.
+- The what-if in the simulator competes only with accepted store orders, not with the demand plan:
+  it is the plan being tested.
+- The container runs with hard limits (4 GB of memory, 2 CPUs, rotated logs) set in
+  `docker-compose.yml`.
+
+## How we know the numbers are right
+
+- **Backtest.** Every day from Nov 25 to Dec 10, the engine knew only the deliveries that had
+  arrived by then and gave each shipment in transit its chance; the real arrival said yes or no.
+  3,092 questions on 1,386 shipments. Brier score (0 is perfect):
+
+  | Forecast | Brier score |
+  |---|---|
+  | Basket Odds | **0.180** |
+  | Best single number for everyone, known only afterwards | 0.243 |
+  | Each supplier's own on-time share so far | 0.269 |
+  | On-time share of all deliveries so far | 0.269 |
+
+- **What the backtest changed.** Our first version added a past delay to the ETA. It scored 0.207,
+  and when it said 96%, 77% came true. The backtest showed why: an ETA one day after shipping is
+  met 21% of the time, one six days after 99%, because a trip takes about three days either way.
+  Now the engine counts days on the road, the trucks still travelling included
+  ([travel.py](../src/python/basketodds/travel.py)): when it says 96%, 97% comes true. Lower down it
+  is still too cautious (25% given, 37% came true at the furthest point).
+- **By the next working day, overdue trucks included.** The question behind the first sentence of the
+  app is another one: will it be here three days from now, late trucks too? Asked on the 14 mornings
+  whose answer is known: 4,512 questions, 67% given, 74% came true; the trucks already past their
+  expected day, 79% given, 86% came true. For each part, at least one of its deliveries came in 224
+  of 224 cases. The weak spot: one truck given 90% or more (96% on average) came 89% of the time.
+- **The latest trucks.** No delivery in the history took more than 7 days, yet 12 trucks have been out
+  longer. The history cannot say when they come, so they are drawn as if the trip started over. A first
+  version had them arrive at once, which made the latest trucks the most certain ones.
+- **The build checks itself.** 24 groups of checks run on every build and fail it if a number is
+  off: loaded row counts, KPI values recomputed by SQL, odds against their own run summary,
+  travel times, backtest, data health, approvals and undo, purchases, promised orders, the BI views against the API, the
+  dashboard against SQL, the API description against the routes, and the SCO issue analysis of
+  every issue Basket Odds raises, every option Sam can choose, the numbers the README quotes, and the same fact told in two places
+  (a screen, an SCO issue, an option), which must be the same number. Several also plant a wrong value and must catch it.
+- **Tests.** `sh scripts/smoke.sh` (over 80 checks against the running app, reads and refusals, plus
+  every GET example of the API description), `sh scripts/unit-tests.sh` (the installer checks as
+  IRIS `%UnitTest`) and `pytest tests/python` (the engine outside IRIS).
+  [.github/workflows/ci.yml](../.github/workflows/ci.yml) runs all three from a clean clone.
+
+## Limitations
+
+- The audit trail refuses updates and deletes from the app and from SQL. An administrator with direct
+  access to the database files or globals can still change it, as in any database without a signed log.
+- The chance that one of several deliveries comes treats each delivery as independent. Counting only
+  the best one of each supplier, the chance of the 50 Candy Canes by Monday is still over 99%. Something
+  that stops every road at once is not in that number.
+- We changed the engine after seeing the first backtest on these same 16 mornings, so the new score
+  is not a test on days nobody had looked at. The data has no later ones.
+- The backtest measures shipments on the road only, the input with the most uncertainty, not whole store
+  orders: the stock of a past day cannot be rebuilt lot by lot from the data.
+- "Today" is fixed at Friday, December 11, 2026, the day of the data snapshot, so the story is the
+  same for everyone who runs it. It is set in one place (`BasketOdds.Config`).
+- A supplier's capacity is the most units of a part it delivered in one week so far, not a
+  contract. A part with no history from a supplier gets no purchase from it.
+- Humidity per zone is estimated from the outdoor forecast (the dock opens for every truck, the
+  core is far from the doors); a zone with a sensor uses the reading instead. The dataset has no
+  rack positions, so a lot is placed by zone, not by shelf.
+- The weather is a recorded forecast by default, again for a repeatable story. For the live
+  forecast: `set ^BasketOdds.Config("weatherMode")="live"` in the `SC` namespace, then
+  `sh scripts/scenario.sh base`. If the internet fails it falls back to the recording and says so.
+- The engine runs once a day (06:00) and on demand; a what-if or a changed purchase is simulated on
+  request, with 100 futures, in about 1.5 seconds, and a promise check (the new order against every
+  accepted one, with and without the purchases it needs) in 3 to 6 seconds.
+
+## SCO behaviour we worked around
+
+| What we found | What we did |
+|---|---|
+| The SCO loader skips `BOM.csv` from the contest dataset | Rewrite its headers and load it with `LoadBOM` |
+| The built-in cubes judge lateness with the real clock, so their numbers change every day | Our own cubes and KPIs use the business date |
+| The KPI and issue APIs expect a REST request: called from inside IRIS, saving a KPI or an issue stops with `<UNDEFINED> %response`, and reading a KPI value needs a `%request`, which `GetKpiValue` then dumps into the output | Create a `%CSP.Response` first and read the HTTP status from it; read KPI values with SCO's own MDX builder and an empty `%CSP.Request` |
+| SCO rounds percentages up (89.5% shows as 90, just outside an alert band) | Our screens use the raw counts |
+| An issue description holds 128 characters and its data 512 | The full record stays in our `HumiditySpell` table under the issue's uid |
+| Completing an issue workflow reads `EnsLib_Workflow.TaskResponse` as the signed-in user, so a planner without that table gets a 500 | One `GRANT SELECT` on it for the approver role |
+| When an analysis starts to wait, SCO copies its severity and urgency over the issue's, blank ones included | The analysis takes both from the issue first, and a check reads them back |
+| SCO queues issue analyses one every 30 seconds | The installer sets its queue to every 5, so the options are there when Sam looks |
+| SCO's predicted inventory still counts expired lots | The engine leaves them out and suggests writing them off |
+| IPM does not install in `SC` or `USER` on the SCO Community image (sco-bug-reports issue 33) | Install it in `%SYS` and map it into `SC` ([docs/IPM.md](IPM.md)) |

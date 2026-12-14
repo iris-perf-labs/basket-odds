@@ -43,6 +43,9 @@ ClassMethod Run(dataDir As %String, fromPackage As %Boolean = 0) As %Status
         $$$ThrowOnError(##class(BasketOdds.Setup.PromisesCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.BICheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.AnalysisCheck).Run())
+        $$$ThrowOnError(##class(BasketOdds.Setup.ChoiceCheck).Run())
+        $$$ThrowOnError(##class(BasketOdds.Setup.AgreeCheck).Run())
+        $$$ThrowOnError(##class(BasketOdds.Setup.NumbersCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.Dashboard).Create())
         $$$ThrowOnError(##class(BasketOdds.Setup.Dashboard).Check())
         $$$ThrowOnError(..DailyTask())
@@ -281,6 +284,8 @@ ClassMethod Users(replaceDefaults As %Boolean = 1, root As %String = "") As %Sta
               "GRANT SELECT ON SCHEMA BasketOdds_BI TO BasketOddsViewer", "GRANT SELECT, INSERT, UPDATE ON SCHEMA BasketOdds_Data TO BasketOddsWriter",
               // SCO's KPI definitions and issue analyses: the app shows SCO's own KPI values and recommendations.
               "GRANT SELECT ON SC_Core_Analytics_KPI.KpiDefinition TO BasketOddsViewer", "GRANT SELECT ON SC_Core_Data_Internal.IssueAnalysis TO BasketOddsViewer",
+              // SCO looks up the waiting task when a planner chooses an option of an issue analysis.
+              "GRANT SELECT ON EnsLib_Workflow.TaskResponse TO BasketOddsApprover",
               "GRANT EXECUTE ON BasketOdds_Setup.Scenario_MovedEta TO BasketOddsViewer" {
         set rs = ##class(%SQL.Statement).%ExecDirect(, sql)
         if rs.%SQLCODE < 0 quit

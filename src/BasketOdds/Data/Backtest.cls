@@ -37,4 +37,9 @@ Property skill As %Numeric(SCALE = 3);
 /// Reliability per band of chance, as JSON: [{from, to, points, meanChance, cameTrue}].
 Property bands As %String(MAXLEN = 2000);
 
+/// The question of the app's first sentence, as JSON: will it be here by the next working day,
+/// asked for every truck on the road (overdue ones too) and for "at least one of the deliveries
+/// that carry a part". {days, cutoffs, shipments, every, overdue, sure, anyOfPart}.
+Property nextWorkingDay As %String(MAXLEN = 2000);
+
 }

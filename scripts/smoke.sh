@@ -59,6 +59,9 @@ check "preview of a non-part is 404"  404 -u "$V" "$BASE/buy/preview?item=PROD00
 check "stock of a non-part is 404"    404 -u "$V" "$BASE/stock?item=PROD001"
 check "unknown field has no ? text"   404 -u "$V" "$BASE/explain?field=noSuchField"
 check "viewer cannot undo"            403 -u "$V" -H "$J" -d '{"note":"x"}' "$BASE/actions/BO-NONE-00000/undo"
+check "unknown issue is a 404"         404 -u "$V" "$BASE/issues/BO-NONE-00000"
+check "viewer cannot choose for SCO"   403 -u "$V" -H "$J" -d '{"option":1}' "$BASE/issues/BO-NONE-00000/choose"
+check "choice on no issue is a 404"    404 -u "sam:$BO_DEMO_PASSWORD" -H "$J" -d '{"option":1}' "$BASE/issues/BO-NONE-00000/choose"
 check "undo of no action is a 404"    404 -u "sam:$BO_DEMO_PASSWORD" -H "$J" -d '{"note":"x"}' "$BASE/actions/BO-NONE-00000/undo"
 
 # Roles: the screen hides the approve buttons from what /me says.
@@ -103,6 +106,8 @@ has "next lot says where it sits"     "lots/next?item=PART004&qty=500" '"zoneNam
 has "pick list covers the quantity"   "lots/next?item=PART004&qty=500" '"take":[0-9]'
 has "rush says its planned day"       "actions" '"plannedDay":"20[0-9-]*"'
 has "board has the shipping pick list" "board" '"wave":{"shipDay":"20[0-9-]*","minDays":21,"orders":\[{'
+has "board has SCO's waiting options"  "board" '"offers":{"[^"]*":{'
+has "arrivals carry their chance"      "board" '"enough":\[{"item":"PART[0-9]*","units":[1-9][0-9]*,"chance":[01]'
 has "pick list names lot and take"     "board" '"lots":\[{"lot":"[^"]*","zone":"[A-Z]*","expires":"[0-9-]*","take":[1-9]'
 has "orders say what they ship"        "board" '"lines":\[{"product":"PROD[0-9]*","baskets":[1-9]'
 check "a call needs what they said"   400 -u "sam:$BO_DEMO_PASSWORD" -H "$J" -d '{"kind":"chase","ref":"x","decision":"approve","note":""}' "$BASE/actions"

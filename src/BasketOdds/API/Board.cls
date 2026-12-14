@@ -17,12 +17,13 @@ ClassMethod Compute(pythonPath As %String, asOf As %Date) As %String [ Language 
     import iris
     if pythonPath not in sys.path:
         sys.path.insert(0, pythonPath)
+    import json
     from basketodds.board import board_json
 
     def query(sql, *params):
         return list(iris.sql.exec(sql, *params))
 
-    return board_json(query, asOf)
+    return board_json(query, asOf, json.loads(iris.cls("BasketOdds.SCO.Choice").Offers()))
 }
 
 }

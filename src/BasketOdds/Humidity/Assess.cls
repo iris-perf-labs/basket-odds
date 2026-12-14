@@ -41,6 +41,7 @@ ClassMethod Run(Output spells As %Integer) As %Status
             $$$ThrowOnError(##class(BasketOdds.Data.HumiditySpell).UidIndexDelete(rs.uid))
             set closed = closed + 1
         }
+        do ##class(BasketOdds.SCO.Choice).Sweep()
         write "Humidity: ", spells, " spell(s) in the next ", ..#DAYS, " days, one issue each",
             $select(closed: "; " _ closed _ " earlier spell(s) no longer seen, issues closed", 1: ""), !
         // The pipeline's message count for /health, read here where the message log is readable.
@@ -87,15 +88,17 @@ ClassMethod Record(zone As %String, zoneName As %String, limits As %List, spell 
     set $listbuild(warn, critical, category) = limits
     set uid = "HUM-" _ zone _ "-" _ $translate($extract(start, 1, 13), "- :", "")
 
-    // Stock exposed: categories in the zone whose own watch limit the peak passes.
+    // Stock exposed: categories in the zone whose own watch limit the peak passes. A lot that
+    // expires by the next working day goes to the write-off, not to this list: every count of
+    // the spell (issue, options, screens) is of the lots that stay.
     set sql = "SELECT %EXACT(p.productCategory) AS category, COUNT(*) AS lots, SUM(i.quantity) AS units "
         _ "FROM BasketOdds_Data.LotSlot s "
         _ "JOIN SC_Data.ProductInventory i ON i.uid = s.lotUid "
         _ "JOIN SC_Data.Product p ON p.uid = i.productId "
         _ "JOIN BasketOdds_Data.HumidityLimit l ON l.category = p.productCategory "
-        _ "WHERE s.zoneCode = ? AND i.quantity > 0 AND CAST(i.expirationDate AS DATE) >= ? AND l.warnAbove < ? "
+        _ "WHERE s.zoneCode = ? AND i.quantity > 0 AND CAST(i.expirationDate AS DATE) > ? AND l.warnAbove < ? "
         _ "GROUP BY %EXACT(p.productCategory) ORDER BY 2 DESC"
-    set rs = ##class(%SQL.Statement).%ExecDirect(, sql, zone, asOf, peak)
+    set rs = ##class(%SQL.Statement).%ExecDirect(, sql, zone, ##class(BasketOdds.SCO.AnalysisContext).ShipDay(asOf), peak)
     set lots = 0, units = 0, cats = ""
     while rs.%Next() {
         set lots = lots + rs.lots, units = units + rs.units
@@ -135,7 +138,6 @@ ClassMethod Record(zone As %String, zoneName As %String, limits As %List, spell 
     // SCO keeps issue text short (description 128, issueData 512 characters),
     // so the issue carries the numbers and the full corrective-action record
     // stays in BasketOdds_Data.HumiditySpell under the same uid.
-    // Lots that expire by the next working day go to the write-off, so the app lists the rest.
     set ctx = "BasketOdds.SCO.AnalysisContext", expiring = $classmethod(ctx, "ZoneValue", zone, asOf, peak, $classmethod(ctx, "ShipDay", asOf))
     set data = {
         "zone": (zone),
@@ -164,7 +166,7 @@ ClassMethod Record(zone As %String, zoneName As %String, limits As %List, spell 
         "uid": (uid),
         "description": ($extract("Humidity " _ $select(crit: "critical", 1: "watch") _ ": " _ zoneName _ " " _ peak
             _ "% " _ ..Plain(peakHour) _ " (" _ category _ ": watch " _ warn _ "%, act " _ critical _ "%), " _ lots _ " lots"
-            _ $select(expiring: ", " _ expiring _ " to the write-off first", 1: ""), 1, 128)),
+            _ $select(expiring: ", " _ expiring _ " more to the write-off", 1: ""), 1, 128)),
         "triggerType": "externalEvent",
         "triggerObjectId": "BasketOdds.Humidity.Assess",
         "impactedObjectType": "Location",

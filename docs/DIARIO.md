@@ -2047,3 +2047,87 @@ conta da manha e nao a resposta da API, que ja conta as compras aprovadas. Agora
 analise de issue do SCO, a recomendacao tem 128 caracteres e a de umidade era cortada no meio da
 palavra ("from Mon Dec 1"). Agora tira o aparte entre parenteses, depois fica com frases inteiras e,
 so em ultimo caso, com palavras inteiras e reticencias. O AnalysisCheck espera o mesmo texto.
+
+## 14/12/2026 (segunda) - A escolha do Sam acontece dentro do SCO
+
+Ate aqui a analise do SCO recomendava e parava: o Sam lia as opcoes e decidia em outra tela. Agora a
+analise espera. O issue e a analise ficam no estado "workflow" do proprio SCO, uma tarefa entra na caixa
+de workflow do IRIS, e quando o Sam escolhe a analise acorda, faz o que foi escolhido e o SCO fecha o issue.
+- Opcoes de fornecedor: segurar a data (pedido aprovado), comprar pelo plano (compras da semana, uma vez
+  so, mesmo com varios issues da mesma peca) ou nada (recusa com motivo). De umidade: proteger os lotes,
+  vigiar, nada. Desfazer reabre o issue e pede outra analise, com os numeros daquele momento.
+- Pedido prometido em risco continua na tela dele: a decisao la e outro dia ou outra quantidade, que nao
+  cabe em um botao. A analise dele recomenda e nao espera.
+- A pausa de 5 segundos entre a escolha e a acao e do SCO. A tela diz isso em vez de parecer travada.
+
+### O que deu errado no caminho
+
+- O usuario do app levava erro 500 ao escolher: o SCO le a tabela de tarefas do workflow com o usuario
+  logado. Um GRANT SELECT so nela resolveu.
+- Depois de desfazer, as opcoes demoravam: a fila de analises do SCO roda de 30 em 30 segundos. O
+  instalador passou para 5.
+- Quando a analise passa a esperar, o SCO copia a severidade dela para o issue. A nossa vinha vazia e
+  apagava a do issue, sem erro nenhum. So o build do zero pegou: a checagem das explicacoes reclamou que
+  "severity" nao aparecia mais em resposta nenhuma. Agora a analise le do issue antes e o AnalysisCheck
+  confere depois.
+- Uma escolha recusada ficava no historico como se fosse decisao. Agora nao fica.
+
+### Os caminhoes que o historico nao explica
+
+Revisando a nossa propria primeira frase: nenhuma entrega do historico levou mais de 7 dias, e no dia 11
+doze caminhoes ja estavam ha mais tempo que isso na estrada. O motor so tinha um dia possivel para eles,
+"agora", entao os mais atrasados viravam os mais certos. Um deles e o da Cocoa Ridge, da frase de abertura.
+- Agora a viagem deles recomeca: sao sorteados como se saissem de novo naquele dia. O da Cocoa Ridge foi de
+  100% para 66%. A chance de algum dos nove chegar ate segunda segue acima de 99%, mesmo contando so o
+  melhor de cada fornecedor.
+- Backtest: Brier igual (0,180), e a faixa de cima ficou calibrada: dizia 99% e acontecia 96%; agora diz
+  96% e acontece 97%. Temporada: 5.410 e 9.518 cestas (eram 5.415 e 9.540), dez compras, US$ 79.936.
+- No mesmo passo: a rodada da manha parava ao abrir issue para uma compra aprovada que ainda nao existe no
+  SCO; e uma resposta mandada direto ao SCO, sem dizer quem respondeu, agora e recusada.
+- A checagem nova dessa recusa achou dois defeitos nossos: depois de uma escolha que falhava, as opcoes nao
+  voltavam (o erro se perdia no caminho), e um issue que uma rodada fechava por falta de risco nao reabria
+  quando o risco voltava. Os dois corrigidos.
+
+### A primeira frase e os numeros citados
+
+A Today abria com o que esta pronto. O Sam precisa antes do que falta: "23 de 140 pedidos esperam 50
+Candy Canes", para quem ligar e a chance de chegar ate segunda. A chance junta os caminhoes que trazem a
+peca: basta um, entao so falha se todos falharem.
+- NumbersCheck: os numeros que o README, os artigos e o video citam ficam numa lista, e o build reprova
+  se algum mudar. Com decisoes ja tomadas no dia a checagem avisa e nao roda, porque os numeros mudam.
+- Ficou dito na tela que "Here" registra a chegada e nao muda o estoque no SCO, que o backtest mede
+  entregas e nao pedidos inteiros, e que a conta usa o dia prometido, nao o dia pedido.
+- README foi de 2.800 para cerca de 1.300 palavras; regras, limites e achados do SCO foram para DETAILS.md.
+
+### O app contradizia a si mesmo
+
+Lendo a tela como um jurado: na mesma gaveta, "se pular, 83 cestas atrasam" e "nao fazer nada: 131 atrasam".
+As duas contas estavam certas; a frase e que dizia outra coisa. Relemos as oito telas e 83 gavetas procurando o
+mesmo padrao e achamos mais de quinze. Causa: cada checagem comparava um numero com o banco, nenhuma comparava
+duas frases do app entre si.
+- Numero errado na origem: linhas de compra ja no caminhao fora da conta (509 no total, 184 em 110 entregas);
+  receita aberta contava cestas ja enviadas (US$ 46,3 mil, era 51,4); "recebido por completo" eram 48 linhas
+  ainda na estrada; lotes do clima contavam os que vao para a baixa; a compra dividida citava o proprio
+  fornecedor como alternativa; o valor medio da cesta era um na tela e outro no SCO.
+- Frase que nao era a conta: "como se o fornecedor fosse sempre pontual" e a entrega que cada cesta atrasada
+  esperava; "ultima leitura" e uma estimativa.
+- Cancelar agora desfaz tudo se parar no meio; antes podia ficar pela metade.
+- Backtest da pergunta da primeira frase, com os caminhoes vencidos: ao menos uma entrega da peca chegou em
+  224 de 224 casos; um caminhao sozinho, dado como 90% ou mais, chegou em 89%. As duas coisas estao na tela.
+- AgreeCheck: o mesmo fato dito em dois lugares tem de ser o mesmo numero, ou o build reprova.
+
+### O dia inteiro em sequencia
+
+O botao Start do topo sumiu em 09/12, quando a Today virou a lista do dia, e so umidade e baixa levavam a
+proxima linha. Agora toda linha leva.
+- Start (ou Continue) abre a primeira linha aberta; cada gaveta termina em "... and next" e traz "Skip to",
+  com a hora e o nome do que vem. A ordem e a da lista: pela hora, com o prazo de umidade antes no empate.
+  O que foi pulado volta depois da ultima linha.
+- Uma linha so acaba quando nao tem mais nada: a baixa dos vencidos volta para retirar os que vencem ate
+  segunda, as ligacoes seguem no mesmo fornecedor, as compras vao de decisao em decisao.
+- A lista de separacao ganhou o botao de marcar dentro da gaveta; antes so dava para marcar por fora.
+- Testado clicando: 10 linhas, 27 passos, ate "Every line of the day is done".
+- Duas pessoas decidindo a mesma coisa ao mesmo tempo: a segunda agora espera e recebe "Already decided".
+  Antes a conferencia vinha antes da gravacao, sem trava. Testado com seis aprovacoes simultaneas: uma entra.
+- O cartao de pedidos vencidos tinha tres contagens; ficou com duas, e diz que uma faz parte da outra
+  (127 ate segunda, 82 deles ja atrasados na sexta, a conta do KPI do SCO).

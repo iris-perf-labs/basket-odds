@@ -5,7 +5,8 @@ Class BasketOdds.SCO.Issues
 
 /// Creates the issue, or updates it if one with the same uid exists.
 /// An issue someone already closed stays closed: a re-run refreshes its
-/// text but does not reopen it. When the numbers of an open issue that names
+/// text but does not reopen it. One that a run closed by itself (noLongerValid)
+/// opens again when the problem is back. When the numbers of an open issue that names
 /// an analysis process change, SCO is asked to analyse it again (SCO only
 /// analyses new issues by itself).
 ClassMethod Upsert(issue As %DynamicObject) As %Status
@@ -20,8 +21,14 @@ ClassMethod Upsert(issue As %DynamicObject) As %Status
         set changed = 0
         if $get(code) = 200 {
             set changed = (current.description '= issue.description) || (current.issueData '= issue.issueData)
-            if (current.status '= "") && (current.status '= "open") {
-                set issue.status = current.status
+            set now = current.status
+            if (now = "closed") && (current.resolutionType = "noLongerValid") {
+                $$$ThrowOnError(..Reopen(issue.uid, "measured again"))
+                set now = "open", changed = 1
+            }
+            if (now '= "") && (now '= "open") {
+                // Closed stays closed. One that waits for the planner's choice keeps SCO's own status.
+                do issue.%Remove("status")
             }
             set %response = ##class(%CSP.Response).%New()
             set reply = $classmethod(api, "UpdateIssue", issue.uid, issue)
@@ -35,7 +42,8 @@ ClassMethod Upsert(issue As %DynamicObject) As %Status
         if (status < 200) || (status >= 300) {
             set detail = $select($isobject($get(reply)): reply.%ToJSON(), 1: "")
             set sc = $$$ERROR($$$GeneralError, "Issue " _ issue.uid _ " not saved: " _ %response.Status _ " " _ detail)
-        } elseif changed && (issue.status = "open") && (issue.processName '= "") {
+        } elseif changed && (now '= "closed") && (issue.processName '= "") {
+            // New numbers, new options: SCO ends the analysis that was waiting and starts another.
             set sc = ..Analyse(issue.uid, issue.processName, 1)
         }
     } catch ex {
@@ -111,7 +119,9 @@ ClassMethod Reopen(uid As %String, note As %String) As %Status
         if $get(code) '= 200 {
             $$$ThrowStatus($$$ERROR($$$GeneralError, "Issue " _ uid _ " lookup answered " _ $get(code)))
         }
-        quit:issue.status'="closed"
+        // "workflow action error": an option that could not be carried out. SCO takes a new analysis
+        // of it only once the issue is open again.
+        quit:(issue.status'="closed")&&(issue.status'="workflow action error")
         set body = {"status": "open", "resolutionType": "", "resolutionNote": ($extract("Reopened: " _ note, 1, 500)), "resolutionUser": ""}
         do body.%Set("closeTime", "", "null")
         set %response = ##class(%CSP.Response).%New()

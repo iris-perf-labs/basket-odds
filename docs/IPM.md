@@ -33,6 +33,10 @@ Your instance keeps its own passwords. The roles BasketOddsViewer and BasketOdds
 are created; the demo users sam and viewer only when `BO_DEMO_PASSWORD` is set in the
 environment of the instance. Without it, sign in with your own account.
 
+In SCO's production the install adds its own items, one workflow role and the workflow user `sam`
+(the planner who answers the issue analyses), and sets the interval of SCO's issue analysis queue
+to 5 seconds. Set it back in the production settings if your instance needs the original value.
+
 ## 3. Check
 
 The install prints one line per check and ends with:

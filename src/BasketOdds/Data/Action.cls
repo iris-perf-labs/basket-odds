@@ -78,6 +78,9 @@ Property poLineRef As %String(MAXLEN = 80);
 /// SCO issue that carries it (same uid).
 Property issueUid As %String(MAXLEN = 40);
 
+/// SCO issue whose option made this decision (BasketOdds.SCO.Choice), so an undo opens that issue again.
+Property choiceIssue As %String(MAXLEN = 80);
+
 Property updatedAt As %TimeStamp;
 
 Index UidIndex On uid [ Unique ];

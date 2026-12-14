@@ -19,6 +19,7 @@ ClassMethod Run(Output id As %Integer) As %Status
             set $property(bt, name) = r.%Get(name)
         }
         set bt.bands = r.bands.%ToJSON()
+        set bt.nextWorkingDay = r.nextWorkingDay.%ToJSON()
         $$$ThrowOnError(bt.%Save())
         set id = bt.%Id()
         write "Backtest: ", r.points, " questions on ", r.shipments, " shipments over ", r.cutoffs, " cutoffs; Brier ",

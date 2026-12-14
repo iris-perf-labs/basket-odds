@@ -4,7 +4,8 @@
 ///   2. an approved purchase undone is cancelled, its SCO issue is closed as no
 ///      longer valid, and the buy plan suggests the units again;
 ///   3. a humidity check undone is cancelled and its SCO issue opens again;
-///   4. negative tests: undo twice, undo without a note, undo of a missing
+///   4. a cancellation that fails half way changes nothing and leaves no transaction open;
+///   5. negative tests: undo twice, undo without a note, undo of a missing
 ///      action and undo of a purchase SCO already ordered are refused.
 Class BasketOdds.Setup.UndoCheck
 {
@@ -49,6 +50,21 @@ ClassMethod Run() As %Status
         set after = ##class(BasketOdds.Setup.ActionsCheck).Suggested(path, asOf, horizon, part)
         set:after'=before errors = errors _ $listbuild(part _ " suggested " _ before _ " before, " _ after _ " after the undo")
 
+        // A cancellation whose SCO issue cannot be closed leaves nothing half done: the action stays
+        // approved, and no transaction is left open.
+        $$$ThrowOnError(##class(BasketOdds.Engine.Actions).Decide("reduce", line, "approve", "check: half way", .half))
+        set half.issueUid = "BO-NONE-00000", sc = half.%Save()
+        $$$ThrowOnError(sc)
+        set level = $tlevel, huid = half.uid, stopped = 0
+        try {
+            do ##class(BasketOdds.Engine.Actions).Cancel(huid, "check: the issue is missing")
+        } catch e {
+            set stopped = 1
+        }
+        set hstatus = ""
+        &sql(SELECT status INTO :hstatus FROM BasketOdds_Data.Action WHERE uid = :huid)
+        set:'stopped||(hstatus'="approved")||($tlevel'=level) errors = errors _ $listbuild("a cancellation that failed half way: stopped " _ stopped _ ", the action is " _ hstatus _ ", " _ ($tlevel - level) _ " transactions left open")
+
         // 3. Refused.
         set refused = 0
         set ordered = ""
@@ -70,7 +86,7 @@ ClassMethod Run() As %Status
             }
         }
         // A humidity check ticked by mistake: undone, the spell's SCO issue opens again.
-        set hs = ##class(%SQL.Statement).%ExecDirect(, "SELECT TOP 1 s.uid FROM BasketOdds_Data.HumiditySpell s JOIN SC_Data.Issue i ON i.uid = s.uid WHERE i.status = 'open' ORDER BY s.uid")
+        set hs = ##class(%SQL.Statement).%ExecDirect(, "SELECT TOP 1 s.uid FROM BasketOdds_Data.HumiditySpell s JOIN SC_Data.Issue i ON i.uid = s.uid WHERE i.status <> 'closed' ORDER BY s.uid")
         set hcase = "no open humidity issue"
         if hs.%Next() {
             set huid = hs.uid

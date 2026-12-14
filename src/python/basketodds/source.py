@@ -92,7 +92,7 @@ def build_snapshot(query, as_of, horizon, mrsl_days=21, rule="EDD", with_plan=Tr
         inbound.append({"id": "SHIP|%s|%s" % (uid, part), "kind": "transit", "supplier": supplier,
                         "part": part, "qty": int(qty), "base": day(eta), "ref": uid})
         if uid not in news and shipped and eta and travel.get(supplier):
-            inbound[-1]["pool"] = delays(travel[supplier], day(shipped), day(eta))
+            inbound[-1]["pool"] = delays(travel[supplier], day(shipped), day(eta), as_of)
     for line, supplier, ship, part, qty in query(
             "SELECT l.uid, p.supplierId, p.requestedShipDate, l.productId, l.quantity "
             "FROM SC_Data.PurchaseOrder p JOIN SC_Data.PurchaseOrderLine l ON l.purchaseOrderId = p.uid "

@@ -1,6 +1,6 @@
 /// Late supplier problem as SCO issues: one issue per supplier delivery (a
-/// shipment in transit, or a purchase order line not shipped yet) whose
-/// lateness the odds run measured as costing baskets. The issue names the
+/// shipment in transit, or a purchase order line not shipped yet) that baskets
+/// wait for, late, in the odds run. The issue names the
 /// Basket Odds analysis process, so SCO analyses it by itself (its
 /// AnalyzeAllNewIssues task starts every open issue that has a processName and
 /// no analysis yet) and the recommendation shows up in SCO's own issue screens.
@@ -22,7 +22,9 @@ ClassMethod Raise(runId As %Integer) As %Status
         set asOf = ##class(BasketOdds.Config).AsOf()
         set rs = ##class(%SQL.Statement).%ExecDirect(,
             "SELECT deliveryKind, deliveryRef, supplierId, partId, units, plannedDay, lateBasketsCaused, gainBaskets "
-            _ "FROM BasketOdds_Data.ExpediteOption WHERE oddsRun = ? AND lateBasketsCaused >= ? ORDER BY rank",
+            _ "FROM BasketOdds_Data.ExpediteOption WHERE oddsRun = ? AND lateBasketsCaused >= ? "
+            // A purchase approved here and not placed in SCO yet is no SCO object: an issue cannot point at it.
+            _ "AND NOT (deliveryRef %STARTSWITH 'BO-') ORDER BY rank",
             runId, ..#MINBASKETS)
         if rs.%SQLCODE < 0 { throw ##class(%Exception.SQL).CreateFromSQLCODE(rs.%SQLCODE, rs.%Message) }
         kill kept
@@ -38,7 +40,7 @@ ClassMethod Raise(runId As %Integer) As %Status
             set issue = {
                 "uid": (uid),
                 "description": ($extract("Late supplier: " _ ##class(BasketOdds.SCO.AnalysisContext).Name("Supplier", rs.supplierId) _ " " _ what _ " of " _ $fnumber(rs.units, ",", 0) _ " " _ ##class(BasketOdds.SCO.AnalysisContext).Name("Product", rs.partId)
-                    _ " (" _ $select(transit: "ETA ", 1: "due ") _ ##class(BasketOdds.SCO.AnalysisContext).Day($zdate(rs.plannedDay, 3)) _ ") puts " _ late _ " baskets at risk", 1, 128)),
+                    _ " (" _ $select(transit: "ETA ", 1: "due ") _ ##class(BasketOdds.SCO.AnalysisContext).Day($zdate(rs.plannedDay, 3)) _ ") holds up " _ late _ " baskets", 1, 128)),
                 "triggerType": "API",
                 "triggerObjectId": "BasketOdds.Engine.LateShipments",
                 "impactedObjectType": ($select(transit: "SupplyShipment", 1: "PurchaseOrderLine")),
@@ -54,13 +56,14 @@ ClassMethod Raise(runId As %Integer) As %Status
         }
         // Issues of earlier runs whose shipment no longer costs baskets.
         set closed = 0
-        set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT uid FROM SC_Data.Issue WHERE uid %STARTSWITH ? AND status = 'open'", ..#PREFIX)
+        set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT uid FROM SC_Data.Issue WHERE uid %STARTSWITH ? AND status <> 'closed'", ..#PREFIX)
         while rs.%Next() {
             continue:$data(kept(rs.uid))
-            $$$ThrowOnError(##class(BasketOdds.SCO.Issues).Close(rs.uid, "The newest odds run no longer measures baskets at risk from this shipment", $username, "noLongerValid"))
+            $$$ThrowOnError(##class(BasketOdds.SCO.Issues).Close(rs.uid, "The newest odds run no longer has baskets late waiting for this delivery", $username, "noLongerValid"))
             set closed = closed + 1
         }
-        write "Late suppliers: ", n, " supplier deliveries put baskets at risk (SCO issues), ", closed, " closed", !
+        do ##class(BasketOdds.SCO.Choice).Sweep()
+        write "Late suppliers: ", n, " supplier deliveries have late baskets waiting for them (SCO issues), ", closed, " closed", !
     } catch ex {
         set sc = ex.AsStatus()
     }

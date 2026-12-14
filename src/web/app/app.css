@@ -275,11 +275,27 @@ tbody tr.click:hover td { background: var(--hover); }
 .stat span { font-size: 12px; color: var(--ink3); }
 .stat b { display: block; font-size: 19px; letter-spacing: -.01em; }
 .stat em { font-style: normal; font-size: 12px; color: var(--ink2); }
+.opts { display: grid; gap: 8px; }
+.opt { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; cursor: pointer; }
+.opt:hover { background: var(--hover); }
+.opt:has(input:checked) { border-color: var(--brand); background: var(--brand-soft); }
+.opt:focus-within { outline: 2px solid var(--brand); outline-offset: 1px; }
+.opt input { margin: 3px 0 0; accent-color: var(--brand); flex: none; }
+.opt em { display: block; font-style: normal; font-weight: 600; font-size: 13px; color: var(--ink2); }
+.opt small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--ink2); }
+.waitrow { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; border: 0; border-bottom: 1px solid var(--line2); background: none; text-align: left; }
+.waitrow .chip { flex: none; } .waits > :last-child { border-bottom: 0; }
+.waitrow:hover { background: var(--hover); }
 .why { margin: 0; padding-left: 18px; color: var(--ink2); }
 .why li { margin: 4px 0; }
 .skip { border-radius: 10px; padding: 10px 12px; background: var(--crit-soft); color: var(--crit-ink); font-size: 13px; }
 .df { padding: 14px 20px; border-top: 1px solid var(--line); display: grid; gap: 10px; }
 .df .acts { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.walk { display: flex; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink3); }
+.walk > span:first-child { margin-right: auto; flex: none; white-space: nowrap; }
+.walk .btn { white-space: nowrap; flex: none; } .walk .btn:not(.pri) { color: var(--ink2); }
+.walk .wnext { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 560px) { .walk { flex-wrap: wrap; } .walk .wnext { flex: 1 1 100%; } }
 .df textarea { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; resize: vertical; min-height: 56px; background: var(--panel); }
 .result { border-radius: 10px; padding: 10px 12px; background: var(--good-soft); color: var(--good-ink); font-size: 13px; }
 .result.no { background: var(--hover); color: var(--ink2); }

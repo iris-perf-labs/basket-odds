@@ -190,6 +190,8 @@ def split_by_capacity(lots, part, capacity):
     and is reported on the purchase (beyondCapacity)."""
     out = []
     for lot in lots:
+        # Every supplier in time, the chosen one first: each piece lists the others, never itself.
+        in_time = [{k: lot[k] for k in ("supplier", "orderBy", "leadP90", "lead")}] + lot["alternatives"]
         limit = capacity.get("%s|%s" % (lot["supplier"], part)) if lot["supplier"] else None
         if limit is None or lot["units"] <= limit:
             out.append(lot)
@@ -207,6 +209,7 @@ def split_by_capacity(lots, part, capacity):
                          unitsLate=lot["unitsLate"] if n == 0 else 0, capacity=cap, beyondCapacity=0)
             if alt is not None:
                 piece.update(supplier=alt["supplier"], orderBy=alt["orderBy"], leadP90=alt["leadP90"], lead=alt["lead"])
+                piece["alternatives"] = [o for o in in_time if o["supplier"] != alt["supplier"]]
             out.append(piece)
             left -= take
         if left > 0 and out:
