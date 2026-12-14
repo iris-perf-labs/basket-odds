@@ -183,21 +183,22 @@ checks in [src/BasketOdds/Setup](src/BasketOdds/Setup).
 
 | Bonus Title | Proof | Added |
 |---|---|---|
+| Build Your Own Dataset | "Storm week": a winter storm at the warehouse as input data (weather, a humidity sensor per zone, 21 delayed supply shipments), switched on with `sh scripts/scenario.sh storm-week`. [data/scenarios/storm-week](data/scenarios/storm-week/README.md) | + |
+| Business Intelligence Visualization | A four-page Power BI report, [powerbi/BasketOdds.pbix](powerbi/BasketOdds.pbix), on six read-only SQL views whose numbers match the API; source as a Power BI project. [docs/POWERBI.md](docs/POWERBI.md) | + |
 | Embedded Python | The simulation, backtest and order promising run inside IRIS: [Engine/Odds.cls](src/BasketOdds/Engine/Odds.cls), [src/python/basketodds](src/python/basketodds) | + |
-| Docker | [Dockerfile](Dockerfile), [docker-compose.yml](docker-compose.yml) with a healthcheck that calls the API and hard limits | + |
-| IPM | [module.xml](module.xml), [docs/IPM.md](docs/IPM.md) | + |
-| BI (Power BI) | A four-page report, [powerbi/BasketOdds.pbix](powerbi/BasketOdds.pbix), on six read-only SQL views whose numbers match the API; source as a Power BI project. [docs/POWERBI.md](docs/POWERBI.md) | + |
-| Own dataset | "Storm week": a winter storm at the warehouse as input data (weather, a humidity sensor per zone, 21 delayed supply shipments), switched on with `sh scripts/scenario.sh storm-week`. [data/scenarios/storm-week](data/scenarios/storm-week/README.md) | + |
-| Community Idea | DPI-I-978, audit trail at the field level: every change to a purchase or a promised order is kept field by field (old value, new value, who, when), also changes made by SQL, and cannot be edited | |
-| Online Demo | Coming soon | |
-| Video | Coming soon | |
-| First Article | | |
-| Second Article | | |
-| Bug in SCO | | |
-| Survey | | |
+| Docker Container Usage | [Dockerfile](Dockerfile), [docker-compose.yml](docker-compose.yml) with a healthcheck that calls the API and hard limits | + |
+| IPM Package Deployment | [module.xml](module.xml), [docs/IPM.md](docs/IPM.md) | + |
+| Online Demo | [DEMO_URL] | |
+| Implement an InterSystems Community Idea | [DPI-I-978](https://ideas.intersystems.com/ideas/DPI-I-978), audit trail at the field level: every change to a purchase or a promised order is kept field by field (old value, new value, who, when), also changes made by SQL, and cannot be edited | + |
+| Find a Bug in Supply Chain Orchestrator | [sco-bug-reports #54](https://github.com/intersystems-community/sco-bug-reports/issues/54) and [#55](https://github.com/intersystems-community/sco-bug-reports/issues/55) | + |
+| Complete the Survey | [SURVEY_DONE] | |
+| First Article on Developer Community | [ARTICLE_1_URL] | |
+| Second Article on Developer Community | [ARTICLE_2_URL] | |
+| Video | [VIDEO_URL] | |
 
-The interactive API documentation also answers Community Idea DPI-I-767: an OpenAPI 3
-description built from the real route map, and a page that signs in and runs each route.
+The interactive API documentation also answers Community Idea
+[DPI-I-767](https://ideas.intersystems.com/ideas/DPI-I-767): an OpenAPI 3 description built from
+the real route map, and a page that signs in and runs each route.
 
 ## Choices we made
 
