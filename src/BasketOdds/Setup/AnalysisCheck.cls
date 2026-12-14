@@ -51,7 +51,7 @@ ClassMethod Run() As %Status
             set uid = $order(expect(uid), 1, row)
             quit:uid=""
             set a = ..Latest($list(row, 1))
-            set want = $select(($list(row, 2) = "supplier") || ($list(row, 2) = "humidity"): ##class(SC.Core.Data.Internal.IssueAnalysis).#STATUSWORKFLOW, 1: ##class(SC.Core.Data.Internal.IssueAnalysis).#STATUSCOMPLETED)
+            set want = $select(($list(row, 2) = "supplier") || ($list(row, 2) = "shortage") || ($list(row, 2) = "humidity"): ##class(SC.Core.Data.Internal.IssueAnalysis).#STATUSWORKFLOW, 1: ##class(SC.Core.Data.Internal.IssueAnalysis).#STATUSCOMPLETED)
             if $list(a, 1) '= want {
                 $$$ThrowStatus($$$ERROR($$$GeneralError, "Analysis of " _ uid _ " ended " _ $list(a, 1) _ ": " _ $list(a, 3)))
             }
@@ -73,7 +73,7 @@ ClassMethod Run() As %Status
         do ..Negative(item)
 
         write "Issue analysis: ", n, " Basket Odds issues analysed by SCO through ", item, " (",
-            +$get(count("supplier")), " late supplier, ", +$get(count("order")), " promised order, ", +$get(count("humidity")),
+            +$get(count("supplier")), " late supplier, ", +$get(count("shortage")), " missing part, ", +$get(count("order")), " promised order, ", +$get(count("humidity")),
             " humidity), every recommendation as expected, ", options, " options saved as SCO action scenarios with the expected one recommended; an order issue with no promised order fails the analysis", !
     } catch ex {
         set sc = ex.AsStatus()
@@ -146,6 +146,9 @@ ClassMethod Expected(f As %DynamicObject) As %String
 {
     if f.kind = "supplier" {
         quit $select(f.late < 1: "track", f.gain >= 1: "onTime", 1: "buyElsewhere")
+    }
+    if f.kind = "shortage" {
+        quit $select((f.chance < 0.5) || (f.call = ""): "buyBackup", 1: "callFirst")
     }
     if f.kind = "order" {
         quit $select(f.chance >= 0.9: "keep", f.todo [ "Too late": "lower", 1: "act")

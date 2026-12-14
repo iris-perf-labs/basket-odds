@@ -85,7 +85,30 @@ ClassMethod Differences(a As %DynamicObject, Output facts As %Integer) As %List
         set text = ..IssueText(o.uid)
         do ..Same(o.uid _ " lots: list, SCO issue", n, +$piece($piece(text, "), ", 2), " ", 1), .err, .facts)
         set offer = b.offers.%Get(o.uid)
-        if $isobject(offer) { do ..Same(o.uid _ " lots: list, SCO option to do nothing", n, +offer.options.%Get(0).description, .err, .facts) }
+        if $isobject(offer) && offer.options.%Size() { do ..Same(o.uid _ " lots: list, SCO option to do nothing", n, +offer.options.%Get(0).description, .err, .facts) }
+    }
+
+    // A part store orders wait for: the pick list, the SCO issue and its option to do nothing.
+    kill waits, missing, held
+    set it = b.wave.orders.%GetIterator()
+    while it.%GetNext(, .o) {
+        set st = o.short.%GetIterator()
+        while st.%GetNext(, .l) {
+            set waits(l.item) = $get(waits(l.item)) + 1, missing(l.item) = $get(missing(l.item)) + l.units, held(l.item) = $get(held(l.item)) + o.baskets
+        }
+    }
+    set item = ""
+    for {
+        set item = $order(waits(item))
+        quit:item=""
+        set uid = ##class(BasketOdds.Engine.Shortage).#PREFIX _ item _ "-" _ $translate(shipDay, "-"), text = ..IssueText(uid)
+        continue:text=""
+        do ..Same(uid _ " orders: pick list, SCO issue", waits(item), +text, .err, .facts)
+        do ..Same(uid _ " units: pick list, SCO issue", missing(item), +$translate($piece(text, "wait for ", 2), ","), .err, .facts)
+        set offer = b.offers.%Get(uid)
+        continue:'$isobject(offer)||(offer.options.%Size()<2)
+        do ..Same(uid _ " orders: pick list, option to do nothing", waits(item), +offer.options.%Get(0).description, .err, .facts)
+        do ..Same(uid _ " baskets: pick list, option to do nothing", held(item), offer.options.%Get(0).basketsLate, .err, .facts)
     }
 
     // A late delivery: the ask on Today, and the options SCO weighs for it.
@@ -95,7 +118,8 @@ ClassMethod Differences(a As %DynamicObject, Output facts As %Integer) As %List
         set text = ..IssueText(uid)
         do:text'="" ..Same(uid _ " baskets: ask, SCO issue", late, +$translate($piece(text, "holds up ", 2), ","), .err, .facts)
         set offer = b.offers.%Get(uid)
-        continue:'$isobject(offer)
+        // Chosen already, or SCO still at it: there are no options to compare.
+        continue:'$isobject(offer)||(offer.options.%Size()<2)
         do ..Same(uid _ " late baskets: ask, option to do nothing", late, offer.options.%Get(0).basketsLate, .err, .facts)
         do ..Same(uid _ " late baskets: ask, text of doing nothing", late, +offer.options.%Get(0).description, .err, .facts)
         do ..Same(uid _ " late baskets on its day: ask, option to hold the date", late - gain, offer.options.%Get(1).basketsLate, .err, .facts)

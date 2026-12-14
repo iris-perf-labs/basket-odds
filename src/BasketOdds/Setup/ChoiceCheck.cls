@@ -1,6 +1,7 @@
 /// Check of the planner's choice on an SCO issue analysis (BasketOdds.SCO.Choice).
-///   1. inside a transaction that is rolled back, every option of a late supplier and of a humid
-///      zone does what it says: hold the date asks the supplier, do nothing rejects the request,
+///   1. inside a transaction that is rolled back, every option of a late supplier, of a missing part
+///      and of a humid zone does what it says: call asks the supplier of the first delivery, the
+///      backup buys the missing units from the quickest supplier; hold the date asks the supplier, do nothing rejects the request,
 ///      buy approves this week's purchases once (a second time finds them approved), protect moves
 ///      the lots and watch leaves them;
 ///   2. the whole loop through SCO, with a test issue of our own: the analysis waits, the choice
@@ -63,6 +64,23 @@ ClassMethod Options(Output did As %List) As %List
         set again = ##class(BasketOdds.SCO.Choice).Do(buyUid, ..Choice(buyUid, 2, "Buy per the buy plan"))
         set:again'["already approved" errors = errors _ $listbuild("buying twice answered: " _ again)
         set did = did _ $listbuild("buy per the plan approves " _ made _ " purchase(s) once")
+    }
+    // A part store orders wait for: call, buy a backup, or nothing.
+    set (short, call, quick) = ""
+    &sql(SELECT TOP 1 uid, callShipment, buySupplier, units INTO :short, :call, :quick, :need FROM BasketOdds_Data.Shortage WHERE oddsRun = :run ORDER BY orders DESC)
+    if short '= "" {
+        if quick '= "" {
+            set errors = errors _ ..One(short, 2, "Buy a backup", "buy", "approved", "", .did)
+            &sql(SELECT TOP 1 units, supplierId INTO :units, :from FROM BasketOdds_Data.Action WHERE choiceIssue = :short AND kind = 'buy' ORDER BY ID DESC)
+            set:(units'=need)||(from'=quick) errors = errors _ $listbuild("the backup is " _ units _ " units from " _ from)
+        }
+        if call '= "" {
+            for pick = $listbuild(1, "Call the supplier first", "approved"), $listbuild(0, "Do nothing", "rejected") {
+                tstart
+                set errors = errors _ ..One(short, $list(pick, 1), $list(pick, 2), "expedite", $list(pick, 3), call, .did)
+                trollback 1
+            }
+        }
     }
     // Humidity: a critical spell with lots to move, watched and then protected.
     set hum = ""

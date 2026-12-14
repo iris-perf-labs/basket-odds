@@ -72,7 +72,7 @@ ClassMethod Next(item As %String, asOfText As %String = "", minDays As %String =
 
     // The zone comes from our slotting (BasketOdds_Data.LotSlot): SCO only
     // knows the site, and the team needs to know where in it to look.
-    set sql = "SELECT i.uid, i.siteLocationId, i.quantity, i.quantityUom, i.expirationDate, s.zoneCode, z.name AS zoneName "
+    set sql = "SELECT i.uid, i.siteLocationId, i.quantity, i.quantityUom, i.expirationDate, i.storageDate, s.zoneCode, z.name AS zoneName "
         _ "FROM SC_Data.ProductInventory i "
         _ "LEFT JOIN BasketOdds_Data.LotSlot s ON s.lotUid = i.uid "
         _ "LEFT JOIN BasketOdds_Data.Zone z ON z.code = s.zoneCode "
@@ -87,7 +87,7 @@ ClassMethod Next(item As %String, asOfText As %String = "", minDays As %String =
     if rs.%SQLCODE < 0 {
         throw ##class(%Exception.SQL).CreateFromSQLCODE(rs.%SQLCODE, rs.%Message)
     }
-    set lots = 0, usable = []
+    set lots = 0, usable = [], asOfRun = ##class(BasketOdds.Config).AsOf()
     while rs.%Next() {
         set lots = lots + 1
         set day = ##class(BasketOdds.Cube.Fn).Day(rs.expirationDate)
@@ -100,6 +100,8 @@ ClassMethod Next(item As %String, asOfText As %String = "", minDays As %String =
             "zone": (rs.zoneCode),
             "zoneName": (rs.zoneName)
         }
+        // Received at the dock since the run: still there, not put away.
+        if (rs.zoneCode = "") && (##class(BasketOdds.Cube.Fn).Day(rs.storageDate) > asOfRun) { set lot.zone = "DOCK", lot.zoneName = "Loading dock, just received" }
         if day '= "" {
             set lot.daysLeft = day - asOf
             if shipDay '= "" {

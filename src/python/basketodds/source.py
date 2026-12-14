@@ -42,10 +42,16 @@ def build_snapshot(query, as_of, horizon, mrsl_days=21, rule="EDD", with_plan=Tr
             "SELECT productId, itemId, quantity FROM SC_Data.BOM WHERE isAlternate IS NULL OR isAlternate = 0"):
         bom[product].append((part, int(qty)))
 
+    # What is received after the business date (the dock on the day Sam works) is in SCO at once,
+    # and counts here from the next morning's run: until then it is still a delivery on the way.
+    def later(value):
+        return day(value) is not None and day(value) > as_of
+
     lots, fresh = [], {}
-    for part, expiry, qty in query("SELECT productId, expirationDate, quantity FROM SC_Data.ProductInventory"):
+    for part, expiry, qty, stored in query(
+            "SELECT productId, expirationDate, quantity, storageDate FROM SC_Data.ProductInventory"):
         e = day(expiry)
-        if e is None:
+        if e is None or later(stored):
             continue
         # A new delivery lasts as long as the freshest lot of the part we hold.
         fresh[part] = max(fresh.get(part, 0), e - as_of)
@@ -74,7 +80,7 @@ def build_snapshot(query, as_of, horizon, mrsl_days=21, rule="EDD", with_plan=Tr
                            "GROUP BY %EXACT(purchaseOrderLineId)"):
         received[line] = int(qty or 0)
     travel = supplier_travel(
-        [{"supplier": supplier, "shipped": day(shipped), "arrived": day(arrived) if str(status).upper() == "DELIVERED" else None}
+        [{"supplier": supplier, "shipped": day(shipped), "arrived": day(arrived) if str(status).upper() == "DELIVERED" and not later(arrived) else None}
          for supplier, status, shipped, arrived in query(
              "SELECT supplierId, status, actualShipDate, actualTimeOfArrival FROM SC_Data.SupplyShipment "
              "WHERE status IN (?, ?)", "SHIPPED", "DELIVERED")], as_of)
@@ -88,7 +94,7 @@ def build_snapshot(query, as_of, horizon, mrsl_days=21, rule="EDD", with_plan=Tr
     for uid, supplier, shipped, eta, part, qty in query(
             "SELECT s.uid, s.supplierId, s.actualShipDate, s.estimatedTimeOfArrival, l.productId, l.quantityShipped "
             "FROM SC_Data.SupplyShipment s JOIN SC_Data.SupplyShipmentLine l ON l.supplyShipmentId = s.uid "
-            "WHERE s.status = ?", "SHIPPED"):
+            "WHERE s.status = ? OR CAST(s.actualTimeOfArrival AS DATE) > ?", "SHIPPED", as_of - HOROLOG_ZERO):
         inbound.append({"id": "SHIP|%s|%s" % (uid, part), "kind": "transit", "supplier": supplier,
                         "part": part, "qty": int(qty), "base": day(eta), "ref": uid})
         if uid not in news and shipped and eta and travel.get(supplier):
@@ -106,7 +112,7 @@ def build_snapshot(query, as_of, horizon, mrsl_days=21, rule="EDD", with_plan=Tr
     for supplier, eta, arrived in query(
             "SELECT supplierId, estimatedTimeOfArrival, actualTimeOfArrival FROM SC_Data.SupplyShipment "
             "WHERE status = ?", "DELIVERED"):
-        if eta and arrived:
+        if eta and arrived and not later(arrived):
             offsets[supplier]["transit"].append(day(arrived) - day(eta))
     lead = defaultdict(list)
     for supplier, part, placed, ship, arrived in query(
@@ -115,6 +121,8 @@ def build_snapshot(query, as_of, horizon, mrsl_days=21, rule="EDD", with_plan=Tr
             "JOIN SC_Data.SupplyShipmentLine l ON l.supplyShipmentId = s.uid "
             "JOIN SC_Data.PurchaseOrder p ON p.uid = l.purchaseOrderId "
             "WHERE s.status = ?", "DELIVERED"):
+        if later(arrived):
+            continue
         if ship and arrived:
             offsets[supplier]["po"].append(day(arrived) - day(ship))
         if placed and arrived:

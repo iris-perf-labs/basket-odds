@@ -14,7 +14,7 @@ Class BasketOdds.SCO.AnalysisContext Extends SC.Core.BP.IssueContext
 /// Production item name, which is also the processName our issues carry.
 Parameter ITEM = "Basket Odds Issue Analysis";
 
-/// Which Basket Odds problem the issue is: supplier, order (a promised order at risk), humidity or other.
+/// Which Basket Odds problem the issue is: supplier, shortage (store orders wait for a part), order (a promised order at risk), humidity or other.
 Property kind As %String(MAXLEN = 16);
 
 /// Answer of the last question: yes or no.
@@ -32,7 +32,7 @@ Property decisionPath As %String(MAXLEN = 2000);
 
 Property outcome As %String(MAXLEN = 128);
 
-/// Code of the recommendation reached (track, onTime, buyElsewhere, keep, act, lower, protect, watch, other).
+/// Code of the recommendation reached (track, onTime, callFirst, buyBackup, buyElsewhere, keep, act, lower, protect, watch, other).
 Property outcomeCode As %String(MAXLEN = 16);
 
 /// True while the analysis waits for the planner to choose an option.
@@ -87,6 +87,14 @@ ClassMethod Facts(trigger As %String, type As %String, impacted As %String, issu
             "planned": ($select(planned = "": "", 1: $zdate(planned, 3))), "partId": (part), "part": (..Name("Product", part)), "units": (+units),
             "late": (+late), "gain": (gain), "oddsRun": (run)}
     }
+    if trigger = "BasketOdds.Engine.Shortage" {
+        set s = ##class(BasketOdds.Engine.Shortage).Open(issueUid)
+        if '$isobject(s) { $$$ThrowStatus($$$ERROR($$$GeneralError, "Shortage " _ issueUid _ " not found")) }
+        quit {"kind": "shortage", "partId": (s.partId), "part": (..Name("Product", s.partId)), "units": (s.units), "orders": (s.orders), "baskets": (s.baskets),
+            "day": ($zdate(s.shipDay, 3)), "deliveries": (+s.deliveries), "chance": (+s.chance),
+            "call": (s.callShipment), "supplier": (..Name("Supplier", s.callSupplier)), "callUnits": (+s.callUnits), "daysLate": (+s.callDaysLate), "callChance": (s.callChance),
+            "buySupplierId": (s.buySupplier), "buySupplier": (..Name("Supplier", s.buySupplier)), "buyArrives": ($select(s.buyArrives = "": "", 1: $zdate(s.buyArrives, 3))), "buyCost": (+s.buyCost)}
+    }
     if trigger = "BasketOdds.Engine.Promises" {
         set order = ##class(BasketOdds.Data.Promise).UidIndexOpen(issueUid)
         if '$isobject(order) { $$$ThrowStatus($$$ERROR($$$GeneralError, "Promised order " _ issueUid _ " not found")) }
@@ -115,6 +123,7 @@ Method Ask(question As %String) As %String
     set yes = $case(question,
         "atRisk": f.late >= ##class(BasketOdds.Engine.LateShipments).#MINBASKETS,
         "onTimeHelps": f.gain >= 1,
+        "comingInTime": (f.call '= "") && (f.chance >= 0.5),
         "onTrack": f.chance >= 0.9,
         "canMakeIt": f.todo '[ "Too late",
         "critical": $zconvert(f.risk, "L") = "critical",
@@ -141,6 +150,8 @@ ClassMethod Text(code As %String, f As %DynamicObject) As %String
             _ ": +" _ $fnumber(f.gain, ",", 0) _ " baskets on time (" _ $fnumber(f.late, ",", 0) _ " late now).",
         "buyElsewhere": $fnumber(f.late, ",", 0) _ " baskets late waiting for it, and on time it would not save them: buy "
             _ f.part _ " per the buy plan.",
+        "callFirst": "Call " _ f.supplier _ " first: it brings " _ $fnumber(f.callUnits, ",", 0) _ " " _ f.part _ $select(f.daysLate: " (" _ f.daysLate _ " day" _ $select(f.daysLate = 1: "", 1: "s") _ " late)", 1: "") _ ". " _ f.orders _ " orders wait for " _ $fnumber(f.units, ",", 0) _ ".",
+        "buyBackup": "Buy " _ $fnumber(f.units, ",", 0) _ " " _ f.part _ " from " _ f.buySupplier _ ": no delivery is likely to bring them by " _ ..Day(f.day) _ ".",
         "keep": "On track: " _ $fnumber(f.chance * 100, "", 0) _ "% chance of " _ $fnumber(f.baskets, ",", 0)
             _ " baskets by " _ f.due _ ". No action.",
         "act": f.todo,
@@ -176,7 +187,7 @@ ClassMethod Fit(text As %String, max As %Integer = 128) As %String
 ClassMethod OptionName(code As %String) As %String
 {
     quit $case(code, "track": "Do nothing", "keep": "Do nothing", "onTime": "Hold the date", "buyElsewhere": "Buy per the buy plan",
-        "act": "Order the missing part", "lower": "Move the date or take fewer baskets", "protect": "Protect the lots", "watch": "Watch the zone", : "")
+        "act": "Order the missing part", "lower": "Move the date or take fewer baskets", "callFirst": "Call the supplier first", "buyBackup": "Buy a backup", "protect": "Protect the lots", "watch": "Watch the zone", : "")
 }
 
 /// The options the analysis weighs, in SCO's own shape (ActionScenario), option 0 being to do
@@ -204,6 +215,24 @@ ClassMethod Scenarios(code As %String, f As %DynamicObject) As %DynamicArray
                 _ ", sized to cover 9 futures in 10" _ $select(buy.shared > 1: ", the same purchases for all " _ buy.shared _ " late deliveries of " _ f.part _ " (count them once)", 1: "") _ "; " _ $select(left > 0: "about " _ left _ " baskets are due before it can arrive and still ship late.", 1: "it arrives before the baskets need it.") _ " Feasibility is the slowest supplier's on-time record.",
                 1: "The buy plan has no purchase of " _ f.part _ " to place this week."),
                 buy.value + (left * basket), $select(buy.lines: left, 1: ""), buy.onTime, rec, {"purchases": (buy.lines), "units": (buy.units), "value": (buy.value), "basketsLate": (left)}))
+        }
+    } elseif f.kind = "shortage" {
+        set value = $fnumber(f.baskets * basket, "", 2), day = ..Day(f.day), sure = $select(f.chance >= 0.99: "over 99%", 1: $fnumber(f.chance * 100, "", 0) _ "%")
+        set waits = f.orders _ " store order" _ $select(f.orders = 1: "", 1: "s") _ ", " _ $fnumber(f.baskets, ",", 0) _ " baskets"
+        do out.%Push(..Option("Do nothing", waits _ ", wait for " _ $fnumber(f.units, ",", 0) _ " " _ f.part _ ", about US$ " _ $fnumber(value, ",", 0) _ " of store orders (cost: that revenue, held until the part is here). "
+            _ $select(f.deliveries: $select(f.deliveries = 1: "One delivery carries it", 1: f.deliveries _ " deliveries carry it") _ ": " _ sure _ " chance that enough is here by " _ day _ ".", 1: "No delivery brings it by " _ day _ "."),
+            value, f.baskets, 100, rec, {"orders": (f.orders), "baskets": (f.baskets), "chance": (f.chance)}))
+        if f.call '= "" {
+            set left = $select(f.callUnits >= f.units: 0, 1: f.baskets)
+            do out.%Push(..Option("Call the supplier first", "Ask " _ f.supplier _ " to have its " _ $fnumber(f.callUnits, ",", 0) _ " units at the dock on " _ day _ $select(f.daysLate: ", " _ f.daysLate _ " day" _ $select(f.daysLate = 1: "", 1: "s") _ " after the day it committed to", 1: "") _ ". "
+                _ $select(left: "It covers part of the orders that wait.", 1: "That delivery alone frees all " _ f.orders _ " orders.") _ " No purchase: it is already bought. Feasibility is the chance that this truck is here by then.",
+                $fnumber(left * basket, "", 2), left, $select(f.callChance = "": "", 1: $fnumber(f.callChance * 100, "", 0)), rec, {"delivery": (f.call), "units": (f.callUnits), "daysLate": (f.daysLate)}))
+        }
+        if f.buySupplierId '= "" {
+            set inTime = (f.buyArrives ']] f.day)
+            do out.%Push(..Option("Buy a backup", "Order " _ $fnumber(f.units, ",", 0) _ " more from " _ f.buySupplier _ " on " _ day _ ", US$ " _ $fnumber(f.buyCost, ",", 2) _ ": here by " _ ..Day(f.buyArrives) _ " in 9 orders of 10"
+                _ $select(inTime: ".", 1: ", too late for " _ day _ ". It only helps if none of the deliveries on the road comes before.") _ " Feasibility is the supplier's on-time record.",
+                $fnumber(f.buyCost + $select(inTime: 0, 1: value), "", 2), $select(inTime: 0, 1: f.baskets), ..SupplierOnTime(f.buySupplierId), rec, {"supplier": (f.buySupplierId), "units": (f.units), "arrives": (f.buyArrives), "cost": (f.buyCost)}))
         }
     } elseif f.kind = "order" {
         set atRisk = $fnumber(f.baskets * (1 - f.chance), "", 0)
@@ -296,7 +325,7 @@ ClassMethod BuyNow(run As %Integer, part As %String) As %DynamicObject
 {
     set asOf = ##class(BasketOdds.Config).AsOf(), by = asOf + $case($zdate(asOf, 10), 5: 3, 6: 2, : 1)
     set out = {"lines": 0, "units": 0, "value": 0, "unitsLate": 0, "basketsLate": 0, "onTime": "", "shared": 0}
-    set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT units, ""value"", unitsLate, supplierId FROM BasketOdds_Data.BuyLine WHERE oddsRun = ? AND partId = ? AND orderBy <= ?", run, part, by)
+    set rs = ##class(BasketOdds.API.SQL).Run("SELECT units, ""value"", unitsLate, supplierId FROM BasketOdds_Data.BuyLine WHERE oddsRun = ? AND partId = ? AND orderBy <= ?", run, part, by)
     while rs.%Next() {
         set out.lines = out.lines + 1, out.units = out.units + rs.units, out.value = out.value + rs.value, out.unitsLate = out.unitsLate + rs.unitsLate
         set t = ..SupplierOnTime(rs.supplierId)
@@ -356,7 +385,7 @@ Method SaveScenarios()
     }
 }
 
-/// Saves the recommendation and the options on the analysis row. A late supplier or a humid
+/// Saves the recommendation and the options on the analysis row. A late supplier, a missing part or a humid
 /// zone then waits for a choice (SCO marks the issue and the analysis "workflow"); a promised
 /// order is decided on its own screen, with another date or quantity, so it completes here.
 Method Finalise()
@@ -364,7 +393,7 @@ Method Finalise()
     do ..SaveScenarios()
     set ..analysis.recommendation = ..outcome
     set ..analysis.supportingData = $extract(..decisionPath, 1, 512)
-    set ..waiting = ((..kind = "supplier") || (..kind = "humidity")) && (..issue.status '= "closed")
+    set ..waiting = ((..kind = "supplier") || (..kind = "shortage") || (..kind = "humidity")) && (..issue.status '= "closed")
     if ..waiting {
         set ..analysis.statusMessage = "Waiting for the planner to choose an option"
         // SCO copies both from the analysis to the issue; left empty they would blank the issue's own.

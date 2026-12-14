@@ -5,7 +5,7 @@ SCO behaviour we met. Every rule is also in the code, with its reason.
 
 ## The choice on an SCO issue
 
-Every late supplier and every humid spell is an SCO issue. SCO starts our analysis for it
+Every part that store orders wait for, every late supplier and every humid spell is an SCO issue. SCO starts our analysis for it
 ([SCO/AnalysisProcess.cls](../src/BasketOdds/SCO/AnalysisProcess.cls), a BPL decision tree), which saves
 the options it weighed as SCO action scenarios and then **waits**: the analysis and the issue are in
 SCO's own "workflow" state, and a task sits in the IRIS workflow inbox.
@@ -17,6 +17,9 @@ an answer sent straight to SCO that does not say who gave it is refused.
 
 | Issue | Option | What happens |
 |---|---|---|
+| Missing part | Call the supplier first | The supplier of the delivery longest past its day is asked to have it at the dock on the shipping day; followed until SCO shows the delivery |
+| Missing part | Buy a backup | The missing units are approved as a purchase from the supplier that delivers the part soonest |
+| Missing part | Do nothing | Recorded as rejected, with the reason Sam must give |
 | Late supplier | Hold the date | The supplier is asked to deliver by the planned day; followed until SCO shows the delivery |
 | Late supplier | Buy per the buy plan | This week's purchases of the part are approved, once, however many issues point at them |
 | Late supplier | Do nothing | Recorded as rejected, with the reason Sam must give |
@@ -31,6 +34,19 @@ out a choice, its own pause between the answer and the action.
 The table that holds the options is an SCO internal class, so a new SCO version may need a look there.
 
 ![A humid zone opened: the humidity, the lots it exposes and the options](img/humidity.png)
+
+## Receiving a delivery
+
+"Here" at the dock receives the delivery in SCO ([SCO/Receipt.cls](../src/BasketOdds/SCO/Receipt.cls)),
+through SCO's own Data API: the supply shipment becomes Delivered with its arrival time, and each of its
+lines becomes a lot of SCO stock. The contest data has no expiry day on a delivery, so a new lot gets the
+life of the freshest lot of its item, the rule the simulation uses; Sam can type the day on the label instead.
+
+- The orders that wait for the part join the pick list, and the SCO issue of the missing part closes.
+- The season's figures stay on the day of the data and count the new lots from the next morning's run. A
+  morning run is a snapshot: mixing in half a day of receipts would give numbers nobody could check.
+- Undo deletes the lots and puts the shipment back on the road. If stock has left those lots, it refuses.
+- The purchase order's own status in SCO is left as it is: closing an order is the buyer's work.
 
 ## Choices we made
 
@@ -83,9 +99,9 @@ the reason, and in the diary:
 - **The latest trucks.** No delivery in the history took more than 7 days, yet 12 trucks have been out
   longer. The history cannot say when they come, so they are drawn as if the trip started over. A first
   version had them arrive at once, which made the latest trucks the most certain ones.
-- **The build checks itself.** 24 groups of checks run on every build and fail it if a number is
+- **The build checks itself.** 25 groups of checks run on every build and fail it if a number is
   off: loaded row counts, KPI values recomputed by SQL, odds against their own run summary,
-  travel times, backtest, data health, approvals and undo, purchases, promised orders, the BI views against the API, the
+  travel times, backtest, data health, approvals and undo, receipts at the dock, purchases, promised orders, the BI views against the API, the
   dashboard against SQL, the API description against the routes, and the SCO issue analysis of
   every issue Basket Odds raises, every option Sam can choose, the numbers the README quotes, and the same fact told in two places
   (a screen, an SCO issue, an option), which must be the same number. Several also plant a wrong value and must catch it.

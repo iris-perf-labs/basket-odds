@@ -14,9 +14,11 @@ from .odds import _eligible_offsets
 from .source import build_snapshot
 from .store import from_horolog
 from .travel import chance_by, chance_enough
-from .wave import next_work_day, wave
+from .wave import next_work_day, shortages, wave
 
 H0 = datetime.date(1840, 12, 31)
+# uid of a lot received at the dock: this and its supply shipment line (BasketOdds.SCO.Receipt).
+RECEIVED = "BO-RCV-"
 
 
 def _d(v):
@@ -100,7 +102,7 @@ def board(query, as_of_h):
             wk = (wk - datetime.timedelta(days=wk.weekday())).isoformat()
             r["weeks"][wk][0] += 1
             r["weeks"][wk][1] += ok
-        elif status != "Delivered":
+        elif act or status != "Delivered":  # received after the data's day: still on the way in these numbers
             r["inTransit"] += 1
     for r in sup.values():
         dl = sorted(r.pop("daysLate"))
@@ -116,10 +118,11 @@ def board(query, as_of_h):
             "CAST(s.actualTimeOfArrival AS DATE) FROM SC_Data.SupplyShipmentLine l "
             "JOIN SC_Data.SupplyShipment s ON s.uid = l.supplyShipmentId"):
         x = shipped[line]
+        here = _d(arrived) if _d(arrived) and _d(arrived) <= as_of else None
         x[0] += _f(qty)
-        x[1] = status
-        x[3] += _f(qty) if _d(arrived) else 0
-        x[2] = _d(arrived) or _d(eta)
+        x[1] = status if here or not _d(arrived) else "Shipped"
+        x[3] += _f(qty) if here else 0
+        x[2] = here or _d(eta)
     po = []
     for uid, poid, sid, pid, qty, val, req, com, st, placed in query(
             "SELECT l.uid, o.uid, o.supplierId, l.productId, l.quantity, l.value, CAST(l.requestedDeliveryDate AS DATE), "
@@ -137,20 +140,42 @@ def board(query, as_of_h):
     # Deliveries not received yet, with the day the supplier committed to: the
     # list Sam calls suppliers from. daysLate counts from the committed day.
     ship_lines = defaultdict(list)
-    for sid, poid, pol, pid, qty in query(
-            "SELECT l.supplyShipmentId, l.purchaseOrderId, l.purchaseOrderLineId, l.productId, l.quantityShipped "
+    for sid, poid, pol, pid, qty, luid in query(
+            "SELECT l.supplyShipmentId, l.purchaseOrderId, l.purchaseOrderLineId, l.productId, l.quantityShipped, l.uid "
             "FROM SC_Data.SupplyShipmentLine l ORDER BY l.supplyShipmentId, l.lineNumber"):
-        ship_lines[sid].append({"po": poid or "", "line": pol or "", "item": pid, "units": _f(qty)})
+        ship_lines[sid].append({"po": poid or "", "line": pol or "", "item": pid, "units": _f(qty), "uid": luid})
     # The newest call logged on each delivery (action kind chase, not undone).
     calls = {}
     for u, ref, by, at, note, new in query(
             "SELECT uid, ref, decidedBy, decidedAt, note, arriveBy FROM BasketOdds_Data.Action "
             "WHERE kind = 'chase' AND status = 'done' ORDER BY ID"):
         calls[ref] = {"uid": u, "by": by or "", "at": _d(at), "note": note or "", "eta": _d(new)}
+    # Where each lot sits: our slotting (BasketOdds_Data.LotSlot), default by category until a
+    # move is approved. A lot received after the data's day (BasketOdds.SCO.Receipt) is in SCO
+    # already, and is listed with its delivery: it joins the stock in the next morning's run.
+    out["lots"], new_lots = [], defaultdict(list)
+    for u, n, p, q, e, st, v, z, r, stored in query(
+            "SELECT i.uid, i.lotNumber, i.productId, i.quantity, i.expirationDate, i.status, i.inventoryValue, "
+            "s.zoneCode, s.reason, CAST(i.storageDate AS DATE) FROM SC_Data.ProductInventory i "
+            "LEFT JOIN BasketOdds_Data.LotSlot s ON s.lotUid = i.uid "
+            "WHERE i.quantity > 0 ORDER BY i.productId, i.expirationDate, i.uid"):
+        if _d(stored) and _d(stored) > as_of:
+            new_lots[u].append({"lot": u, "lotNumber": n, "item": p, "units": _f(q), "expires": _d(e)})
+            continue
+        out["lots"].append({"lot": u, "lotNumber": n, "item": p, "units": _f(q), "expires": _d(e), "status": st, "value": _f(v),
+                            "zone": z or "", "slot": r or ""})
+
+    # Days a delivery of each part lasts: as its freshest lot, the rule of the simulation.
+    last = dict(query("SELECT %EXACT(productId), MAX(CAST(expirationDate AS DATE)) FROM SC_Data.ProductInventory "
+                      "WHERE expirationDate IS NOT NULL AND (storageDate IS NULL OR CAST(storageDate AS DATE) <= ?) "
+                      "GROUP BY %EXACT(productId)", as_of_h))
+    for p in out["parts"]:
+        p["newLotDays"] = max(0, (datetime.date.fromisoformat(_d(last[p["id"]])[:10]) - datetime.date.fromisoformat(as_of)).days) if p["id"] in last else 0
+
     inbound = []
-    for uid, sid, st, eta, com, req, act in query(
+    for uid, sid, st, eta, com, req, act, act_at in query(
             "SELECT uid, supplierId, status, CAST(estimatedTimeOfArrival AS DATE), CAST(committedTimeOfArrival AS DATE), "
-            "CAST(requestedTimeOfArrival AS DATE), CAST(actualTimeOfArrival AS DATE) FROM SC_Data.SupplyShipment "
+            "CAST(requestedTimeOfArrival AS DATE), CAST(actualTimeOfArrival AS DATE), actualTimeOfArrival FROM SC_Data.SupplyShipment "
             "ORDER BY committedTimeOfArrival, uid"):
         act = _d(act)
         if act and act <= as_of:
@@ -159,18 +184,9 @@ def board(query, as_of_h):
         late = (datetime.date.fromisoformat(as_of) - datetime.date.fromisoformat(com)).days if com and com < as_of else 0
         inbound.append({"shipment": uid, "supplier": sid, "status": st or "", "eta": eta, "committed": com,
                         "requested": req, "daysLate": late, "lines": ship_lines.get(uid, []),
-                        "lastCall": calls.get(uid)})
+                        "lastCall": calls.get(uid), "received": str(act_at)[:16] if act else "",
+                        "newLots": [lot for l in ship_lines.get(uid, []) for lot in new_lots.get(RECEIVED + l["uid"], [])]})
     out["inbound"] = inbound
-
-    # Where each lot sits: our slotting (BasketOdds_Data.LotSlot), default by
-    # category until a move is approved.
-    out["lots"] = [{"lot": u, "lotNumber": n, "item": p, "units": _f(q), "expires": _d(e), "status": st, "value": _f(v),
-                    "zone": z or "", "slot": r or ""}
-                   for u, n, p, q, e, st, v, z, r in query(
-                       "SELECT i.uid, i.lotNumber, i.productId, i.quantity, i.expirationDate, i.status, i.inventoryValue, "
-                       "s.zoneCode, s.reason FROM SC_Data.ProductInventory i "
-                       "LEFT JOIN BasketOdds_Data.LotSlot s ON s.lotUid = i.uid "
-                       "WHERE i.quantity > 0 ORDER BY i.productId, i.expirationDate, i.uid")]
 
     # What each open order still has to ship (baskets by product), and the pick
     # list for the next shipping day: late orders first, then those due that day.
@@ -302,6 +318,15 @@ def _arrival_chances(query, as_of_h, ship_day, w):
     w["enough"] = [{"item": i, "units": n, "chance": round(chance_enough(
         [(int(a["units"]), a["chance"]) for a in w["arrivals"] if a["item"] == i and a["chance"] is not None], n), 4)}
         for i, n in sorted(need.items())]
+
+
+def shortages_json(query, as_of_h):
+    """The parts store orders wait for on the next shipping day, with what can be done about
+    each: the delivery to call about first and the quickest purchase. Kept per run by
+    BasketOdds.Engine.Shortage, which raises one SCO issue for each."""
+    out = board(query, as_of_h)
+    snap = build_snapshot(query, from_horolog(as_of_h), from_horolog(as_of_h) + 60, with_plan=False)
+    return json.dumps(shortages(out["wave"], snap["lead_times"], snap["unit_cost"]), separators=(",", ":"))
 
 
 def board_json(query, as_of_h, offers=None):

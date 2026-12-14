@@ -45,6 +45,7 @@ ClassMethod Seed() As %Status
             if SQLCODE < 0 { $$$ThrowStatus($$$ERROR($$$SQLError, SQLCODE, %msg)) }
         }
 
+        set asOf = ##class(BasketOdds.Config).AsOf()
         // Default slotting by category. The contest story says damp air gets into
         // the "draftier parts" of the building, where the soft goods sit.
         &sql(INSERT INTO BasketOdds_Data.LotSlot (lotUid, zoneCode, reason)
@@ -53,7 +54,8 @@ ClassMethod Seed() As %Status
                                     WHEN 'Packaging' THEN 'DOCK' ELSE 'CORE' END,
                     'default for ' || p.productCategory
              FROM SC_Data.ProductInventory i JOIN SC_Data.Product p ON p.uid = i.productId
-             WHERE i.uid NOT IN (SELECT lotUid FROM BasketOdds_Data.LotSlot))
+             WHERE i.uid NOT IN (SELECT lotUid FROM BasketOdds_Data.LotSlot)
+             AND (i.storageDate IS NULL OR CAST(i.storageDate AS DATE) <= :asOf))
         if SQLCODE < 0 { $$$ThrowStatus($$$ERROR($$$SQLError, SQLCODE, %msg)) }
         write "Humidity: zones, limits and slotting ready", !
     } catch ex {

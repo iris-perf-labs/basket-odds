@@ -30,6 +30,10 @@ ClassMethod Raise(runId As %Integer) As %Status
         kill kept
         set n = 0
         while rs.%Next() {
+            // Received at the dock since the business date: this run still counts it as coming, its issue is settled.
+            set ref = rs.deliveryRef, arrived = ""
+            &sql(SELECT actualTimeOfArrival INTO :arrived FROM SC_Data.SupplyShipment WHERE uid = :ref)
+            continue:(SQLCODE=0)&&(arrived'="")
             set uid = ..#PREFIX _ rs.deliveryRef, kept(uid) = ""
             set late = $fnumber(rs.lateBasketsCaused, ",", 0)
             set transit = (rs.deliveryKind = "transit")
@@ -56,7 +60,7 @@ ClassMethod Raise(runId As %Integer) As %Status
         }
         // Issues of earlier runs whose shipment no longer costs baskets.
         set closed = 0
-        set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT uid FROM SC_Data.Issue WHERE uid %STARTSWITH ? AND status <> 'closed'", ..#PREFIX)
+        set rs = ##class(BasketOdds.API.SQL).Run("SELECT uid FROM SC_Data.Issue WHERE uid %STARTSWITH ? AND status <> 'closed'", ..#PREFIX)
         while rs.%Next() {
             continue:$data(kept(rs.uid))
             $$$ThrowOnError(##class(BasketOdds.SCO.Issues).Close(rs.uid, "The newest odds run no longer has baskets late waiting for this delivery", $username, "noLongerValid"))

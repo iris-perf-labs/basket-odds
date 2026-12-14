@@ -1,5 +1,5 @@
-/// Issue analysis for the problems Basket Odds raises in SCO: late supplier,
-/// promised order at risk, humidity. SCO's router sends one IssueAnalysisRequest per
+/// Issue analysis for the problems Basket Odds raises in SCO: late supplier, store orders that
+/// wait for a part, promised order at risk, humidity. SCO's router sends one IssueAnalysisRequest per
 /// analysis; the tree below asks its questions from the newest Basket Odds
 /// numbers and leaves a one-line recommendation on SCO's analysis row. For a late
 /// supplier or a humid zone the process then waits for the planner to choose one of
@@ -32,6 +32,17 @@ XData BPL [ XMLNamespace = "http://www.intersystems.com/bpl" ]
               <code name='Recommend: buy per the buy plan'><![CDATA[ do context.Recommend("buyElsewhere") ]]></code>
             </default>
           </switch>
+        </default>
+      </switch>
+    </case>
+    <case name='Store orders wait for a part' condition='context.kind = "shortage"'>
+      <code name='Ask: is a delivery likely to bring it in time?'><![CDATA[ do context.Ask("comingInTime") ]]></code>
+      <switch name='Coming in time?'>
+        <case name='Yes' condition='context.answer = "yes"'>
+          <code name='Recommend: call the latest delivery first'><![CDATA[ do context.Recommend("callFirst") ]]></code>
+        </case>
+        <default name='No'>
+          <code name='Recommend: buy a backup'><![CDATA[ do context.Recommend("buyBackup") ]]></code>
         </default>
       </switch>
     </case>

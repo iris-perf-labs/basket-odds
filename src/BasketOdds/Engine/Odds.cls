@@ -46,6 +46,7 @@ ClassMethod Run(Output runId As %Integer, rule As %String = "EDD") As %Status
             $fnumber(summary.shelfProjectedValue, ",", 0), " projected to expire unused by the horizon; ", summary.purchaseCuts, " purchase lines to review; buy plan: ",
             summary.buyLines, " purchases, ", summary.buyCuts, " lines to reduce; ", summary.seconds, " s", !
         $$$ThrowOnError(##class(BasketOdds.Engine.LateShipments).Raise(runId))
+        $$$ThrowOnError(##class(BasketOdds.Engine.Shortage).Raise(runId))
         $$$ThrowOnError(##class(BasketOdds.Engine.Reach).Store(runId))
         do ..WarmPromises()
     } catch ex {

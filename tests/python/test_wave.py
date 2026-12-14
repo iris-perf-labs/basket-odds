@@ -5,7 +5,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src", "python"))
 
-from basketodds.wave import next_work_day, wave  # noqa: E402
+from basketodds.wave import next_work_day, shortages, wave  # noqa: E402
 
 BOM = {"BASKET": [("COOKIE", 2), ("BOX", 1)]}
 
@@ -89,3 +89,22 @@ def test_never_takes_more_than_the_lot_has_and_a_product_without_recipe_waits():
     assert taken["a"] <= 40 and taken["box"] <= 20
     assert sum(o["complete"] for o in w["orders"]) == 4
     assert not [o for o in w["orders"] if o["id"] == "X"][0]["complete"]
+
+
+def test_shortage_calls_the_latest_delivery_and_buys_from_the_quickest_supplier():
+    def arrival(uid, committed):
+        return {"item": "COOKIE", "shipment": uid, "supplier": "S-" + uid, "units": 30, "committed": committed, "chance": 0.7}
+    short = [{"item": "COOKIE", "units": 6}]
+    w = {"shipDay": "2026-12-14", "arrivals": [arrival("new", "2026-12-13"), arrival("old", "2026-12-09")],
+         "enough": [{"item": "COOKIE", "chance": 0.91}],
+         "orders": [{"baskets": 3, "short": short}, {"baskets": 2, "short": short}, {"baskets": 9, "short": []}]}
+    (s,) = shortages(w, {"SLOW|COOKIE": [9] * 10, "FAST|COOKIE": [4] * 10, "FAST|BOX": [1]}, {"COOKIE": 2.5})
+    assert (s["units"], s["orders"], s["baskets"], s["deliveries"], s["chance"]) == (12, 2, 5, 2, 0.91)
+    assert (s["call"]["shipment"], s["call"]["daysLate"]) == ("old", 5)
+    assert s["buy"] == {"supplier": "FAST", "arrives": "2026-12-18", "cost": 30.0}
+
+
+def test_shortage_without_a_delivery_has_no_one_to_call():
+    w = {"shipDay": "2026-12-14", "arrivals": [], "enough": [], "orders": [{"baskets": 1, "short": [{"item": "BOX", "units": 1}]}]}
+    (s,) = shortages(w, {}, {})
+    assert s["chance"] == 0.0 and "call" not in s and "buy" not in s

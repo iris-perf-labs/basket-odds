@@ -20,6 +20,8 @@ ship once those deliveries are received at the dock?
 
 import datetime
 
+from .buyplan import _lead_p90
+
 
 def _day(v):
     if isinstance(v, datetime.date):
@@ -101,6 +103,40 @@ def wave(orders, bom, lots, ship_day, min_days=21, arrivals=None):
     arr = [dict(a) for a in (arrivals or []) if a["item"] in waiting]
     arr.sort(key=lambda a: (str(a.get("eta") or ""), a["shipment"]))
     return {"shipDay": ship_day.isoformat(), "minDays": min_days, "orders": picked_orders, "parts": parts, "arrivals": arr}
+
+
+def shortages(w, lead_times, unit_cost):
+    """One row per part the waiting orders miss, the part that holds most orders first.
+
+    The delivery to call about is the one longest past its committed day among those that carry
+    the part and are expected by the shipping day. The purchase is the supplier that delivers the
+    part soonest in 9 of 10 past orders, ordered on the shipping day."""
+    ship = _day(w["shipDay"])
+    out = []
+    for item in {s["item"] for o in w["orders"] for s in o["short"]}:
+        waiting = [o for o in w["orders"] if any(s["item"] == item for s in o["short"])]
+        units = sum(s["units"] for o in waiting for s in o["short"] if s["item"] == item)
+        coming = sorted((a for a in w["arrivals"] if a["item"] == item),
+                        key=lambda a: (str(a.get("committed") or "9"), a["shipment"]))
+        row = {"item": item, "shipDay": w["shipDay"], "units": units, "orders": len(waiting),
+               "baskets": sum(o["baskets"] for o in waiting), "deliveries": len({a["shipment"] for a in coming}),
+               "chance": next((e["chance"] for e in w.get("enough", []) if e["item"] == item), 0.0) if coming else 0.0}
+        if coming:
+            a = coming[0]
+            late = (ship - _day(a["committed"])).days if a.get("committed") else 0
+            row["call"] = {"shipment": a["shipment"], "supplier": a["supplier"], "units": int(a["units"]),
+                           "daysLate": max(0, late), "chance": a.get("chance")}
+        leads = []
+        for key, pool in lead_times.items():
+            supplier, part = key.split("|")
+            if part == item and pool:
+                leads.append((_lead_p90(pool), supplier))
+        if leads:
+            days, supplier = min(leads)
+            row["buy"] = {"supplier": supplier, "arrives": (ship + datetime.timedelta(days=days)).isoformat(),
+                          "cost": round(units * unit_cost.get(item, 0.0), 2)}
+        out.append(row)
+    return sorted(out, key=lambda r: (-r["orders"], r["item"]))
 
 
 def next_work_day(as_of):

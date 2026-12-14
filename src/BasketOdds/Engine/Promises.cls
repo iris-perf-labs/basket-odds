@@ -219,7 +219,7 @@ ClassMethod Cancel(uid As %String, note As %String = "") As BasketOdds.Data.Prom
 ClassMethod CheckAll(Output atRisk As %Integer) As %Status
 {
     set sc = $$$OK, atRisk = 0, n = 0
-    set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT uid FROM BasketOdds_Data.Promise WHERE status IN ('onTrack', 'atRisk')")
+    set rs = ##class(BasketOdds.API.SQL).Run("SELECT uid FROM BasketOdds_Data.Promise WHERE status IN ('onTrack', 'atRisk')")
     while rs.%Next() {
         set p = ##class(BasketOdds.Data.Promise).UidIndexOpen(rs.uid)
         set one = ..CheckOne(p)

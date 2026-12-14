@@ -2131,3 +2131,13 @@ proxima linha. Agora toda linha leva.
   Antes a conferencia vinha antes da gravacao, sem trava. Testado com seis aprovacoes simultaneas: uma entra.
 - O cartao de pedidos vencidos tinha tres contagens; ficou com duas, e diz que uma faz parte da outra
   (127 ate segunda, 82 deles ja atrasados na sexta, a conta do KPI do SCO).
+- O "Here" da doca agora recebe a entrega no SCO: o embarque vira Delivered e cada linha vira um lote no
+  estoque, pela API de dados do proprio SCO. Antes so contava dentro do aplicativo. A validade sugerida e a
+  do lote mais novo do item, e da para trocar pela da etiqueta. Desfazer tira os lotes; se ja sairam
+  unidades deles, recusa.
+- Os numeros da temporada continuam no dia dos dados e contam o recebido na rodada da manha seguinte.
+- A falta da primeira frase (50 Candy Canes) virou um issue do SCO com opcoes: ligar primeiro, comprar
+  uma reserva ou nao fazer nada. Receber a entrega fecha o issue; desfazer abre de novo.
+- Defeito achado no caminho: a lista do que ja foi escolhido usava uma palavra reservada do SQL e falhava
+  calada, entao a escolha sumia da tela. Agora consulta que falha aparece como erro.
+- Outro: a tela dizia que o SCO tinha executado mesmo quando ele ainda nao tinha respondido. Agora diz isso.

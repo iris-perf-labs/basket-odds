@@ -22,7 +22,7 @@ what to do about it, and shows how often it was right.
 
   It is also refused when an order already accepted would pay for it. A promised order becomes a real
   sales order in InterSystems Supply Chain Orchestrator (SCO), checked again every morning.
-- **SCO asks, Sam chooses, SCO acts.** Each late supplier and humid zone is an SCO issue whose analysis
+- **SCO asks, Sam chooses, SCO acts.** Each missing part, late supplier and humid zone is an SCO issue whose analysis
   lists the options with their cost and the baskets still late, and waits. Sam picks one; SCO wakes the
   analysis, which does it (asks the supplier, approves the purchases, marks the lots moved) and closes the issue.
 
@@ -76,8 +76,8 @@ only): the page fills in the demo password. No setup file is needed.
 Sign in as `sam`; the "2-minute tour" bar walks you through the same steps.
 
 1. **Today.** Read the sentence at the top, then mark a delivery "Here" at the dock: the 23 waiting
-   orders join the pick list. ("Here" records the arrival; SCO's stock changes when the delivery is
-   received in SCO.)
+   orders join the pick list. "Here" receives it in SCO: the shipment shows delivered and its lines
+   become stock lots, through SCO's own Data API. Undo takes them out again.
 2. **Suppliers.** Under "SCO waits for your choice", open a delivery, compare the options and choose.
 3. **Promise.** Try the 1,500 baskets above, for Dec 23 and for Dec 16.
 4. **Humidity.** The humid hours per zone, the lots each one exposes and what to do.

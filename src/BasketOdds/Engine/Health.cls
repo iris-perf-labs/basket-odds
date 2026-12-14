@@ -10,23 +10,23 @@ ClassMethod Rules() As %List
 {
     set open = "o.orderStatus IN ('OPEN', 'PARTIALSHIP')"
     set soRest = "l.quantity > ISNULL((SELECT SUM(s.quantityShipped) FROM SC_Data.SalesShipmentLine s WHERE s.salesOrderLineId = l.uid), 0)"
-    // Received means arrived: what is still on a truck is expected.
-    set poRest = "l.quantity > ISNULL((SELECT SUM(s.quantityShipped) FROM SC_Data.SupplyShipmentLine s JOIN SC_Data.SupplyShipment t ON t.uid = s.supplyShipmentId WHERE s.purchaseOrderLineId = l.uid AND t.status = 'DELIVERED'), 0)"
+    // Received means arrived by the business date: what is still on a truck is expected.
+    set poRest = "l.quantity > ISNULL((SELECT SUM(s.quantityShipped) FROM SC_Data.SupplyShipmentLine s JOIN SC_Data.SupplyShipment t ON t.uid = s.supplyShipmentId WHERE s.purchaseOrderLineId = l.uid AND t.status = 'DELIVERED' AND CAST(t.actualTimeOfArrival AS DATE) <= ?), 0)"
     set r = ""
     set r = r _ $listbuild($listbuild("SC_Data.ProductInventory", "expiredOnHand",
         "Lots past their expiration date still counted as stock.",
-        "SELECT COUNT(*) FROM SC_Data.ProductInventory WHERE quantity > 0",
-        "SELECT COUNT(*) FROM SC_Data.ProductInventory WHERE quantity > 0 AND CAST(expirationDate AS DATE) < ?",
+        "SELECT COUNT(*) FROM SC_Data.ProductInventory WHERE (storageDate IS NULL OR CAST(storageDate AS DATE) <= ?) AND (quantity > 0)",
+        "SELECT COUNT(*) FROM SC_Data.ProductInventory WHERE (storageDate IS NULL OR CAST(storageDate AS DATE) <= ?) AND (quantity > 0 AND CAST(expirationDate AS DATE) < ?)",
         "Never offered for a basket. Today's list has them to pull and write off."))
     set r = r _ $listbuild($listbuild("SC_Data.ProductInventory", "noExpiry",
         "Lots without an expiration date.",
-        "SELECT COUNT(*) FROM SC_Data.ProductInventory",
-        "SELECT COUNT(*) FROM SC_Data.ProductInventory WHERE expirationDate IS NULL",
+        "SELECT COUNT(*) FROM SC_Data.ProductInventory WHERE (storageDate IS NULL OR CAST(storageDate AS DATE) <= ?)",
+        "SELECT COUNT(*) FROM SC_Data.ProductInventory WHERE (storageDate IS NULL OR CAST(storageDate AS DATE) <= ?) AND (expirationDate IS NULL)",
         "Left out: without a date the 21-day store rule cannot be checked."))
     set r = r _ $listbuild($listbuild("SC_Data.ProductInventory", "emptyLot",
         "Lots with zero units.",
-        "SELECT COUNT(*) FROM SC_Data.ProductInventory",
-        "SELECT COUNT(*) FROM SC_Data.ProductInventory WHERE quantity IS NULL OR quantity <= 0",
+        "SELECT COUNT(*) FROM SC_Data.ProductInventory WHERE (storageDate IS NULL OR CAST(storageDate AS DATE) <= ?)",
+        "SELECT COUNT(*) FROM SC_Data.ProductInventory WHERE (storageDate IS NULL OR CAST(storageDate AS DATE) <= ?) AND (quantity IS NULL OR quantity <= 0)",
         "Ignored as stock. Their expiration date still tells how long a new delivery lasts."))
     set r = r _ $listbuild($listbuild("SC_Data.SalesOrder", "openNothingLeft",
         "Orders still open although every line has shipped in full.",
@@ -60,8 +60,8 @@ ClassMethod Rules() As %List
         "Not expected again: nothing left to arrive. The status should be closed in SCO."))
     set r = r _ $listbuild($listbuild("SC_Data.SupplyShipment", "overdueInTransit",
         "Shipments in transit past their ETA (a data check; late in Suppliers counts from the committed day).",
-        "SELECT COUNT(*) FROM SC_Data.SupplyShipment WHERE status = 'SHIPPED'",
-        "SELECT COUNT(*) FROM SC_Data.SupplyShipment WHERE status = 'SHIPPED' AND CAST(estimatedTimeOfArrival AS DATE) < ?",
+        "SELECT COUNT(*) FROM SC_Data.SupplyShipment WHERE (status = 'SHIPPED' OR CAST(actualTimeOfArrival AS DATE) > ?)",
+        "SELECT COUNT(*) FROM SC_Data.SupplyShipment WHERE (status = 'SHIPPED' OR CAST(actualTimeOfArrival AS DATE) > ?) AND CAST(estimatedTimeOfArrival AS DATE) < ?",
         "Kept, with only the arrivals they can still have: the days the supplier's trips take, counted from shipping, minus the ones already gone by. Out longer than any trip of the supplier: the trip starts over."))
     set r = r _ $listbuild($listbuild("SC_Data.SupplyShipment", "deliveredNoDate",
         "Shipments marked delivered without an arrival date.",

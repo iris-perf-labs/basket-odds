@@ -24,8 +24,8 @@ ClassMethod Report() As %DynamicObject
 
     set discard = [], under21 = []
     set sql = "SELECT i.uid, i.productId, p.name, i.quantity, i.expirationDate FROM SC_Data.ProductInventory i "
-        _ "LEFT JOIN SC_Data.Product p ON p.uid = i.productId WHERE i.quantity > 0 ORDER BY i.expirationDate, i.uid"
-    set rs = ##class(BasketOdds.API.SQL).Run(sql)
+        _ "LEFT JOIN SC_Data.Product p ON p.uid = i.productId WHERE i.quantity > 0 AND (i.storageDate IS NULL OR CAST(i.storageDate AS DATE) <= ?) ORDER BY i.expirationDate, i.uid"
+    set rs = ##class(BasketOdds.API.SQL).Run(sql, asOf)
     while rs.%Next() {
         set day = ##class(BasketOdds.Cube.Fn).Day(rs.expirationDate)
         continue:day>cutoff

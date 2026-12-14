@@ -54,7 +54,7 @@ ClassMethod List() As %DynamicObject
     quit {
         "asOf": ($zdate(asOf, 3)),
         "oddsRun": (runId),
-        "howItWorks": "Approve or reject a suggestion with POST /actions {kind, ref, decision, note}. Log a call to a supplier with kind chase, ref the SCO delivery uid, decision approve, note what they said and eta the new day if they gave one: the ETA is written to the delivery in SCO, the committed day is kept for the on-time KPI, and undo puts the old ETA back. A buy can be approved with other units, supplier or orderBy, and a purchase the run did not suggest with ref new plus item, supplier, units, orderBy; try either first with GET /buy/preview. Undo with POST /actions/{uid}/undo {note}: an approved action is cancelled, a rejected one withdrawn; nothing is deleted. An approved buy counts as a delivery on the way in the next runs, so it is not suggested again; once SCO has a purchase order line for it, that line counts instead. Each approved action opens an SCO issue with the same uid, closed with the result when SCO shows it done.",
+        "howItWorks": "Approve or reject a suggestion with POST /actions {kind, ref, decision, note}. Log a call to a supplier with kind chase, ref the SCO delivery uid, decision approve, note what they said and eta the new day if they gave one: the ETA is written to the delivery in SCO, the committed day is kept for the on-time KPI, and undo puts the old ETA back. A buy can be approved with other units, supplier or orderBy, and a purchase the run did not suggest with ref new plus item, supplier, units, orderBy; try either first with GET /buy/preview. Receive a delivery with kind task, ref YYYY-MM-DD|receive:{SCO delivery uid}: SCO shows it delivered and its lines become stock lots (expires {item: day} takes the day on the label); ref YYYY-MM-DD|receive ticks the dock off and receives every delivery listed in shipments. Undo with POST /actions/{uid}/undo {note}: an approved action is cancelled, a rejected one withdrawn; nothing is deleted. An approved buy counts as a delivery on the way in the next runs, so it is not suggested again; once SCO has a purchase order line for it, that line counts instead. Each approved action opens an SCO issue with the same uid, closed with the result when SCO shows it done.",
         "suggestions": (sug),
         "decided": (tracked)
     }
@@ -94,6 +94,9 @@ ClassMethod Decide(body As %DynamicObject) As %DynamicObject
 {
     do ##class(BasketOdds.Engine.Actions).Reconcile()
     set change = {"units": (body.units), "supplier": (body.supplier), "orderBy": (body.orderBy), "item": (body.item), "eta": (body.eta)}
+    // Receiving at the dock: the deliveries of the whole list, and expiry days read from the labels.
+    if $isobject(body.shipments) { set change.shipments = body.shipments }
+    if $isobject(body.expires) { set change.expires = body.expires }
     set sc = ##class(BasketOdds.Engine.Actions).Decide(body.kind, body.ref, body.decision, body.note, .action, change)
     if $$$ISERR(sc) {
         do ##class(%SYS.System).WriteToConsoleLog("Basket Odds decide: " _ $SYSTEM.Status.GetErrorText(sc))

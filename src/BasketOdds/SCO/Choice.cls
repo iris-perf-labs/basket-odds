@@ -10,6 +10,9 @@ Include Ensemble
 ///   late supplier  Do nothing            the request to hold the date is rejected, with the reason
 ///                  Hold the date         the supplier is asked to deliver by the planned day
 ///                  Buy per the buy plan  this week's purchases of the part are approved
+///   missing part   Do nothing            the request to the supplier is rejected, with the reason
+///                  Call the supplier first  it is asked to deliver by the shipping day
+///                  Buy a backup          the missing units are bought from the quickest supplier
 ///   humidity       Protect the lots      the lots are marked moved and the check is recorded
 ///                  Watch / Do nothing    the check is recorded, the lots stay where they are
 Class BasketOdds.SCO.Choice
@@ -142,6 +145,19 @@ ClassMethod Do(uid As %String, c As BasketOdds.Data.IssueChoice) As %String
         &sql(SELECT action INTO :advice FROM BasketOdds_Data.HumiditySpell WHERE uid = :uid)
         quit $select(name '= "Protect the lots": "Lots stay where they are.", $extract($get(advice), 1, 5) = "Move ": "Lots marked moved to the core racks.", 1: "Protection recorded; the lots stay, moving them would not help.") _ " Recorded as " _ a.uid _ "."
     }
+    if issue.trigger = "BasketOdds.Engine.Shortage" {
+        set s = ##class(BasketOdds.Engine.Shortage).Open(uid)
+        if '$isobject(s) { throw ##class(BasketOdds.API.Error).New(404, "No shortage " _ uid _ " in the newest run") }
+        if name = "Buy a backup" {
+            set by.item = s.partId, by.supplier = s.buySupplier, by.units = s.units, by.orderBy = $zdate(s.shipDay, 3)
+            $$$ThrowOnError(##class(BasketOdds.Engine.Actions).Decide("buy", "new", "approve", note, .a, by))
+            quit $fnumber(a.units, ",", 0) _ " units bought for US$ " _ $fnumber(a.value, ",", 2) _ ", as " _ a.uid _ ". Place the purchase order in SCO."
+        }
+        // With no delivery on the road there is no request to reject: the choice itself is the record.
+        quit:s.callShipment="" "Nothing is done; the orders wait."
+        $$$ThrowOnError(##class(BasketOdds.Engine.Actions).Decide("expedite", s.callShipment, $select(name = "Do nothing": "reject", 1: "approve"), note, .a, by))
+        quit $select(name = "Do nothing": "No supplier is asked; the orders wait for the deliveries on the road. Recorded as ", 1: "Asked to deliver by " _ $zdate(a.arriveBy, 3) _ ". Followed until SCO shows the delivery, as ") _ a.uid _ "."
+    }
     set ref = issue.impacted
     if name '= "Buy per the buy plan" {
         set kind = $select(issue.type = "SupplyShipment": "transit", 1: "line") _ "|" _ ref, was = ""
@@ -159,7 +175,7 @@ ClassMethod Do(uid As %String, c As BasketOdds.Data.IssueChoice) As %String
     set run = ##class(BasketOdds.Engine.Odds).LatestRun(), by2 = ##class(BasketOdds.SCO.AnalysisContext).ShipDay(##class(BasketOdds.Config).AsOf())
     set part = ""
     &sql(SELECT partId INTO :part FROM BasketOdds_Data.ExpediteOption WHERE oddsRun = :run AND deliveryRef = :ref)
-    set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT partId, lineNo FROM BasketOdds_Data.BuyLine WHERE oddsRun = ? AND partId = ? AND orderBy <= ? ORDER BY lineNo", run, part, by2)
+    set rs = ##class(BasketOdds.API.SQL).Run("SELECT partId, lineNo FROM BasketOdds_Data.BuyLine WHERE oddsRun = ? AND partId = ? AND orderBy <= ? ORDER BY lineNo", run, part, by2)
     set uids = "", units = 0, value = 0, already = 0, started = 0
     try {
         tstart
@@ -202,7 +218,7 @@ ClassMethod Sweep() As %Integer
     set n = 0
     new %response
     set %response = ##class(%CSP.Response).%New()
-    set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT a.ID AS aid, i.uid AS uid FROM SC_Core_Data_Internal.IssueAnalysis a JOIN SC_Data.Issue i ON i.ID = a.issueId "
+    set rs = ##class(BasketOdds.API.SQL).Run("SELECT a.ID AS aid, i.uid AS uid FROM SC_Core_Data_Internal.IssueAnalysis a JOIN SC_Data.Issue i ON i.ID = a.issueId "
         _ "WHERE a.status = 'workflow' AND i.status = 'closed' AND i.triggerObjectId %STARTSWITH 'BasketOdds.'")
     while rs.%Next() {
         try {
@@ -218,17 +234,17 @@ ClassMethod Sweep() As %Integer
     quit n
 }
 
-/// Every open late-supplier and humidity issue with its options, as JSON by issue, for GET /board, and
-/// the late-supplier issues closed by a choice, with what was chosen.
+/// Every open late-supplier, missing-part and humidity issue with its options, as JSON by issue, for GET /board, and
+/// the supplier and missing-part issues closed by a choice, with what was chosen.
 ClassMethod Offers() As %String
 {
     set out = {}
-    set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT uid FROM SC_Data.Issue WHERE status <> 'closed' AND triggerObjectId IN ('BasketOdds.Engine.LateShipments', 'BasketOdds.Humidity.Assess')")
+    set rs = ##class(BasketOdds.API.SQL).Run("SELECT uid FROM SC_Data.Issue WHERE status <> 'closed' AND triggerObjectId IN ('BasketOdds.Engine.LateShipments', 'BasketOdds.Engine.Shortage', 'BasketOdds.Humidity.Assess')")
     while rs.%Next() { do out.%Set(rs.uid, ..Offer(rs.uid)) }
-    set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT c.issueUid AS uid, c.optionName AS name, c.chosenBy AS who, c.chosenAt AS at, c.result AS result FROM BasketOdds_Data.IssueChoice c "
-        _ "JOIN SC_Data.Issue i ON i.uid = c.issueUid WHERE c.status = 'done' AND i.status = 'closed' AND i.resolutionType = 'bpl' AND i.triggerObjectId = 'BasketOdds.Engine.LateShipments' ORDER BY c.ID")
+    set rs = ##class(BasketOdds.API.SQL).Run("SELECT c.issueUid AS uid, c.optionName AS name, c.chosenBy AS who, c.chosenAt, c.result AS result FROM BasketOdds_Data.IssueChoice c "
+        _ "JOIN SC_Data.Issue i ON i.uid = c.issueUid WHERE c.status = 'done' AND i.status = 'closed' AND i.resolutionType = 'bpl' AND i.triggerObjectId IN ('BasketOdds.Engine.LateShipments', 'BasketOdds.Engine.Shortage') ORDER BY c.ID")
     while rs.%Next() {
-        do out.%Set(rs.uid, {"issue": (rs.uid), "status": "closed", "waiting": false, "options": [], "chosen": {"name": (rs.name), "by": (rs.who), "at": (rs.at), "result": (rs.result)}})
+        do out.%Set(rs.uid, {"issue": (rs.uid), "status": "closed", "waiting": false, "options": [], "chosen": {"name": (rs.name), "by": (rs.who), "at": (rs.chosenAt), "result": (rs.result)}})
     }
     quit out.%ToJSON()
 }

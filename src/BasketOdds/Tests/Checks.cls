@@ -61,6 +61,11 @@ Method TestPurchases()
     do $$$AssertStatusOK(##class(BasketOdds.Setup.PurchaseCheck).Run(), "Adjusted and planned purchases are measured, saved, audited and refused when wrong")
 }
 
+Method TestReceipt()
+{
+    do $$$AssertStatusOK(##class(BasketOdds.Setup.ReceiptCheck).Run(), "A delivery received at the dock enters SCO's stock, leaves the day's figures alone and can be undone")
+}
+
 Method TestStock()
 {
     do $$$AssertStatusOK(##class(BasketOdds.Setup.StockCheck).Run(), "Stock coverage equals the engine and the buy plan")

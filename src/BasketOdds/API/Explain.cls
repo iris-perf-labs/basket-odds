@@ -72,6 +72,7 @@ ClassMethod Glossary() As %DynamicObject
     do g.%Set("onHand", {"meaning": "Units in SCO stock with an expiration date.", "how": "Sum of quantity of the lots with quantity above 0."})
     do g.%Set("onOrder", {"meaning": "Units on open purchase orders not shipped yet.", "how": "Per open or partly shipped purchase order line: quantity minus shipped, when above 0."})
     do g.%Set("ordersOnTime", {"meaning": "Store orders shipped by their committed day.", "how": "Average over the simulated futures (same futures with and without a change)."})
+    do g.%Set("newLotDays", {"meaning": "Days a delivery of the part is assumed to last when it is received.", "how": "Days from the business date to the expiry of its freshest lot in stock, the rule the simulation uses; 0 = no lot tells, read the label."})
     do g.%Set("otherUsableLots", {"meaning": "Other lots of the item that could also go to a store.", "how": "Lots with enough shelf life besides the one picked."})
     do g.%Set("peakMeasured", {"meaning": "Highest relative humidity the zone sensor read, in percent.", "how": "Maximum of the sensor readings of the zone loaded with the scenario."})
     do g.%Set("perBasket", {"meaning": "Units of the part in one basket.", "how": "From the recipe (BOM) of the product."})

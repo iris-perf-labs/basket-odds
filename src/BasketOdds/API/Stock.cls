@@ -93,9 +93,10 @@ ClassMethod Parts(runId As %Integer, asOf As %Date, Output parts)
     while rs.%Next() {
         set parts(rs.part) = "", parts(rs.part, "name") = rs.name
     }
-    // On hand, by shelf life on the business date (same rule as the shelf-life KPI).
+    // On hand, by shelf life on the business date (same rule as the shelf-life KPI). What the dock
+    // received after that date is on the way here until the next morning's run, as in the simulation.
     set rs = ##class(BasketOdds.API.SQL).Run("SELECT %EXACT(productId) AS part, expirationDate, quantity FROM SC_Data.ProductInventory "
-        _ "WHERE quantity > 0 AND expirationDate IS NOT NULL")
+        _ "WHERE quantity > 0 AND expirationDate IS NOT NULL AND (storageDate IS NULL OR CAST(storageDate AS DATE) <= ?)", asOf)
     while rs.%Next() {
         continue:'$data(parts(rs.part))
         set shelf = ##class(BasketOdds.Cube.Fn).Shelf(rs.expirationDate), day = ##class(BasketOdds.Cube.Fn).Day(rs.expirationDate)
@@ -108,7 +109,7 @@ ClassMethod Parts(runId As %Integer, asOf As %Date, Output parts)
     }
     // On the way, same rules as the simulation (src/python/basketodds/source.py).
     set rs = ##class(BasketOdds.API.SQL).Run("SELECT %EXACT(l.productId) AS part, SUM(l.quantityShipped) AS units FROM SC_Data.SupplyShipment s "
-        _ "JOIN SC_Data.SupplyShipmentLine l ON l.supplyShipmentId = s.uid WHERE s.status = 'SHIPPED' GROUP BY %EXACT(l.productId)")
+        _ "JOIN SC_Data.SupplyShipmentLine l ON l.supplyShipmentId = s.uid WHERE s.status = 'SHIPPED' OR CAST(s.actualTimeOfArrival AS DATE) > ? GROUP BY %EXACT(l.productId)", asOf)
     while rs.%Next() {
         set:$data(parts(rs.part)) parts(rs.part, "transit") = +rs.units
     }

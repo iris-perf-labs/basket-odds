@@ -15,6 +15,7 @@ chance, and what Sam can do today about the rest, and to prove each number.
 | Dec 9 and 10 | Today as a list by the hour, printable, each tick saying what it writes | The first screen showed everything and said little. One fact now has one number on every screen |
 | Dec 10 and after | The delay engine rebuilt | See below |
 | Dec 14 | Sam's choice acts inside SCO; the quoted numbers are checked by the build | An analysis that only recommends leaves the work to Sam. Now SCO waits for the answer and carries it out |
+| Dec 14 | "Here" at the dock receives the delivery in SCO; the missing part of the first sentence is an SCO issue with options | The app said the orders could ship and SCO's stock did not know. A day's figures and a live stock need a clear line between them: the next morning's run |
 
 ## The mistake that taught us most
 
@@ -38,6 +39,5 @@ database, and none compared two sentences of the app. One does now, and it fails
 
 ## What we would do next
 
-- Receive the delivery in SCO from the same click that marks it as arrived at the dock.
 - Test the odds on mornings that nobody has looked at yet, as soon as there is newer data.
 - Use real rack positions and a sensor in each zone instead of an estimate per zone.

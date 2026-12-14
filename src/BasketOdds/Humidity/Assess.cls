@@ -22,7 +22,7 @@ ClassMethod Run(Output spells As %Integer) As %Status
         set from = $zdate(asOf, 3) _ " 00:00:00"
         set to = $zdate(asOf + ..#DAYS, 3) _ " 00:00:00"
         set kept = ""
-        set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT code, name FROM BasketOdds_Data.Zone ORDER BY code")
+        set rs = ##class(BasketOdds.API.SQL).Run("SELECT code, name FROM BasketOdds_Data.Zone ORDER BY code")
         while rs.%Next() {
             set limits = ##class(BasketOdds.Humidity.Rules).ZoneLimits(rs.code)
             continue:limits=""
@@ -34,7 +34,7 @@ ClassMethod Run(Output spells As %Integer) As %Status
             }
         }
         set closed = 0
-        set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT uid FROM BasketOdds_Data.HumiditySpell WHERE startHour >= ?", from)
+        set rs = ##class(BasketOdds.API.SQL).Run("SELECT uid FROM BasketOdds_Data.HumiditySpell WHERE startHour >= ?", from)
         while rs.%Next() {
             continue:$data(kept(rs.uid))
             $$$ThrowOnError(##class(BasketOdds.SCO.Issues).Close(rs.uid, "The new weather no longer shows this spell", $username, "noLongerValid"))
@@ -59,7 +59,7 @@ ClassMethod FindSpells(zone As %String, limits As %List, from As %String, to As 
     set critical = $list(limits, 2)
     set sql = "SELECT readingHour, relativeHumidity, measured FROM BasketOdds_Data.ZoneHumidity "
         _ "WHERE zoneCode = ? AND readingHour >= ? AND readingHour < ? ORDER BY readingHour"
-    set rs = ##class(%SQL.Statement).%ExecDirect(, sql, zone, from, to)
+    set rs = ##class(BasketOdds.API.SQL).Run(sql, zone, from, to)
     set open = 0
     while rs.%Next() {
         set rh = rs.relativeHumidity
@@ -98,7 +98,7 @@ ClassMethod Record(zone As %String, zoneName As %String, limits As %List, spell 
         _ "JOIN BasketOdds_Data.HumidityLimit l ON l.category = p.productCategory "
         _ "WHERE s.zoneCode = ? AND i.quantity > 0 AND CAST(i.expirationDate AS DATE) > ? AND l.warnAbove < ? "
         _ "GROUP BY %EXACT(p.productCategory) ORDER BY 2 DESC"
-    set rs = ##class(%SQL.Statement).%ExecDirect(, sql, zone, ##class(BasketOdds.SCO.AnalysisContext).ShipDay(asOf), peak)
+    set rs = ##class(BasketOdds.API.SQL).Run(sql, zone, ##class(BasketOdds.SCO.AnalysisContext).ShipDay(asOf), peak)
     set lots = 0, units = 0, cats = ""
     while rs.%Next() {
         set lots = lots + rs.lots, units = units + rs.units

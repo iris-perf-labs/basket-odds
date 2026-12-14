@@ -21,7 +21,7 @@ ClassMethod ZoneLimits(zone As %String) As %List
         _ "JOIN BasketOdds_Data.HumidityLimit l ON l.category = p.productCategory "
         _ "WHERE s.zoneCode = ? AND i.quantity > 0 AND CAST(i.expirationDate AS DATE) >= ? "
         _ "ORDER BY l.warnAbove, l.criticalAbove"
-    set rs = ##class(%SQL.Statement).%ExecDirect(, sql, zone, asOf)
+    set rs = ##class(BasketOdds.API.SQL).Run(sql, zone, asOf)
     if rs.%Next() {
         set result = $listbuild(+rs.warnAbove, +rs.criticalAbove, rs.category)
     }

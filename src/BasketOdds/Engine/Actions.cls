@@ -22,7 +22,9 @@ Parameter OPEN = ",approved,ordered,";
 /// (SCO supply shipment uid; approve = log the call, note = what the supplier
 /// said, change.eta = the new day they gave, written to the delivery in SCO),
 /// task (ref "YYYY-MM-DD|receive", "|pick", "|calls", "|expired" or "|kits": a line of the
-/// day's list ticked off; the note is optional).
+/// day's list ticked off; the note is optional). "|receive:{delivery uid}" receives that delivery in
+/// SCO (BasketOdds.SCO.Receipt), "|receive" every delivery listed in change.shipments;
+/// change.expires {part: day} takes the expiry day read from the label.
 /// change (buy only): {units, supplier, orderBy} to approve a suggested
 /// purchase with another quantity, supplier or order day, or, with ref "new"
 /// and item, a purchase the run did not suggest. Both are measured in the
@@ -113,8 +115,24 @@ ClassMethod Decide(kind As %String, ref As %String, decision As %String, note As
         set action.updatedAt = action.decidedAt
         tstart
         set started = 1
+        set again = "", got = ""
+        if (kind = "task") && ($piece($piece(ref, "|", 2), ":") = "receive") {
+            // The delivery, or the ones named when the whole dock is ticked off, enter SCO's stock now.
+            set ship = $piece(ref, ":", 2), ships = $select(ship '= "": [(ship)], $isobject($get(change)) && $isobject(change.shipments): change.shipments, 1: [])
+            if ships.%Size() > 200 { throw ##class(BasketOdds.API.Error).New(400, "shipments is limited to 200 deliveries") }
+            set it = ships.%GetIterator(), units = 0, lots = 0
+            while it.%GetNext(, .one) {
+                set new = ##class(BasketOdds.SCO.Receipt).Receive(one, action.arriveBy, action.uid, $select($isobject($get(change)): change.expires, 1: "")), li = new.%GetIterator()
+                while li.%GetNext(, .lot) { set units = units + lot.units, lots = lots + 1 }
+            }
+            if ships.%Size() {
+                set got = "Received in SCO: " _ ships.%Size() _ $select(ships.%Size() = 1: " delivery, ", 1: " deliveries, ") _ lots _ $select(lots = 1: " lot, ", 1: " lots, ") _ $fnumber(units, ",", 0) _ " units."
+                set action.units = units, action.effect = $extract(action.effect _ " " _ got, 1, 500)
+                do ##class(BasketOdds.Engine.Shortage).Settle(action.uid)
+            }
+        }
         $$$ThrowOnError(action.%Save())
-        $$$ThrowOnError(..Event(action, "", action.status, ..ChangeNote(action, note), who))
+        $$$ThrowOnError(..Event(action, "", action.status, $zstrip(got _ " " _ ..ChangeNote(action, note), "<>W"), who))
         if action.status = "approved" {
             set action.issueUid = action.uid
             $$$ThrowOnError(action.%Save())
@@ -134,7 +152,7 @@ ClassMethod Decide(kind As %String, ref As %String, decision As %String, note As
         lock -^BasketOdds.Deciding(lockRef)
         set lockRef = ""
         // Closed here, not by a choice: SCO must stop waiting for one.
-        do:(kind="humidity")&&'$isobject(choice) ##class(BasketOdds.SCO.Choice).Sweep()
+        do:((kind="humidity")&&'$isobject(choice))||(got'="") ##class(BasketOdds.SCO.Choice).Sweep()
     } catch ex {
         trollback:started 1
         lock:$get(lockRef)'="" -^BasketOdds.Deciding(lockRef)
@@ -268,14 +286,28 @@ ClassMethod Undo(uid As %String, note As %String) As BasketOdds.Data.Action
                 throw ##class(BasketOdds.API.Error).New(409, uid _ " cannot be undone: the delivery's ETA in SCO changed since the call")
             }
         }
+        set again = ""
         tstart
         set sc = ..Move(action, "cancelled", $select(action.kind = "task": "Ticked off by mistake: ", 1: "Call undone: ") _ note, $username)
         set:$$$ISOK(sc)&&(action.kind="chase")&&(action.arriveBy'="") sc = ..SetEta(action.ref, action.previousDate)
+        if $$$ISOK(sc) && (action.kind = "task") && ($piece($piece(action.ref, "|", 2), ":") = "receive") {
+            try {
+                if ##class(BasketOdds.SCO.Receipt).Undo(action.uid) {
+                    do ..Await(note)
+                    set again = ##class(BasketOdds.Engine.Shortage).Settle(action.uid)
+                }
+            } catch ex {
+                trollback 1
+                throw ex
+            }
+        }
         if $$$ISERR(sc) {
             trollback 1
             $$$ThrowStatus(sc)
         }
         tcommit
+        // The orders wait again: SCO gives the options again.
+        for i = 1:1:$listlength(again) { do ##class(BasketOdds.SCO.Choice).AskAgain($list(again, i), note) }
         quit action
     }
     if action.status = "rejected" {
@@ -300,12 +332,37 @@ ClassMethod Undo(uid As %String, note As %String) As BasketOdds.Data.Action
     throw ##class(BasketOdds.API.Error).New(409, uid _ " cannot be undone: " _ why)
 }
 
+/// After a receipt is undone: a request or a purchase that was finished because its delivery had
+/// arrived waits for it again, with its SCO issue open.
+ClassMethod Await(note As %String)
+{
+    set rs = ##class(BasketOdds.API.SQL).Run("SELECT uid FROM BasketOdds_Data.Action WHERE (kind = 'expedite' AND status = 'done') OR (kind = 'buy' AND status = 'arrived')")
+    while rs.%Next() {
+        set a = ##class(BasketOdds.Data.Action).UidIndexOpen(rs.uid)
+        continue:..Arrived(a)'=""
+        $$$ThrowOnError(..Move(a, $select(a.kind = "buy": "ordered", 1: "approved"), $extract("The delivery is awaited again: " _ note, 1, 500), $username))
+        $$$ThrowOnError(##class(BasketOdds.SCO.Issues).Reopen(a.issueUid, "the delivery is awaited again"))
+    }
+}
+
+/// The day the delivery a request or a purchase waits for arrived, or "".
+ClassMethod Arrived(a As BasketOdds.Data.Action) As %Date
+{
+    set type = $select(a.kind = "buy": "line", 1: $piece(a.ref, "|")), ref = $select(a.kind = "buy": a.poLineRef, 1: $piece(a.ref, "|", 2, *)), day = ""
+    if type = "transit" {
+        &sql(SELECT CAST(actualTimeOfArrival AS DATE) INTO :day FROM SC_Data.SupplyShipment WHERE uid = :ref)
+        quit $select(SQLCODE = 0: day, 1: "")
+    }
+    set want = ..LineQty(ref)
+    quit $select((want '= "") && (..Received(ref) >= want): ##class(BasketOdds.Config).AsOf(), 1: "")
+}
+
 /// uid of the newest rejection still standing for a suggestion, or "".
 ClassMethod RejectedFor(kind As %String, ref As %String, oddsRun As %String) As %String
 {
     set sql = "SELECT TOP 1 uid FROM BasketOdds_Data.Action WHERE kind = ? AND ref = ? AND status = 'rejected'"
     set:oddsRun'="" sql = sql _ " AND oddsRun = " _ +oddsRun
-    set rs = ##class(%SQL.Statement).%ExecDirect(, sql _ " ORDER BY ID DESC", kind, ref)
+    set rs = ##class(BasketOdds.API.SQL).Run(sql _ " ORDER BY ID DESC", kind, ref)
     quit $select(rs.%Next(): rs.uid, 1: "")
 }
 
@@ -314,7 +371,7 @@ ClassMethod RejectedFor(kind As %String, ref As %String, oddsRun As %String) As 
 ClassMethod Reconcile() As %Integer
 {
     set moved = 0
-    set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT uid FROM BasketOdds_Data.Action WHERE status IN ('approved', 'ordered') ORDER BY ID")
+    set rs = ##class(BasketOdds.API.SQL).Run("SELECT uid FROM BasketOdds_Data.Action WHERE status IN ('approved', 'ordered') ORDER BY ID")
     while rs.%Next() {
         set action = ##class(BasketOdds.Data.Action).UidIndexOpen(rs.uid)
         set before = action.status
@@ -339,7 +396,7 @@ ClassMethod ReconcileOne(action As BasketOdds.Data.Action) As %Status
             _ "WHERE p.supplierId = ? AND l.productId = ? AND p.recordCreatedTime >= ? "
             _ "AND l.uid NOT IN (SELECT poLineRef FROM BasketOdds_Data.Action WHERE poLineRef IS NOT NULL) "
             _ "ORDER BY ABS(l.quantity - ?)"
-        set rs = ##class(%SQL.Statement).%ExecDirect(, sql, action.supplierId, action.partId, action.decidedAt, action.units)
+        set rs = ##class(BasketOdds.API.SQL).Run(sql, action.supplierId, action.partId, action.decidedAt, action.units)
         if rs.%Next() {
             set action.poLineRef = rs.line
             quit ..Move(action, "ordered", "Ordered in SCO: purchase order " _ rs.po _ ", line " _ rs.line _ ", " _ rs.quantity _ " units.", ..#SYSTEMUSER)
@@ -362,14 +419,7 @@ ClassMethod ReconcileOne(action As BasketOdds.Data.Action) As %Status
         quit $$$OK
     }
     if action.kind = "expedite" {
-        set type = $piece(action.ref, "|"), ref = $piece(action.ref, "|", 2, *)
-        if type = "transit" {
-            &sql(SELECT CAST(actualTimeOfArrival AS DATE) INTO :arrived FROM SC_Data.SupplyShipment WHERE uid = :ref)
-            set:SQLCODE'=0 arrived = ""
-        } else {
-            set want = ..LineQty(ref)
-            set arrived = $select((want '= "") && (..Received(ref) >= want): asOf, 1: "")
-        }
+        set arrived = ..Arrived(action)
         if arrived '= "" {
             quit ..Finish(action, "done", "Delivered on " _ $zdate(arrived, 3) _ $select(arrived <= action.arriveBy: ", on or before ", 1: ", after ") _ "the day asked (" _ $zdate(action.arriveBy, 3) _ ").")
         }
@@ -421,6 +471,14 @@ ClassMethod FromSuggestion(kind As %String, ref As %String, supplierGiven As %Bo
             set found = 1, a.ref = dk _ "|" _ ref, a.supplierId = sup, a.partId = part, a.units = units
             set a.arriveBy = $select(planned < asOf: asOf + 1, 1: planned)
             set a.effect = "Measured: +" _ gain _ " baskets and +" _ gainOrders _ " orders on time if it arrives by the planned day."
+        } else {
+            // The delivery store orders wait for on the next shipping day (BasketOdds.Engine.Shortage).
+            &sql(SELECT TOP 1 partId, callSupplier, callUnits, shipDay, units, orders, baskets INTO :part, :sup, :units, :planned, :need, :waits, :gain
+                 FROM BasketOdds_Data.Shortage WHERE oddsRun = :runId AND callShipment = :ref)
+            if SQLCODE = 0 {
+                set found = 1, a.ref = "transit|" _ ref, a.supplierId = sup, a.partId = part, a.units = units, a.arriveBy = planned
+                set a.effect = "Counted: " _ waits _ " store orders (" _ gain _ " baskets) wait for " _ need _ " of its " _ units _ " units and can ship on " _ $zdate(planned, 3) _ " if it arrives by then."
+            }
         }
     } elseif kind = "discard" {
         &sql(SELECT productId, quantity, expirationDate INTO :part, :qty, :exp FROM SC_Data.ProductInventory WHERE uid = :ref)
@@ -447,7 +505,7 @@ ClassMethod FromSuggestion(kind As %String, ref As %String, supplierGiven As %Bo
                 // Named as Sam reads it on the dock list: supplier and purchase orders.
                 &sql(SELECT name INTO :supName FROM SC_Data.Supplier WHERE uid = :sup)
                 set:SQLCODE'=0 supName = sup
-                set pos = "", rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT DISTINCT purchaseOrderId FROM SC_Data.SupplyShipmentLine WHERE supplyShipmentId = ? AND purchaseOrderId IS NOT NULL", ship)
+                set pos = "", rs = ##class(BasketOdds.API.SQL).Run("SELECT DISTINCT purchaseOrderId FROM SC_Data.SupplyShipmentLine WHERE supplyShipmentId = ? AND purchaseOrderId IS NOT NULL", ship)
                 while rs.%Next() { set pos = pos _ $select(pos = "": "", 1: ", ") _ "PO " _ $zconvert($extract(rs.purchaseOrderId, 1, 8), "L") }
                 set a.effect = "Delivery from " _ supName _ $select(pos '= "": " (" _ pos _ ")", 1: "") _ " received at the dock for " _ $zdate(day, 3) _ "."
             }
@@ -455,7 +513,10 @@ ClassMethod FromSuggestion(kind As %String, ref As %String, supplierGiven As %Bo
     } elseif kind = "chase" {
         &sql(SELECT supplierId, estimatedTimeOfArrival, committedTimeOfArrival, actualTimeOfArrival INTO :sup, :eta, :com, :act
              FROM SC_Data.SupplyShipment WHERE uid = :ref)
-        if (SQLCODE = 0) && ((act = "") || (##class(BasketOdds.Cube.Fn).Day(act) > asOf)) {
+        if (SQLCODE = 0) && (act '= "") && (##class(BasketOdds.Cube.Fn).Day(act) > asOf) {
+            throw ##class(BasketOdds.API.Error).New(409, "SCO already shows this delivery as received on " _ $extract(act, 1, 10))
+        }
+        if (SQLCODE = 0) && (act = "") {
             &sql(SELECT SUM(quantityShipped) INTO :units FROM SC_Data.SupplyShipmentLine WHERE supplyShipmentId = :ref)
             set found = 1, a.supplierId = sup, a.units = +$get(units), a.previousDate = ##class(BasketOdds.Cube.Fn).Day(eta)
             set comDay = ##class(BasketOdds.Cube.Fn).Day(com)
@@ -558,7 +619,7 @@ ClassMethod OpenFor(kind As %String, ref As %String, oddsRun As %String) As %Str
     set sql = "SELECT uid FROM BasketOdds_Data.Action WHERE kind = ? AND ref = ? AND status IN ('approved', 'ordered', 'done')"
     set:(kind'="humidity")&&(kind'="task") sql = "SELECT uid FROM BasketOdds_Data.Action WHERE kind = ? AND ref = ? AND status IN ('approved', 'ordered')"
     set:oddsRun'="" sql = sql _ " AND oddsRun = " _ +oddsRun
-    set rs = ##class(%SQL.Statement).%ExecDirect(, sql, kind, ref)
+    set rs = ##class(BasketOdds.API.SQL).Run(sql, kind, ref)
     quit $select(rs.%Next(): rs.uid, 1: "")
 }
 
