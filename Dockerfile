@@ -15,6 +15,8 @@ COPY --chown=irisowner:irisowner data/scenarios data/scenarios
 COPY --chown=irisowner:irisowner src src
 RUN mkdir -p inbox/weather/archive
 COPY --chown=irisowner:irisowner iris.script iris.script
+# The site root opens the app (the web server of the image reads this file).
+COPY scripts/httpd-local.conf /usr/irissys/httpd/conf/httpd-local.conf
 # Passwords come from .env (see .env.example) as build secrets: they are read only during this
 # step and never stored in the image history. Both are optional: without them the demo users get
 # the public demo password and the admin users a random one (see Setup.Installer Users).

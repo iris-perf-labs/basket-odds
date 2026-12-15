@@ -213,6 +213,26 @@ Parameter DEMOPASSWORD = "holiday-demo";
 /// Admin get BO_ADMIN_PASSWORD, or a random one written to admin-password.txt in the app folder
 /// (read it with docker exec); the demo users sam (planner, approves) and viewer (reads only)
 /// get BO_DEMO_PASSWORD, or DEMOPASSWORD. Both come from .env through the build, never from git.
+/// Init method for a hosted deployment (InterSystems Developer Cloud): SC:##class(BasketOdds.Setup.Installer).CloudStart()
+/// It runs after every start, because the image is built without the passwords. They come from the
+/// deployment's variables BO_ADMIN_PASSWORD and BO_DEMO_PASSWORD; without a demo password the demo
+/// users are switched off, so the public demo password of a local install never works online.
+ClassMethod CloudStart() As %Status
+{
+    if $system.Util.GetEnviron("BO_DEMO_PASSWORD") = "" {
+        new $namespace
+        set $namespace = "%SYS"
+        for name = "sam", "viewer" {
+            continue:'##class(Security.Users).Exists(name)
+            kill props
+            set props("Enabled") = 0
+            $$$ThrowOnError(##class(Security.Users).Modify(name, .props))
+        }
+        quit $$$ERROR($$$GeneralError, "BO_DEMO_PASSWORD is not set: the demo users are switched off")
+    }
+    quit ..Users(1, "/home/irisowner/app/")
+}
+
 /// With the default demo password, or BO_DEMO_PUBLIC=1, the sign-in page gets demo.json, which
 /// offers the demo users with their password; a password of your own is never written there.
 /// From the IPM package (replaceDefaults = 0) the instance keeps its passwords; demo users
@@ -271,7 +291,7 @@ ClassMethod Users(replaceDefaults As %Boolean = 1, root As %String = "") As %Sta
         set name = $list(user, 1)
         if ##class(Security.Users).Exists(name) {
             kill props
-            set props("Password") = demo, props("Roles") = $list(user, 2)
+            set props("Password") = demo, props("Roles") = $list(user, 2), props("Enabled") = 1
             $$$ThrowOnError(##class(Security.Users).Modify(name, .props))
         } else {
             $$$ThrowOnError(##class(Security.Users).Create(name, $list(user, 2), demo, $list(user, 3)))
