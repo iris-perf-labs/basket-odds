@@ -114,6 +114,33 @@ ClassMethod CarryOut(uid As %String, analysisId As %Integer, option As %String, 
     }
 }
 
+/// Ends, the way SCO does, the analyses still waiting for Sam on an issue that is closed: SCO's own
+/// terminateWorkflow cancels the workflow task, and CarryOut takes "Cancelled" as nothing to do. SCO
+/// normally does this itself when an issue closes; this sweep, run every morning, makes sure no
+/// analysis stays parked if an issue was closed some other way (SQL, a restart in between).
+ClassMethod EndOrphans() As %Integer
+{
+    set rs = ##class(BasketOdds.API.SQL).Run("SELECT a.ID AS aid, i.ID AS id, i.uid AS uid FROM SC_Core_Data_Internal.IssueAnalysis a JOIN SC_Data.Issue i ON i.ID = a.issueId WHERE a.status = ? AND i.status = 'closed'", ..#WAITING)
+    set n = 0
+    while rs.%Next() {
+        set issue = ##class(SC.Data.Issue).%OpenId(rs.id)
+        continue:'$isobject(issue)
+        try {
+            // SCO cancels the task; the analysis is marked terminated, as SCO marks one a newer run replaces.
+            do ##class(SC.Core.API.KPI.IssueApiImpl).terminateWorkflow(issue)
+            set a = ##class(SC.Core.Data.Internal.IssueAnalysis).%OpenId(rs.aid)
+            if $isobject(a) {
+                set a.status = a.#STATUSTERMINATED, a.statusMessage = "Ended: the issue was closed while it waited for a choice"
+                $$$ThrowOnError(a.%Save())
+            }
+            set n = n + 1
+        } catch ex {
+            do ##class(%SYS.System).WriteToConsoleLog("Basket Odds: analysis of closed issue " _ rs.uid _ " not ended: " _ ex.DisplayString())
+        }
+    }
+    quit n
+}
+
 /// Asks SCO for a new analysis as soon as the one that just failed is over.
 ClassMethod AskWhenFree(uid As %String)
 {

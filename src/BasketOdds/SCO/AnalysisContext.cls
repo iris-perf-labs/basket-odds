@@ -219,10 +219,10 @@ ClassMethod Scenarios(code As %String, f As %DynamicObject) As %DynamicArray
     } elseif f.kind = "shortage" {
         // What every option is measured by: the baskets still late on average, given the chance that enough is here.
         // A delivery on the road comes whether Sam calls or not, so no option starts from zero or from all of them.
-        set value = $fnumber(f.baskets * basket, "", 2), day = ..Day(f.day), late = +$fnumber(f.baskets * (1 - f.chance), "", 1), sure = $select(f.chance >= 0.99: "over 99%", 1: $fnumber(f.chance * 100, "", 0) _ "%")
+        set value = $fnumber(f.baskets * basket, "", 2), day = ..Day(f.day), late = +$fnumber(f.baskets * (1 - f.chance), "", 1), sure = $select(f.chance >= 0.99: "almost sure", 1: $fnumber(f.chance * 100, "", 0) _ "%")
         set waits = f.orders _ " store order" _ $select(f.orders = 1: "", 1: "s") _ ", " _ $fnumber(f.baskets, ",", 0) _ " baskets"
         do out.%Push(..Option("Do nothing", waits _ ", wait for " _ $fnumber(f.units, ",", 0) _ " " _ f.part _ ", about US$ " _ $fnumber(value, ",", 0) _ " of store orders. "
-            _ $select(f.deliveries: $select(f.deliveries = 1: "One delivery carries it", 1: f.deliveries _ " deliveries carry it") _ ": " _ sure _ " chance that enough is here by " _ day _ ".", 1: "No delivery brings it by " _ day _ "."),
+            _ $select(f.deliveries: $select(f.deliveries = 1: "One delivery carries it", 1: f.deliveries _ " deliveries carry it") _ ": " _ $select(f.chance >= 0.99: "enough is almost sure to be here by " _ day, 1: sure _ " chance that enough is here by " _ day) _ ".", 1: "No delivery brings it by " _ day _ "."),
             $fnumber(late * basket, "", 2), late, 100, rec, {"waiting": (f.baskets), "orders": (f.orders), "baskets": (f.baskets), "chance": (f.chance)}))
         if f.call '= "" {
             set left = (f.callUnits < f.units)

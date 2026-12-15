@@ -98,6 +98,15 @@ ClassMethod Check() As %Status
     set sc = $$$OK
     try {
         set errors = ..Problems()
+        // The app shows the same dashboard live (GET /dashboard): every widget, its rows, no error,
+        // and the open and late counts of the widget "Open store orders by ship timing".
+        set live = ##class(BasketOdds.API.Dashboard).Report(), n = 0, it = live.widgets.%GetIterator()
+        while it.%GetNext(, .w) {
+            set n = n + 1
+            set:(w.error'="")||'w.rows.%Size() errors = errors _ $listbuild("GET /dashboard: " _ w.title _ " " _ $select(w.error'="": w.error, 1: "has no rows"))
+        }
+        set dash = ##class(%DeepSee.UserLibrary.Utils).%OpenFolderItem(..#FOLDER _ "/" _ ..#DASHBOARD _ ".dashboard", .sc)
+        set:'$isobject(dash)||(n'=dash.widgets.Count()) errors = errors _ $listbuild("GET /dashboard shows " _ n _ " widgets")
         // Negative test: a widget pointing to a missing pivot and a wrong late
         // count must both be reported, or the check above proves nothing.
         set bad = ..Problems("Missing pivot", 1)

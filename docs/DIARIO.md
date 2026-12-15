@@ -2169,3 +2169,19 @@ O que fizemos com o que eles acharam:
 - Dois tropecos no caminho: uma leitura de issue do SCO falhou uma vez porque a API consulta o processo da
   analise; agora o app le o issue direto da tabela. E uma checagem rodava antes de o SCO oferecer as opcoes
   de novo; agora espera.
+
+Nona rodada do juri, extremamente as cegas (15/12): 11 apps, mesma data em todos os arquivos. Segundo com 89,1,
+a 0,7 do BasketLoop. O que mudamos:
+
+- O painel do SCO no app era uma foto. Agora GET /dashboard abre o painel salvo no IRIS BI e roda a consulta do
+  pivot de cada widget na hora: os mesmos numeros do SCO. Um tropeco: o IRIS BI dava o nome da coluna %COUNT na
+  lingua do navegador ("contagem"); a API agora fixa a lingua da sessao em ingles.
+- "over 99%" saiu da manchete: os 224 casos nao separam 99% de 90%. A frase agora diz o que foi medido: em 224
+  casos passados com varios caminhoes, um sempre chegou.
+- O jurado achou que a senha publica da demo abre o app para qualquer um. As portas ja escutam so em
+  127.0.0.1; isso agora esta dito no README e no instalador.
+- Analise esperando o Sam num issue fechado: o SCO ja encerra sozinho (12 de 27 analises terminadas, nenhuma
+  orfa). Ficou uma varredura de manha que usa o terminateWorkflow do proprio SCO, testada forcando um orfao, e
+  uma checagem no build. Achamos de passagem que a analise guarda o ID do issue, nao o uid.
+- Lote de 21 dias exatos: os organizadores disseram que as duas leituras valem. Mantivemos a mais rigida e
+  citamos a resposta.

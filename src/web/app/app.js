@@ -1007,13 +1007,14 @@ function renderToday() {
   /* One sentence with the day's numbers, the same ones as in the list below. */
   /* While orders wait: how many, for what, whom to call and how likely it comes; then what is ready. */
   const humTxt = firstHum ? ` The ${esc(ZSHORT[firstHum.hum.spell.zoneCode].toLowerCase())} turns humid ${firstHum.hum.firstThing ? "before you open" : "by " + hourOf(firstHum.hum.deadline)}.` : "";
-  const enough = F.waitItems.length === 1 ? (WAVE.enough || []).find(e => e.item === F.waitItems[0]) : null, sure = p => p >= 0.99 ? "over 99%" : pct(p);
+  const enough = F.waitItems.length === 1 ? (WAVE.enough || []).find(e => e.item === F.waitItems[0]) : null, sure = p => p >= 0.99 ? "over 99%" : pct(p), AP = B.nextWorkingDay && B.nextWorkingDay.anyOfPart;
   const callTxt = () => {
     const x = F.first && F.arrW.find(a => a.shipment === F.first.shipment);
     const any = enough && F.arrW.every(a => a.units >= F.need);
     return (x ? `Call ${esc(sup(x.supplier))} first: its delivery is ${plural(F.first.daysLate, "day", "days")} late and brings ${n0(x.units)}. ` : "") +
       (F.arrShip.length > 1 ? `${n0(F.arrShip.length)} deliveries carry ${F.waitItems.length > 1 ? "them" : "this part"}${any ? " and any one is enough" : ""}` : "One delivery carries them") +
-      (enough && !F.arrShip.some(isHere) ? `: ${sure(enough.chance)} chance ${any ? "that one is" : "they are"} here by ${DAY}.` : ".");
+      (enough && !F.arrShip.some(isHere) ? (enough.chance >= 0.99 && any && AP ? `: almost sure that one is here by ${DAY}. In ${n0(AP.questions)} past cases with several trucks, ${AP.cameTrue >= 1 ? "one always came" : `one came in ${n0(AP.cameTrue * AP.questions)}`}.`
+        : `: ${sure(enough.chance)} chance ${any ? "that one is" : "they are"} here by ${DAY}.`) : ".");
   };
   const headline = F.wait.length
     ? `<b>${F.wait.length} of ${total} store orders wait for ${n0(F.need)} ${esc(F.waitItems.map(part).join(", "))}.</b> ` + (F.onArr.length ? callTxt() : `No delivery brings them by ${DAY}.`) +
@@ -1081,14 +1082,33 @@ function renderToday() {
   const rvd = main.querySelector(".rvd"); if (rvd) rvd.ontoggle = () => { KEEP.rvOpen = rvd.open; const n = rvd.querySelector("summary .note"); if (n) n.textContent = n.textContent.replace(/(Show|Hide) the/, (rvd.open ? "Hide" : "Show") + " the"); };
   main.querySelector("#how").onchange = e => { KEEP.how = e.target.checked; render(); };
   const r2 = main.querySelector("#reset2"); if (r2) r2.onclick = () => $id("resetday").click();
-  const spv = main.querySelector("#scoprev"); if (spv) spv.onclick = () => openDrawer(`${dhead(chip("info", "IRIS BI in SCO"), "The Basket Odds dashboard in SCO", "Six widgets on the Basket Odds cubes and the SCO sales cube, from the run of " + fdw(AS) + ".")}
-    <div class="db"><a href="sco-dashboard.png" id="scozoom" title="Click to see it full size"><img class="scoshot" src="sco-dashboard.png" alt="The Basket Odds dashboard in SCO analytics: late store orders by customer, open orders by ship timing, supplier on-time delivery, stock by shelf life, revenue by product and humidity hours by zone"></a>
-    <p class="note"><b>Click the picture to read it full size.</b> SCO counts on the data day: its "Late" are the ${S.alreadyLate} orders already late on ${fdw(AS)}. Today counts to the shipping day: ${F.lateAll} past due by ${DAY}. A picture taken from SCO. <a href="${DASHBOARD}" target="_blank" rel="noopener">Open it live in SCO</a>: SCO asks you to sign in as sam once.</p></div>`, dr => { dr.querySelector("#scozoom").onclick = e => { e.preventDefault(); zoomImg("sco-dashboard.png", "The Basket Odds dashboard in SCO analytics"); }; });
+  const spv = main.querySelector("#scoprev"); if (spv) spv.onclick = () => openDash(S, F, DAY);
   const sg = main.querySelector("#shortgo"); if (sg) sg.onclick = () => openItem(si);
   const sr = main.querySelector("#shortre"); if (sr) sr.onclick = () => { busyApp(true); refresh(); };
   const pb = main.querySelector("#printDay"), pop = main.querySelector("#printPop");
   pb.onclick = e => { e.stopPropagation(); pop.hidden = !pop.hidden; pb.setAttribute("aria-expanded", String(!pop.hidden)); if (!pop.hidden) setTimeout(() => document.addEventListener("click", () => { pop.hidden = true; pb.setAttribute("aria-expanded", "false"); }, { once: true })); };
   pop.querySelectorAll("[data-print]").forEach(b => b.onclick = () => { pop.hidden = true; printDay(T, F, b.dataset.print === "full"); });
+}
+/* Task 4, live: the dashboard saved in the SCO analytics, each widget with the query of its saved
+   pivot run now by the API (GET /dashboard). Same widgets and numbers as SCO, not a picture. */
+const dashFmt = (col, v) => v === null || v === "" ? "-" : /on time/i.test(col) ? pct1(v) : /value/i.test(col) ? usdk(v) : n0(v);
+function dashWidget(w) {
+  if (w.error) return `<section class="dw"><h4>${esc(w.title)}</h4><p class="note">${esc(w.error)}</p></section>`;
+  const max = w.columns.map((c, i) => Math.max(...w.rows.map(r => +r.cells[i] || 0), 0) || 1);
+  const stacked = /Stacked/.test(w.chart), tot = r => r.cells.reduce((a, v) => a + (+v || 0), 0), top = Math.max(...w.rows.map(tot), 1);
+  const body = w.rows.map(r => stacked
+    ? `<tr><th>${esc(r.label)}</th><td><span class="dstk">${r.cells.map((v, i) => `<i class="s${i}" style="width:${(100 * (+v || 0) / top).toFixed(1)}%" title="${esc(w.columns[i])}: ${dashFmt(w.columns[i], v)}"></i>`).join("")}</span></td><td class="n">${r.cells.map((v, i) => dashFmt(w.columns[i], v)).join(" / ")}</td></tr>`
+    : `<tr><th>${esc(r.label)}</th>${r.cells.map((v, i) => `<td class="n"><span class="dbar" style="width:${(100 * (+v || 0) / max[i]).toFixed(1)}%"></span><b>${dashFmt(w.columns[i], v)}</b></td>`).join("")}</tr>`).join("");
+  const head = stacked ? `<tr><th></th><th colspan="2">${w.columns.map((c, i) => `<span class="key s${i}"></span>${esc(c)}`).join(" ")}</th></tr>` : `<tr><th></th>${w.columns.map(c => `<th class="n">${esc(c)}</th>`).join("")}</tr>`;
+  return `<section class="dw"><h4>${esc(w.title)}</h4><table class="dtab"><thead>${head}</thead><tbody>${body}</tbody></table><p class="mdx" title="${esc(w.mdx)}">Cube ${esc(w.cube)}, the query of the saved pivot</p></section>`;
+}
+async function openDash(S, F, DAY) {
+  openDrawer(`${dhead(chip("info", "IRIS BI in SCO"), "The Basket Odds dashboard in SCO", "Loading the six widgets from SCO")}<div class="db"><p class="note"><i class="spin xs"></i> Running the queries of the saved pivots</p></div>`);
+  let d;
+  try { d = await call("/dashboard"); } catch (e) { drawer.querySelector(".db").innerHTML = `<p class="note">${esc(e.message)}</p>`; return; }
+  openDrawer(`${dhead(chip("info", "IRIS BI in SCO, live"), d.title, "The dashboard saved in the SCO analytics: each widget runs the query of its saved pivot now, on the cubes of the run of " + fdw(AS) + ".")}
+    <div class="db"><div class="dgrid">${d.widgets.map(dashWidget).join("")}</div>
+    <p class="note">SCO counts on the data day: its "Late" are the ${S.alreadyLate} orders already late on ${fdw(AS)}. Today counts to the shipping day: ${F.lateAll} past due by ${DAY}. <a href="${esc(d.openInSco)}" target="_blank" rel="noopener">Open it in SCO</a>: the same dashboard in the SCO User Portal, which asks you to sign in as sam once.</p></div>`);
 }
 /* The list on paper, with boxes to tick by hand. Short: one line per job. Detailed: each job
    with what to handle (deliveries, lots, calls, decisions) and room to write on the floor. */

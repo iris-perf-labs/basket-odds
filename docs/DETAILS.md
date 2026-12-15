@@ -67,7 +67,9 @@ the reason, and in the diary:
 - **On time.** A store order is on time if it ships on or before its committed day. A supplier
   delivery is measured both ways, against the requested and the committed day.
 - A lot can go to a store only with more than 21 days of shelf life left on the day it ships. One
-  that expires on day 21 itself stays, in the API, the pick list and the simulation alike.
+  that expires on day 21 itself stays, in the API, the pick list and the simulation alike. Asked in the
+  contest announcement whether that lot ships, the organizers answered that either reading is fine; we keep
+  the stricter one, so a basket never leaves with exactly three weeks.
 - A shipment on the road arrives as its supplier's trucks usually do, counted from the day it left.
   In the data a trip takes about three days whatever the ETA says. An ETA the supplier gives Sam on
   a call counts instead.
@@ -76,6 +78,8 @@ the reason, and in the diary:
   committed day, not received) on our supplier cube, one issue per delivery. Logging the call or receiving
   the delivery closes it with the note and the decision uid; undo opens it again. A closed one stays
   closed: SCO counts it as known and does not raise it again.
+- No analysis waits for Sam on a closed issue: SCO ends them when an issue closes, and the morning run
+  ends any left over with SCO's own `terminateWorkflow` (`Choice.EndOrphans`).
 - The next-lot API with no `asOf` picks for the shipping day (Monday), the day the lot leaves and the one
   the app shows; `stockAsOf` says the stock is Friday's. With `asOf` it picks for that day.
 - A promise needs the parts of the new order ready on its committed day in 9 of 10 futures, and no

@@ -38,6 +38,8 @@ ClassMethod Run(dataDir As %String, fromPackage As %Boolean = 0) As %Status
         $$$ThrowOnError(##class(BasketOdds.Setup.ReceiptCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.AuditCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.StockCheck).Run())
+        // Before the explain check, which reads GET /dashboard.
+        $$$ThrowOnError(##class(BasketOdds.Setup.Dashboard).Create())
         $$$ThrowOnError(##class(BasketOdds.Setup.ExplainCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.DocsCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.ScenarioCheck).Run(0))
@@ -47,7 +49,6 @@ ClassMethod Run(dataDir As %String, fromPackage As %Boolean = 0) As %Status
         $$$ThrowOnError(##class(BasketOdds.Setup.ChoiceCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.AgreeCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.NumbersCheck).Run())
-        $$$ThrowOnError(##class(BasketOdds.Setup.Dashboard).Create())
         $$$ThrowOnError(##class(BasketOdds.Setup.Dashboard).Check())
         $$$ThrowOnError(..DailyTask())
         write "CHECK: OK", !
@@ -206,7 +207,10 @@ ClassMethod WebApp() As %Status
 }
 
 /// The demo users' password when .env sets none. It is public on purpose: the sign-in page offers it,
-/// so a visitor or a judge signs in with one click. The demo users never reach the Management Portal.
+/// so a judge signs in with one click. It is safe because docker-compose.yml publishes the ports on
+/// 127.0.0.1 only: nobody else reaches the app. A password set in .env is never offered, unless
+/// BO_DEMO_PUBLIC=1 says the instance is an online demo (sam approves, the day starts over every night).
+/// The demo users never reach the Management Portal.
 Parameter DEMOPASSWORD = "holiday-demo";
 
 /// Demo users and passwords. No factory password survives the build: SuperUser, _SYSTEM and
