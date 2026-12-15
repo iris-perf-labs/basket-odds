@@ -35,7 +35,7 @@ and will at least one of the deliveries that carry a part be here by then.
 import datetime
 
 from .odds import _eligible_offsets
-from .travel import chance_by, delays, supplier_travel
+from .travel import chance_by, chance_enough, delays, supplier_travel
 
 
 def _known(shipments, cutoff):
@@ -95,17 +95,15 @@ def window_backtest(shipments, parts, first_cutoff, as_of, days):
             ok = _draws(s, travel, cutoff) if _on_the_road(s, cutoff) else []
             if not ok:
                 continue
-            p = {"cutoff": cutoff, "id": s["id"], "overdue": s["eta"] <= cutoff,
+            p = {"cutoff": cutoff, "id": s["id"], "supplier": s["supplier"], "overdue": s["eta"] <= cutoff,
                  "chance": chance_by(ok, s["eta"], cutoff + days),
                  "outcome": 1 if s["arrived"] is not None and s["arrived"] <= cutoff + days else 0}
             asked.append(p)
             for part in parts.get(s["id"], ()):
                 carry.setdefault(part, []).append(p)
         for part, trucks in carry.items():
-            none = 1.0
-            for p in trucks:
-                none *= 1 - p["chance"]
-            groups.append({"cutoff": cutoff, "chance": 1 - none, "trucks": len(trucks),
+            groups.append({"cutoff": cutoff, "chance": chance_enough([(1, p["chance"], p["id"]) for p in trucks], 1),
+                           "trucks": len(trucks),
                            "outcome": max(p["outcome"] for p in trucks)})
 
     def told(points):
@@ -116,7 +114,29 @@ def window_backtest(shipments, parts, first_cutoff, as_of, days):
             "every": told(asked), "overdue": told([p for p in asked if p["overdue"]]),
             "sure": told([p for p in asked if p["chance"] >= 0.9]),
             "anyOfPart": dict(told(groups), fewest=min((g["trucks"] for g in groups), default=0),
-                              most=max((g["trucks"] for g in groups), default=0))}
+                              most=max((g["trucks"] for g in groups), default=0),
+                              missed=sum(1 - g["outcome"] for g in groups)),
+            "sameSupplier": same_supplier(asked)}
+
+
+def same_supplier(asked):
+    """Are the trucks of one supplier late together? Every morning, every two trucks on the road:
+    the share of pairs where both missed the day, for two trucks of one supplier and for two
+    of different suppliers. If one supplier's trucks were late together, the first share would
+    be the larger one."""
+    by = {}
+    for p in asked:
+        by.setdefault(p["cutoff"], []).append(p)
+    n = {True: [0, 0], False: [0, 0]}  # same supplier -> [pairs, both missed]
+    for trucks in by.values():
+        for i in range(len(trucks)):
+            for j in range(i + 1, len(trucks)):
+                a, b = trucks[i], trucks[j]
+                k = n[a["supplier"] == b["supplier"]]
+                k[0] += 1
+                k[1] += (1 - a["outcome"]) * (1 - b["outcome"])
+    share = lambda k: round(k[1] / k[0], 4) if k[0] else None
+    return {"pairs": n[True][0], "bothMissed": share(n[True]), "otherPairs": n[False][0], "otherBothMissed": share(n[False])}
 
 
 def summarize(points):

@@ -123,6 +123,7 @@ ClassMethod Decide(kind As %String, ref As %String, decision As %String, note As
             set it = ships.%GetIterator(), units = 0, lots = 0
             while it.%GetNext(, .one) {
                 set new = ##class(BasketOdds.SCO.Receipt).Receive(one, action.arriveBy, action.uid, $select($isobject($get(change)): change.expires, 1: "")), li = new.%GetIterator()
+                $$$ThrowOnError(##class(BasketOdds.SCO.Issues).CloseLate(one, action.uid, "Received at the dock", who))
                 while li.%GetNext(, .lot) { set units = units + lot.units, lots = lots + 1 }
             }
             if ships.%Size() {
@@ -131,8 +132,11 @@ ClassMethod Decide(kind As %String, ref As %String, decision As %String, note As
                 do ##class(BasketOdds.Engine.Shortage).Settle(action.uid)
             }
         }
+        // Approved means ordered: the purchase order is in SCO now, or on its order day if that comes later.
+        set ordered = ""
+        if (action.status = "approved") && ##class(BasketOdds.SCO.Order).Due(action) { set ordered = ##class(BasketOdds.SCO.Order).Place(action) }
         $$$ThrowOnError(action.%Save())
-        $$$ThrowOnError(..Event(action, "", action.status, $zstrip(got _ " " _ ..ChangeNote(action, note), "<>W"), who))
+        $$$ThrowOnError(..Event(action, "", action.status, $zstrip(got _ " " _ ..ChangeNote(action, note) _ " " _ ordered, "<>W"), who))
         if action.status = "approved" {
             set action.issueUid = action.uid
             $$$ThrowOnError(action.%Save())
@@ -144,8 +148,9 @@ ClassMethod Decide(kind As %String, ref As %String, decision As %String, note As
             // A spell whose action is to move the stock: the lots now sit in
             // the core, so the next run no longer counts them in the zone.
             if '$isobject(choice) || choice.move { $$$ThrowOnError(..MoveLots(action.ref, action.uid)) }
-        } elseif (kind = "chase") && (action.arriveBy '= "") {
-            $$$ThrowOnError(..SetEta(action.ref, action.arriveBy))
+        } elseif kind = "chase" {
+            if action.arriveBy '= "" { $$$ThrowOnError(..SetEta(action.ref, action.arriveBy)) }
+            $$$ThrowOnError(##class(BasketOdds.SCO.Issues).CloseLate(action.ref, action.uid, "Called: " _ note, who))
         }
         tcommit
         set started = 0
@@ -229,6 +234,7 @@ ClassMethod Cancel(uid As %String, note As %String) As BasketOdds.Data.Action
     tstart
     try {
         $$$ThrowOnError(..Move(action, "cancelled", "Cancelled: " _ note, $username))
+        do ##class(BasketOdds.SCO.Order).TakeBack(action)
         $$$ThrowOnError(##class(BasketOdds.SCO.Issues).Close(action.issueUid, "Cancelled in Basket Odds: " _ note, $username, "noLongerValid"))
         tcommit
     } catch ex {
@@ -290,6 +296,7 @@ ClassMethod Undo(uid As %String, note As %String) As BasketOdds.Data.Action
         tstart
         set sc = ..Move(action, "cancelled", $select(action.kind = "task": "Ticked off by mistake: ", 1: "Call undone: ") _ note, $username)
         set:$$$ISOK(sc)&&(action.kind="chase")&&(action.arriveBy'="") sc = ..SetEta(action.ref, action.previousDate)
+        set:$$$ISOK(sc) sc = ##class(BasketOdds.SCO.Issues).ReopenLate(action.uid, "undone: " _ note)
         if $$$ISOK(sc) && (action.kind = "task") && ($piece($piece(action.ref, "|", 2), ":") = "receive") {
             try {
                 if ##class(BasketOdds.SCO.Receipt).Undo(action.uid) {
@@ -387,6 +394,16 @@ ClassMethod Reconcile() As %Integer
 ClassMethod ReconcileOne(action As BasketOdds.Data.Action) As %Status
 {
     set asOf = ##class(BasketOdds.Config).AsOf()
+    if (action.kind = "buy") && (action.status = "approved") && (action.poLineRef '= "") {
+        // Placed by this app: from the morning after its day the order counts, and the approval no more.
+        set line = action.poLineRef, (day, qty, po) = ""
+        &sql(SELECT CAST(p.orderPlacedDate AS DATE), l.quantity, p.uid INTO :day, :qty, :po FROM SC_Data.PurchaseOrderLine l JOIN SC_Data.PurchaseOrder p ON p.uid = l.purchaseOrderId WHERE l.uid = :line)
+        if SQLCODE = 100 {
+            quit ..Finish(action, "cancelled", "Purchase order line " _ line _ " was taken out of SCO.")
+        }
+        quit:(SQLCODE'=0)||(day>asOf) $$$OK
+        quit ..Move(action, "ordered", "Counted from SCO now: purchase order " _ po _ ", " _ qty _ " units.", ..#SYSTEMUSER)
+    }
     if (action.kind = "buy") && (action.status = "approved") {
         // A purchase order line for the same supplier and part, created in SCO
         // after the approval and not already matched to another action; the

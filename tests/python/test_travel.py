@@ -72,3 +72,20 @@ def test_chance_enough_needs_the_units_not_the_trucks():
     assert abs(chance_enough([(30, 0.5), (30, 0.5)], 50) - 0.25) < 1e-9
     assert chance_enough([], 50) == 0.0
     assert chance_enough([(10, 1.0)], 50) == 0.0
+
+
+def test_the_lines_of_one_truck_come_together():
+    # Two trucks at 50% each: 75% that one comes. Two lines of one truck: 50%, they come together.
+    assert abs(chance_enough([(10, 0.5, "T1"), (10, 0.5, "T2")], 10) - 0.75) < 1e-9
+    assert abs(chance_enough([(10, 0.5, "T1"), (10, 0.5, "T1")], 10) - 0.5) < 1e-9
+    # Lines of one truck with different chances (never in the app, kept consistent): nested.
+    two = [(10, 0.9, "T1"), (10, 0.6, "T1")]
+    assert abs(chance_enough(two, 10) - 0.9) < 1e-9 and abs(chance_enough(two, 20) - 0.6) < 1e-9
+
+
+def test_same_luck_is_one_draw_per_truck():
+    import random
+    from basketodds.travel import same_luck
+    rng, luck = random.Random(1), {}
+    a, b, c = same_luck(rng, luck, "S1"), same_luck(rng, luck, "S1"), same_luck(rng, luck, "S2")
+    assert a == b and a != c and 0 <= a < 1

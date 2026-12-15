@@ -5,7 +5,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src", "python"))
 
-from basketodds.odds import expedite_options, goal, order_by, plan_chunks, prepare, run_once, simulate  # noqa: E402
+from basketodds.odds import truck, draw_day, expedite_options, goal, order_by, plan_chunks, prepare, run_once, simulate  # noqa: E402
 
 DAY = 1000  # as of
 
@@ -354,3 +354,15 @@ def test_buy_plan_splits_a_purchase_past_the_suppliers_shown_capacity():
     # Within capacity, or with no record, nothing changes.
     assert split_by_capacity([lot], "P1", {"S1|P1": 10}) == [lot]
     assert split_by_capacity([lot], "P1", {}) == [lot]
+
+
+def test_parts_of_one_truck_arrive_on_the_same_day():
+    two = [{"id": "SHIP|t|P1", "kind": "transit", "supplier": "S1", "part": "P1", "qty": 10, "base": DAY + 1},
+           {"id": "SHIP|t|P2", "kind": "transit", "supplier": "S1", "part": "P2", "qty": 10, "base": DAY + 1}]
+    prep = prepare(snapshot(inbound=two, offsets={"S1": {"transit": list(range(0, 9))}}))
+    import random as r
+    from basketodds.travel import same_luck
+    for seed in range(30):
+        rng, luck = r.Random(seed), {}
+        a, b = (draw_day(i, same_luck(rng, luck, truck(i))) for i in prep["inbound"])
+        assert a == b

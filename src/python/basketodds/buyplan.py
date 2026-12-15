@@ -34,7 +34,8 @@ import datetime
 import random
 from collections import defaultdict
 
-from .odds import _available, _pct, _take, draw_day, prepare, simulate
+from .odds import _available, _pct, _take, draw_day, prepare, simulate, truck
+from .travel import same_luck
 
 LEVEL = 0.9
 
@@ -96,9 +97,9 @@ def net_requirements(prep, runs, seed):
     waste = defaultdict(lambda: [0] * runs)
     rng = random.Random(seed)
     for r in range(runs):
-        arrivals = defaultdict(list)
+        arrivals, luck = defaultdict(list), {}
         for item in prep["inbound"]:
-            day = draw_day(item, rng)
+            day = draw_day(item, same_luck(rng, luck, truck(item)))
             if day <= horizon:
                 arrivals[item["part"]].append(
                     (day, day + prep["fresh_life"].get(item["part"], 365), item["qty"], item["id"]))

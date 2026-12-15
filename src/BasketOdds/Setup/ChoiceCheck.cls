@@ -72,6 +72,9 @@ ClassMethod Options(Output did As %List) As %List
         if quick '= "" {
             set errors = errors _ ..One(short, 2, "Buy a backup", "buy", "approved", "", .did)
             &sql(SELECT TOP 1 units, supplierId INTO :units, :from FROM BasketOdds_Data.Action WHERE choiceIssue = :short AND kind = 'buy' ORDER BY ID DESC)
+            set po = ""
+            &sql(SELECT p.uid INTO :po FROM SC_Data.PurchaseOrder p JOIN BasketOdds_Data.Action a ON a.uid = p.uid WHERE a.choiceIssue = :short AND p.orderStatus = 'OPEN' AND p.supplierId = :quick)
+            set:po="" errors = errors _ $listbuild("the backup has no purchase order in SCO")
             set:(units'=need)||(from'=quick) errors = errors _ $listbuild("the backup is " _ units _ " units from " _ from)
         }
         if call '= "" {

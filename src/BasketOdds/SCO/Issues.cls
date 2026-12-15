@@ -17,7 +17,7 @@ ClassMethod Upsert(issue As %DynamicObject) As %Status
     try {
         set api = "SC.Core.API.Data.IssueApiImpl"
         set %response = ##class(%CSP.Response).%New()
-        set current = $classmethod(api, "GetIssueById", issue.uid, .code)
+        set current = ..Lookup(issue.uid, .code)
         set changed = 0
         if $get(code) = 200 {
             set changed = (current.description '= issue.description) || (current.issueData '= issue.issueData)
@@ -49,6 +49,39 @@ ClassMethod Upsert(issue As %DynamicObject) As %Status
     } catch ex {
         set sc = ex.AsStatus()
     }
+    quit sc
+}
+
+/// Reads what the app needs of an issue, with the code the Data API would give: 200 or 404.
+/// Straight from SCO's table: the API's own lookup also asks for the state of the running analysis,
+/// and while SCO moves that along it can refuse the whole answer. Writing stays with the API.
+ClassMethod Lookup(uid As %String, Output code)
+{
+    set code = 404, rs = ##class(BasketOdds.API.SQL).Run("SELECT status, resolutionType, description, issueData FROM SC_Data.Issue WHERE uid = ?", uid)
+    quit:'rs.%Next() ""
+    set code = 200
+    quit {"status": (rs.status), "resolutionType": (rs.resolutionType), "description": (rs.description), "issueData": (rs.issueData)}
+}
+
+/// Closes the issue SCO's KPI opened for a late delivery (Setup/KPIs.cls, LateDeliveries), when
+/// Sam logs the call or receives it. The note starts with the action uid, so its undo finds it.
+/// No issue (on time, or SCO has not raised it yet): nothing to do.
+ClassMethod CloseLate(shipment As %String, actionUid As %String, note As %String, user As %String) As %Status
+{
+    set rs = ##class(BasketOdds.API.SQL).Run("SELECT uid FROM SC_Data.Issue WHERE triggerType = 'KPI' AND triggerObjectId = ? AND impactedObjectId = ? AND status <> 'closed'",
+        ##class(BasketOdds.Setup.KPIs).#LATEKPI, shipment)
+    set sc = $$$OK
+    while rs.%Next() && $$$ISOK(sc) { set sc = ..Close(rs.uid, actionUid _ ": " _ note, user) }
+    quit sc
+}
+
+/// Opens again the late-delivery issues an action closed (its undo).
+ClassMethod ReopenLate(actionUid As %String, note As %String) As %Status
+{
+    set rs = ##class(BasketOdds.API.SQL).Run("SELECT uid FROM SC_Data.Issue WHERE triggerType = 'KPI' AND triggerObjectId = ? AND status = 'closed' AND resolutionNote %STARTSWITH ?",
+        ##class(BasketOdds.Setup.KPIs).#LATEKPI, actionUid _ ":")
+    set sc = $$$OK
+    while rs.%Next() && $$$ISOK(sc) { set sc = ..Reopen(rs.uid, note) }
     quit sc
 }
 
@@ -85,7 +118,7 @@ ClassMethod Close(uid As %String, note As %String, user As %String, resolutionTy
     try {
         set api = "SC.Core.API.Data.IssueApiImpl"
         set %response = ##class(%CSP.Response).%New()
-        set issue = $classmethod(api, "GetIssueById", uid, .code)
+        set issue = ..Lookup(uid, .code)
         if $get(code) '= 200 {
             $$$ThrowStatus($$$ERROR($$$GeneralError, "Issue " _ uid _ " lookup answered " _ $get(code) _ " " _ $select($isobject($get(issue)): $extract(issue.%ToJSON(), 1, 300), 1: $get(issue))))
         }
@@ -115,7 +148,7 @@ ClassMethod Reopen(uid As %String, note As %String) As %Status
     try {
         set api = "SC.Core.API.Data.IssueApiImpl"
         set %response = ##class(%CSP.Response).%New()
-        set issue = $classmethod(api, "GetIssueById", uid, .code)
+        set issue = ..Lookup(uid, .code)
         if $get(code) '= 200 {
             $$$ThrowStatus($$$ERROR($$$GeneralError, "Issue " _ uid _ " lookup answered " _ $get(code)))
         }

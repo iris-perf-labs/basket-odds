@@ -2,7 +2,8 @@
 ///
 /// Rule (first expiry, first out):
 ///   - the lot has stock (quantity above zero);
-///   - it has not expired as of the business date;
+///   - it has not expired on the day it leaves: asOf, by default the shipping day (the next working
+///     day after the business date: Friday's data, Monday's trucks), the day the app shows;
 ///   - it does not expire within the next minDays days (default 21, "three weeks"):
 ///     a lot that expires on day 21 itself is too soon. Days are calendar days.
 /// Among the lots that pass, the one that expires first wins; ties go to the
@@ -22,12 +23,10 @@ ClassMethod Next(item As %String, asOfText As %String = "", minDays As %String =
     if item = "" {
         throw ##class(BasketOdds.API.Error).New(400, "item is required, for example ?item=PART004")
     }
-    set shipDay = ""
+    set stockAsOf = ##class(BasketOdds.Config).AsOf()
     if asOfText = "" {
-        set asOf = ##class(BasketOdds.Config).AsOf()
-        // The app works on the next working day (Friday's data, Monday's shipping): with no asOf the
-        // answer also gives the days left on that day, the number the app shows.
-        set shipDay = asOf + $case($zdate(asOf, 10), 5: 3, 6: 2, : 1)
+        // The stock is the business date's (Friday); the lots leave on the next working day (Monday).
+        set asOf = ##class(BasketOdds.SCO.AnalysisContext).ShipDay(stockAsOf)
     } else {
         set asOf = $zdateh(asOfText, 3, , , , , , , "")
         if asOf = "" {
@@ -54,6 +53,7 @@ ClassMethod Next(item As %String, asOfText As %String = "", minDays As %String =
         "item": (item),
         "itemName": (itemName),
         "asOf": ($zdate(asOf, 3)),
+        "stockAsOf": ($zdate(stockAsOf, 3)),
         "minDays": (minDays),
         "shipOnlyIfExpiresAfter": ($zdate(cutoff, 3)),
         "rule": ("In stock, not expired, and expiring after " _ $zdate(cutoff, 3)
@@ -64,10 +64,6 @@ ClassMethod Next(item As %String, asOfText As %String = "", minDays As %String =
     }
     if location '= "" {
         set answer.location = location
-    }
-    if shipDay '= "" {
-        set answer.shipDay = $zdate(shipDay, 3)
-        set answer.shipDayNote = "daysLeft counts from asOf, daysLeftOnShipDay from " _ $zdate(shipDay, 3) _ ", the shipping day the app shows; okOnShipDay says whether the lot passes the rule then, and lotOnShipDay is the first lot that does. Pass asOf=" _ $zdate(shipDay, 3) _ " to pick by that day."
     }
 
     // The zone comes from our slotting (BasketOdds_Data.LotSlot): SCO only
@@ -104,11 +100,6 @@ ClassMethod Next(item As %String, asOfText As %String = "", minDays As %String =
         if (rs.zoneCode = "") && (##class(BasketOdds.Cube.Fn).Day(rs.storageDate) > asOfRun) { set lot.zone = "DOCK", lot.zoneName = "Loading dock, just received" }
         if day '= "" {
             set lot.daysLeft = day - asOf
-            if shipDay '= "" {
-                set lot.daysLeftOnShipDay = day - shipDay
-                // The same rule applied on the shipping day: false means the lot would be too soon then.
-                do lot.%Set("okOnShipDay", (day > (shipDay + minDays)) && (+rs.quantity > 0), "boolean")
-            }
         }
         if +rs.quantity <= 0 {
             set lot.reason = "empty"
@@ -130,14 +121,6 @@ ClassMethod Next(item As %String, asOfText As %String = "", minDays As %String =
         do answer.skipped.%Push(lot)
     }
     set answer.lotsChecked = lots
-    // The lot the app picks on the shipping day: the first usable one that still passes the rule then.
-    if shipDay '= "" {
-        do answer.%Set("lotOnShipDay", "", "null")
-        set iter = usable.%GetIterator()
-        while iter.%GetNext(, .u) {
-            if u.okOnShipDay { set answer.lotOnShipDay = u quit }
-        }
-    }
     // With qty: the lots to pick, in the same order, until the units are covered.
     if qty '= "" {
         set left = +qty, pick = [], iter = usable.%GetIterator()

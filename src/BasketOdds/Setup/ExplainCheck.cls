@@ -11,6 +11,15 @@ ClassMethod Run() As %Status
 {
     set sc = $$$OK
     try {
+        // The options of the shortage issue are in the answers only while SCO waits for a choice; a
+        // check before this one may have closed and reopened it, and SCO takes about a minute to offer
+        // them again.
+        for i = 1:1:60 {
+            set w = {}.%FromJSON(##class(BasketOdds.SCO.Choice).Offers()), ready = 0, it = w.%GetIterator()
+            while it.%GetNext(.k, .o) { set:(k [ "BO-WAIT-")&&o.waiting&&$isobject(o.options)&&o.options.%Size() ready = 1 }
+            quit:ready
+            hang 3
+        }
         do ..Fields(.fields)
         set glossary = ##class(BasketOdds.API.Explain).Glossary()
         set errors = ..Problems(.fields, glossary)

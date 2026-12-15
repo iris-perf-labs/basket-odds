@@ -37,6 +37,12 @@ A fourth: one drawer said skipping an order delays 83 baskets and, below, that d
 Both sums were right, but the first sentence described another one. Every check compared a number with the
 database, and none compared two sentences of the app. One does now, and it fails the build.
 
+An outside review said "over 99%" assumes trucks are independent. Before changing the model we measured
+it: two trucks of one supplier both missed the day in 6.1% of the pairs, two of different suppliers in
+6.2%. They are not late together in this data, so the model stays and the proof is on the Proof screen.
+On the way we found a real defect: the simulation drew each line of one truck on its own day. A truck now
+has one draw, and its parts come together.
+
 ## What we would do next
 
 - Test the odds on mornings that nobody has looked at yet, as soon as there is newer data.

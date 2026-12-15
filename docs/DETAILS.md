@@ -18,10 +18,10 @@ an answer sent straight to SCO that does not say who gave it is refused.
 | Issue | Option | What happens |
 |---|---|---|
 | Missing part | Call the supplier first | The supplier of the delivery longest past its day is asked to have it at the dock on the shipping day; followed until SCO shows the delivery |
-| Missing part | Buy a backup | The missing units are approved as a purchase from the supplier that delivers the part soonest |
+| Missing part | Buy a backup | A purchase order for the missing units is placed in SCO with the supplier that delivers the part soonest |
 | Missing part | Do nothing | Recorded as rejected, with the reason Sam must give |
 | Late supplier | Hold the date | The supplier is asked to deliver by the planned day; followed until SCO shows the delivery |
-| Late supplier | Buy per the buy plan | This week's purchases of the part are approved, once, however many issues point at them |
+| Late supplier | Buy per the buy plan | This week's purchases of the part are approved and their purchase orders placed in SCO, once, however many issues point at them |
 | Late supplier | Do nothing | Recorded as rejected, with the reason Sam must give |
 | Humidity | Protect the lots | The check is recorded and, where the advice is to move them, the lots are marked in the core racks |
 | Humidity | Watch the zone, Do nothing | The check is recorded, the lots stay |
@@ -48,6 +48,17 @@ life of the freshest lot of its item, the rule the simulation uses; Sam can type
 - Undo deletes the lots and puts the shipment back on the road. If stock has left those lots, it refuses.
 - The purchase order's own status in SCO is left as it is: closing an order is the buyer's work.
 
+## Placing a purchase
+
+Approving a purchase places the purchase order in SCO ([SCO/Order.cls](../src/BasketOdds/SCO/Order.cls)),
+through the same Data API: one order, one line, with the uid of the decision. One whose order day comes
+later waits, and the morning run places it on that day.
+
+- Until the next morning's run the approval counts as the delivery on the way, then the order does. The
+  build checks that the units are never counted twice.
+- Undo takes the order out of SCO. If it shipped or someone changed it there, it refuses.
+- The order is a record in SCO: sending it to the supplier is the job of the company's own EDI or email.
+
 ## Choices we made
 
 The contest data does not settle everything, so some rules are ours. Each one is in the code with
@@ -61,6 +72,12 @@ the reason, and in the diary:
   In the data a trip takes about three days whatever the ETA says. An ETA the supplier gives Sam on
   a call counts instead.
 - A suggestion counts as on the way as soon as Sam approves it, so it is never suggested twice.
+- A late delivery is an SCO issue opened by SCO itself: the issue KPI `LateDeliveries` (shipped, past the
+  committed day, not received) on our supplier cube, one issue per delivery. Logging the call or receiving
+  the delivery closes it with the note and the decision uid; undo opens it again. A closed one stays
+  closed: SCO counts it as known and does not raise it again.
+- The next-lot API with no `asOf` picks for the shipping day (Monday), the day the lot leaves and the one
+  the app shows; `stockAsOf` says the stock is Friday's. With `asOf` it picks for that day.
 - A promise needs the parts of the new order ready on its committed day in 9 of 10 futures, and no
   accepted order may lose 5 points or more. The chance it also ships that day (past handling
   delays) is shown beside it but does not decide: a promise cannot change the handling.
@@ -114,9 +131,12 @@ the reason, and in the diary:
 
 - The audit trail refuses updates and deletes from the app and from SQL. An administrator with direct
   access to the database files or globals can still change it, as in any database without a signed log.
-- The chance that one of several deliveries comes treats each delivery as independent. Counting only
-  the best one of each supplier, the chance of the 50 Candy Canes by Monday is still over 99%. Something
-  that stops every road at once is not in that number.
+- The chance that one of several deliveries comes treats each truck as independent, and the lines of one
+  truck as one. We measured it: on the 16 past mornings, two trucks of one supplier both missed the day in
+  6.1% of the pairs, two of different suppliers in 6.2%, so one supplier's trucks are not late together in
+  this data. Something that stops every road at once (a storm, a strike) is not in that number. The 224
+  answers behind "any one of nine" had no miss at all, so they show it was never wrong, not how often a
+  "99%" fails.
 - We changed the engine after seeing the first backtest on these same 16 mornings, so the new score
   is not a test on days nobody had looked at. The data has no later ones.
 - The backtest measures shipments on the road only, the input with the most uncertainty, not whole store

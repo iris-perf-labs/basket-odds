@@ -108,7 +108,10 @@ ClassMethod Differences(a As %DynamicObject, Output facts As %Integer) As %List
         set offer = b.offers.%Get(uid)
         continue:'$isobject(offer)||(offer.options.%Size()<2)
         do ..Same(uid _ " orders: pick list, option to do nothing", waits(item), +offer.options.%Get(0).description, .err, .facts)
-        do ..Same(uid _ " baskets: pick list, option to do nothing", held(item), offer.options.%Get(0).basketsLate, .err, .facts)
+        do ..Same(uid _ " baskets: pick list, option to do nothing", held(item), offer.options.%Get(0).basketsWaiting, .err, .facts)
+        // Calling or doing nothing, the same deliveries come: the average late cannot differ, nor pass the baskets that wait.
+        do:offer.options.%Get(1).name="Call the supplier first" ..Same(uid _ " late on average: doing nothing, calling", offer.options.%Get(0).basketsLate, offer.options.%Get(1).basketsLate, .err, .facts)
+        do ..Same(uid _ " late on average: at most the baskets that wait", 1, offer.options.%Get(0).basketsLate <= held(item), .err, .facts)
     }
 
     // A late delivery: the ask on Today, and the options SCO weighs for it.

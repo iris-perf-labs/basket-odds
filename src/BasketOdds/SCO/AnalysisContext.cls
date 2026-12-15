@@ -193,7 +193,7 @@ ClassMethod OptionName(code As %String) As %String
 /// The options the analysis weighs, in SCO's own shape (ActionScenario), option 0 being to do
 /// nothing. All numbers come from the newest Basket Odds run:
 ///   costImpact: what the option costs in US dollars (empty when the app cannot price it);
-///   timeImpact: baskets still late after the option (empty when the simulation does not measure it);
+///   timeImpact: baskets still late after the option, on average over the futures (empty when the simulation does not measure it);
 ///   feasibility: 0 to 100, the supplier's share of deliveries by the committed day for a supplier
 ///     step, 100 for a step in the warehouse, empty when unknown;
 ///   supportingData: the numbers behind it (JSON).
@@ -206,33 +206,36 @@ ClassMethod Scenarios(code As %String, f As %DynamicObject) As %DynamicArray
             $fnumber(late * basket, "", 2), late, 100, rec, {"basketsLate": (+late), "basketValue": (basket)}))
         do out.%Push(..Option("Hold the date", "Ask " _ f.supplier _ " to deliver " _ f.units _ " " _ f.part _ $select(f.transit: " on its ETA ", 1: " by ") _ ..Day(f.planned)
             _ $select(gain > 0: ": +" _ gain _ " baskets on time if the supplier keeps the date, about US$ " _ $fnumber(gain * basket, ",", 0) _ ". No purchase: the line is already bought.", 1: ": no measurable gain, on its day it is still too late or too small for the baskets waiting for it.")
-            _ " Feasibility is the supplier's on-time record.",
+            _ ..Keeps(f.supplier, onTime),
             $fnumber((late - gain) * basket, "", 2), late - gain, onTime, rec, {"basketsSaved": (+gain), "supplierOnTimePct": (onTime)}))
         set buy = ..BuyNow(f.oddsRun, f.partId)
         if buy.lines || (code = "buyElsewhere") {
             set left = buy.basketsLate
             do out.%Push(..Option("Buy per the buy plan", $select(buy.lines: "Place this week's " _ buy.lines _ " purchase" _ $select(buy.lines = 1: "", 1: "s") _ " of " _ f.part _ " from the buy plan: " _ $fnumber(buy.units, ",", 0) _ " units, US$ " _ $fnumber(buy.value, ",", 0)
-                _ ", sized to cover 9 futures in 10" _ $select(buy.shared > 1: ", the same purchases for all " _ buy.shared _ " late deliveries of " _ f.part _ " (count them once)", 1: "") _ "; " _ $select(left > 0: "about " _ left _ " baskets are due before it can arrive and still ship late.", 1: "it arrives before the baskets need it.") _ " Feasibility is the slowest supplier's on-time record.",
+                _ ", sized to cover 9 futures in 10" _ $select(buy.shared > 1: ", the same purchases for all " _ buy.shared _ " late deliveries of " _ f.part _ " (count them once)", 1: "") _ "; " _ $select(left > 0: "about " _ left _ " baskets are due before it can arrive and still ship late.", 1: "it arrives before the baskets need it.") _ ..Keeps("The slowest supplier of these", buy.onTime),
                 1: "The buy plan has no purchase of " _ f.part _ " to place this week."),
                 buy.value + (left * basket), $select(buy.lines: left, 1: ""), buy.onTime, rec, {"purchases": (buy.lines), "units": (buy.units), "value": (buy.value), "basketsLate": (left)}))
         }
     } elseif f.kind = "shortage" {
-        set value = $fnumber(f.baskets * basket, "", 2), day = ..Day(f.day), sure = $select(f.chance >= 0.99: "over 99%", 1: $fnumber(f.chance * 100, "", 0) _ "%")
+        // What every option is measured by: the baskets still late on average, given the chance that enough is here.
+        // A delivery on the road comes whether Sam calls or not, so no option starts from zero or from all of them.
+        set value = $fnumber(f.baskets * basket, "", 2), day = ..Day(f.day), late = +$fnumber(f.baskets * (1 - f.chance), "", 1), sure = $select(f.chance >= 0.99: "over 99%", 1: $fnumber(f.chance * 100, "", 0) _ "%")
         set waits = f.orders _ " store order" _ $select(f.orders = 1: "", 1: "s") _ ", " _ $fnumber(f.baskets, ",", 0) _ " baskets"
-        do out.%Push(..Option("Do nothing", waits _ ", wait for " _ $fnumber(f.units, ",", 0) _ " " _ f.part _ ", about US$ " _ $fnumber(value, ",", 0) _ " of store orders (cost: that revenue, held until the part is here). "
+        do out.%Push(..Option("Do nothing", waits _ ", wait for " _ $fnumber(f.units, ",", 0) _ " " _ f.part _ ", about US$ " _ $fnumber(value, ",", 0) _ " of store orders. "
             _ $select(f.deliveries: $select(f.deliveries = 1: "One delivery carries it", 1: f.deliveries _ " deliveries carry it") _ ": " _ sure _ " chance that enough is here by " _ day _ ".", 1: "No delivery brings it by " _ day _ "."),
-            value, f.baskets, 100, rec, {"orders": (f.orders), "baskets": (f.baskets), "chance": (f.chance)}))
+            $fnumber(late * basket, "", 2), late, 100, rec, {"waiting": (f.baskets), "orders": (f.orders), "baskets": (f.baskets), "chance": (f.chance)}))
         if f.call '= "" {
-            set left = $select(f.callUnits >= f.units: 0, 1: f.baskets)
+            set left = (f.callUnits < f.units)
             do out.%Push(..Option("Call the supplier first", "Ask " _ f.supplier _ " to have its " _ $fnumber(f.callUnits, ",", 0) _ " units at the dock on " _ day _ $select(f.daysLate: ", " _ f.daysLate _ " day" _ $select(f.daysLate = 1: "", 1: "s") _ " after the day it committed to", 1: "") _ ". "
-                _ $select(left: "It covers part of the orders that wait.", 1: "That delivery alone frees all " _ f.orders _ " orders.") _ " No purchase: it is already bought. Feasibility is the chance that this truck is here by then.",
-                $fnumber(left * basket, "", 2), left, $select(f.callChance = "": "", 1: $fnumber(f.callChance * 100, "", 0)), rec, {"delivery": (f.call), "units": (f.callUnits), "daysLate": (f.daysLate)}))
+                _ $select(left: "It covers part of the orders that wait.", 1: "That delivery alone frees all " _ f.orders _ " orders.") _ " No purchase: it is already bought." _ $select(f.callChance = "": "", 1: " Chance that this truck is here by then: " _ $fnumber(f.callChance * 100, "", 0) _ "%" _ $select(f.deliveries > 1: "; with the other " _ (f.deliveries - 1) _ " that carry it, " _ sure, 1: "") _ "."),
+                $fnumber(late * basket, "", 2), late, $select(f.callChance = "": "", 1: $fnumber(f.callChance * 100, "", 0)), rec, {"waiting": (f.baskets), "delivery": (f.call), "units": (f.callUnits), "daysLate": (f.daysLate)}))
         }
         if f.buySupplierId '= "" {
-            set inTime = (f.buyArrives ']] f.day)
+            // In time in 9 orders of 10: then it fails only when the order and the deliveries on the road all do.
+            set inTime = (f.buyArrives ']] f.day), late = $select(inTime: +$fnumber(late * 0.1, "", 1), 1: late)
             do out.%Push(..Option("Buy a backup", "Order " _ $fnumber(f.units, ",", 0) _ " more from " _ f.buySupplier _ " on " _ day _ ", US$ " _ $fnumber(f.buyCost, ",", 2) _ ": here by " _ ..Day(f.buyArrives) _ " in 9 orders of 10"
-                _ $select(inTime: ".", 1: ", too late for " _ day _ ". It only helps if none of the deliveries on the road comes before.") _ " Feasibility is the supplier's on-time record.",
-                $fnumber(f.buyCost + $select(inTime: 0, 1: value), "", 2), $select(inTime: 0, 1: f.baskets), ..SupplierOnTime(f.buySupplierId), rec, {"supplier": (f.buySupplierId), "units": (f.units), "arrives": (f.buyArrives), "cost": (f.buyCost)}))
+                _ $select(inTime: ".", 1: ", too late for " _ day _ ". It only helps if none of the deliveries on the road comes before.") _ ..Keeps(f.buySupplier, ..SupplierOnTime(f.buySupplierId)),
+                $fnumber(f.buyCost + (late * basket), "", 2), late, ..SupplierOnTime(f.buySupplierId), rec, {"waiting": (f.baskets), "supplier": (f.buySupplierId), "units": (f.units), "arrives": (f.buyArrives), "cost": (f.buyCost)}))
         }
     } elseif f.kind = "order" {
         set atRisk = $fnumber(f.baskets * (1 - f.chance), "", 0)
@@ -313,7 +316,7 @@ ClassMethod ZoneValue(zone As %String, asOf As %Date, peak As %Integer, expiring
          JOIN SC_Data.ProductInventory i ON i.uid = s.lotUid
          JOIN SC_Data.Product p ON p.uid = i.productId
          JOIN BasketOdds_Data.HumidityLimit l ON l.category = p.productCategory
-         JOIN (SELECT productId AS pid, SUM("value") / SUM(quantity) AS uc FROM SC_Data.PurchaseOrderLine GROUP BY productId) c ON c.pid = i.productId
+         JOIN (SELECT productId AS pid, SUM("value") / SUM(quantity) AS uc FROM SC_Data.PurchaseOrderLine WHERE NOT (purchaseOrderId %STARTSWITH 'BO-BUY-') GROUP BY productId) c ON c.pid = i.productId
          WHERE s.zoneCode = :zone AND i.quantity > 0 AND CAST(i.expirationDate AS DATE) > :shipDay AND l.warnAbove < :peak)
     quit +$fnumber(+v, "", 2)
 }
@@ -367,6 +370,12 @@ ClassMethod SupplierOnTime(supplier As %String) As %String
          INTO :n, :ok FROM SC_Data.SupplyShipment
          WHERE supplierId = :supplier AND actualTimeOfArrival IS NOT NULL AND CAST(actualTimeOfArrival AS DATE) <= :asOf)
     quit $select(+n > 0: $fnumber(ok / n * 100, "", 0), 1: "")
+}
+
+/// " X kept its day in 60% of its deliveries so far." The option's feasibility in SCO, in words.
+ClassMethod Keeps(supplier As %String, onTime As %String) As %String
+{
+    quit $select(onTime = "": "", 1: " " _ supplier _ " kept the day it committed to in " _ onTime _ "% of its deliveries so far.")
 }
 
 /// Saves the options as SCO ActionScenario rows on the analysis.

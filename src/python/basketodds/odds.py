@@ -39,6 +39,8 @@ import bisect
 import random
 from collections import defaultdict
 
+from .travel import same_luck
+
 MRSL_DAYS = 21
 INF = float("inf")
 
@@ -156,9 +158,17 @@ def _take(lots, threshold, qty):
 # One simulated future
 # ---------------------------------------------------------------------------
 
-def draw_day(item, rng):
-    """Arrival day of an inbound delivery in one future."""
-    return item["base"] + rng.choice(item["ok"]) if item["ok"] else item["floor"]
+def truck(item):
+    """What one draw is shared by: the shipment for the lines of a truck, else the item."""
+    return item["id"].split("|")[1] if item["id"].startswith("SHIP|") else item["id"]
+
+
+def draw_day(item, u):
+    """Arrival day of an inbound delivery in one future, from its truck's draw u (0 to 1):
+    every part of one truck takes the same place in the same range of arrivals, so they come
+    on the same day (travel.same_luck)."""
+    ok = item["ok"]
+    return item["base"] + ok[min(int(u * len(ok)), len(ok) - 1)] if ok else item["floor"]
 
 
 def run_once(prep, rng, overrides=None, watch_days=(), xrng=None, until=None):
@@ -177,10 +187,11 @@ def run_once(prep, rng, overrides=None, watch_days=(), xrng=None, until=None):
     overrides = overrides or {}
 
     arrivals = defaultdict(list)
+    luck = {}
     for item in prep["inbound"]:
         # Always draw, so a future with an action has the same luck as the
         # future without it, delivery by delivery.
-        day = draw_day(item, rng)
+        day = draw_day(item, same_luck(rng, luck, truck(item)))
         if item["id"] in overrides:
             # The action is a deadline: no later than this day, early stays early.
             day = min(day, max(overrides[item["id"]], item["floor"]))

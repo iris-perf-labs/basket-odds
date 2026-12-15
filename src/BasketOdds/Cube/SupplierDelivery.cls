@@ -36,6 +36,8 @@ XData Cube [ XMLNamespace = "http://www.intersystems.com/deepsee" ]
   </dimension>
   <measure name="daysLateRequested" displayName="Days late vs requested (avg)" sourceExpression="##class(BasketOdds.Cube.Fn).DaysLate(%source.requestedTimeOfArrival,%source.actualTimeOfArrival)" aggregate="AVG" type="number"/>
   <measure name="daysLateCommitted" displayName="Days late vs committed (avg)" sourceExpression="##class(BasketOdds.Cube.Fn).DaysLate(%source.committedTimeOfArrival,%source.actualTimeOfArrival)" aggregate="AVG" type="number"/>
+  <!-- SCO's issue KPIs read the facts through a listing: one issue per delivery (KPIs.cls, LateDeliveries). -->
+  <listing name="Shipments" fieldList="uid, supplierId, committedTimeOfArrival, estimatedTimeOfArrival, actualTimeOfArrival"/>
 </cube>
 }
 

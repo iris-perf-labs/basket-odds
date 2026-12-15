@@ -36,6 +36,33 @@ ClassMethod Definitions() As %DynamicArray
             }
         })
     }
+    // Task 1, the issue side: SCO itself opens one issue per delivery that is past the day the
+    // supplier committed to and not here (its per-minute task, or POST /scbi/v1/kpiissues). Logging
+    // the call or receiving it at the dock closes that issue with Sam's note (SCO/Issues.cls, LateKpi).
+    // The description is copied into each issue and must stay under 128 characters.
+    do list.%Push({
+        "name": (..#LATEKPI),
+        "label": "Deliveries past the committed day",
+        "description": "Shipped, past the day the supplier committed to, not received: call the supplier.",
+        "type": "DeepSee",
+        "baseObject": "SupplyShipment",
+        "status": "active",
+        "watchingThreshold": 1,
+        "warningThreshold": 10,
+        "issueKpi": true,
+        "defaultIssueSeverity": 2,
+        "deepseeKpiSpec": {
+            "namespace": "SC",
+            "cube": "BOSupplierDelivery",
+            "kpiMeasure": "%COUNT",
+            "valueType": "raw",
+            "kpiConditions": ["[vsCommitted].[H1].[status].&[Overdue]"],
+            "baseConditions": [],
+            "kpiDimensions": [
+                {"name": "supplier", "label": "Supplier", "cubeDimension": "[supplier].[H1].[name]"}
+            ]
+        }
+    })
     // Task 3. Lower is better: watch from 1 critical hour, warn from 6.
     do list.%Push({
         "name": "HumidityCriticalHours",
@@ -110,6 +137,9 @@ ClassMethod Definitions() As %DynamicArray
     quit list
 }
 
+/// The issue KPI of the late deliveries.
+Parameter LATEKPI = "LateDeliveries";
+
 /// Cubes behind the KPIs, built in this order.
 Parameter CUBES = "BOSupplierDelivery,BOZoneHumidity,BOShelfLife,BOSalesOrders";
 
@@ -146,6 +176,14 @@ ClassMethod Register() As %Status
             write "KPI: ", name, " ", action, !
         }
     }
+    quit:$$$ISERR(sc) sc
+    // SCO raises the issues of an issue KPI once a minute; asked here so they are there at once.
+    set %response = ##class(%CSP.Response).%New()
+    set reply = ##class(SC.Core.API.KPI.IssueApiImpl).UpdateKpiIssues({"kpi": (..#LATEKPI)})
+    if (+%response.Status >= 300) || '$isobject(reply) {
+        quit $$$ERROR($$$GeneralError, "SCO did not raise the issues of KPI " _ ..#LATEKPI _ ": " _ %response.Status)
+    }
+    write "KPI: ", ..#LATEKPI, " raised ", reply.newIssue, " SCO issues (", reply.existIssue, " already there)", !
     quit sc
 }
 
@@ -203,6 +241,15 @@ ClassMethod Check() As %Status
         ", on time vs committed ", $list(totals, 3), " (as of ", asOf, ")", !
     set sc = ..CheckShelf(.errors)
     quit:$$$ISERR(sc) sc
+    // The issue KPI: one SCO issue per delivery past the committed day and not here, no more, no less.
+    set kpi = ..#LATEKPI, as = ##class(BasketOdds.Config).AsOf()
+    &sql(SELECT COUNT(*) INTO :late FROM SC_Data.SupplyShipment WHERE CAST(committedTimeOfArrival AS DATE) < :as
+         AND (actualTimeOfArrival IS NULL OR CAST(actualTimeOfArrival AS DATE) > :as))
+    &sql(SELECT COUNT(*), COUNT(DISTINCT impactedObjectId) INTO :issues, :ships FROM SC_Data.Issue WHERE triggerType = 'KPI' AND triggerObjectId = :kpi)
+    &sql(SELECT COUNT(*) INTO :strays FROM SC_Data.Issue i WHERE i.triggerObjectId = :kpi AND NOT EXISTS (SELECT 1 FROM SC_Data.SupplyShipment s
+         WHERE s.uid = i.impactedObjectId AND CAST(s.committedTimeOfArrival AS DATE) < :as AND (s.actualTimeOfArrival IS NULL OR CAST(s.actualTimeOfArrival AS DATE) > :as)))
+    set:(issues'=late)||(ships'=late)||strays errors = errors _ $listbuild("KPI " _ kpi _ ": " _ issues _ " SCO issues on " _ ships _ " deliveries, " _ late _ " late by SQL, " _ strays _ " on others")
+    write "KPI check: ", kpi, " opened one SCO issue for each of the ", late, " deliveries past the committed day", !
     if errors '= "" {
         quit $$$ERROR($$$GeneralError, "Cube differs from SQL: " _ $listtostring(errors, "; "))
     }

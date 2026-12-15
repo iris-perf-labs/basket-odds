@@ -5,7 +5,10 @@ Task 4 asks for a dashboard in SCO. The installer builds one in the SCO analytic
 
 ## Open it
 
-1. Management Portal, namespace `SC`, **Analytics > User Portal**.
+From the app: on **Today**, next to "Warehouse dashboard", **See the SCO dashboard** shows the six widgets
+and **Open it in SCO** opens the dashboard itself in a new tab (SCO asks to sign in once).
+
+Or: 1. Management Portal, namespace `SC`, **Analytics > User Portal**.
 2. Folder **Basket Odds**, dashboard **Basket Odds**.
 
 Direct link on the default port: `http://localhost:52773/csp/sc/_DeepSee.UserPortal.DashboardViewer.zen?DASHBOARD=Basket%20Odds/Basket%20Odds.dashboard`
