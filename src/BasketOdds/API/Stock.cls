@@ -74,7 +74,7 @@ ClassMethod Report(item As %String = "") As %DynamicObject
         "summary": {"short": (counts("short")), "watch": (counts("watch")), "covered": (counts("covered"))},
         "rules": [
             "onHand: units in SCO stock with an expiration date. storeReady: more than 21 days of shelf life left on the business date, so they can still go to a store.",
-            "On the way: shipments in transit, open purchase order lines net of what was shipped, and purchases approved here that SCO does not show yet.",
+            "On the way: shipments in transit, open purchase order lines net of what was shipped, and purchases approved here since the data's day (ordered in SCO, counted there from the next morning).",
             "dueToHorizon: units of the part in the accepted store orders and the demand plan, through the recipes (BOM).",
             "lastsTo90: last day (counting the business date as day 1 of daysCovered90) that ships on time in 9 simulated futures out of 10 with what is on hand and on the way. shortFromTypical: first short day in the typical future.",
             "status: short if it runs out within 7 days (in 1 future out of 10), watch if before the horizon, covered otherwise.",
@@ -115,7 +115,8 @@ ClassMethod Parts(runId As %Integer, asOf As %Date, Output parts)
     }
     set rs = ##class(BasketOdds.API.SQL).Run("SELECT %EXACT(l.productId) AS part, l.quantity - ISNULL((SELECT SUM(s.quantityShipped) "
         _ "FROM SC_Data.SupplyShipmentLine s WHERE s.purchaseOrderLineId = l.uid), 0) AS rest FROM SC_Data.PurchaseOrder p "
-        _ "JOIN SC_Data.PurchaseOrderLine l ON l.purchaseOrderId = p.uid WHERE p.orderStatus IN ('OPEN', 'PARTIALSHIP')")
+        _ "JOIN SC_Data.PurchaseOrderLine l ON l.purchaseOrderId = p.uid WHERE p.orderStatus IN ('OPEN', 'PARTIALSHIP') "
+        _ "AND (p.orderPlacedDate IS NULL OR CAST(p.orderPlacedDate AS DATE) <= ?)", asOf)
     while rs.%Next() {
         continue:(rs.rest<=0)||'$data(parts(rs.part))
         set parts(rs.part, "onOrder") = $get(parts(rs.part, "onOrder")) + rs.rest

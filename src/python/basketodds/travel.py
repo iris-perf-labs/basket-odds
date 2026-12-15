@@ -75,14 +75,39 @@ def chance_by(draws, base, day):
 
 
 def chance_enough(shipments, need):
-    """Chance that the shipments arriving bring at least `need` units, from (units,
-    chance) pairs, each shipment drawn on its own as in the simulation."""
+    """Chance that the shipments arriving bring at least `need` units, from (units, chance,
+    truck) triples, drawn as in the simulation (same_luck): the lines of one truck come
+    together, different trucks each on their own luck."""
+    groups = {}
+    for s in shipments:
+        units, chance = s[0], s[1]
+        groups.setdefault(s[2] if len(s) > 2 else object(), []).append((units, chance))
     odds = {0: 1.0}  # units so far, capped at need -> chance
-    for units, chance in shipments:
+    for trucks in groups.values():
+        # One draw u for the supplier: a truck is here when u falls under its chance, so the
+        # likelier trucks come first and a truck is never here while a likelier one is not.
+        trucks.sort(key=lambda t: -t[1])
+        came, steps = 0, []
+        for i, (units, chance) in enumerate(trucks):
+            nxt_chance = trucks[i + 1][1] if i + 1 < len(trucks) else 0.0
+            came += units
+            steps.append((came, chance - nxt_chance))
+        steps.append((0, 1.0 - trucks[0][1]))
         nxt = {}
         for have, p in odds.items():
-            got = min(need, have + units)
-            nxt[got] = nxt.get(got, 0.0) + p * chance
-            nxt[have] = nxt.get(have, 0.0) + p * (1 - chance)
+            for units, q in steps:
+                if q > 0:
+                    got = min(need, have + units)
+                    nxt[got] = nxt.get(got, 0.0) + p * q
         odds = nxt
     return odds.get(need, 0.0)
+
+
+def same_luck(rng, cache, truck):
+    """The one draw (0 to 1) a truck has in a simulated future: every part it carries comes
+    on the same day. Different trucks draw on their own, of one supplier too: in the contest
+    history two trucks of one supplier missed the day together no more often than two trucks
+    of different suppliers (backtest.py, same_supplier)."""
+    if truck not in cache:
+        cache[truck] = rng.random()
+    return cache[truck]

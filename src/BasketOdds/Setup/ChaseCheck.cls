@@ -32,6 +32,11 @@ ClassMethod Run() As %Status
         set:call.status'="done" errors = errors _ $listbuild("call saved as " _ call.status)
         set:call.previousDate'=##class(BasketOdds.Cube.Fn).Day(eta0) errors = errors _ $listbuild("old ETA not kept")
         set:call.issueUid'="" errors = errors _ $listbuild("a call opened an SCO issue")
+        // 1b. The issue SCO's KPI opened for this late delivery is closed, with the call.
+        set kpi = ##class(BasketOdds.Setup.KPIs).#LATEKPI, cuid0 = call.uid _ ":%"
+        &sql(SELECT COUNT(*) INTO :kpiIssues FROM SC_Data.Issue WHERE triggerObjectId = :kpi AND impactedObjectId = :ship)
+        &sql(SELECT COUNT(*) INTO :kpiClosed FROM SC_Data.Issue WHERE triggerObjectId = :kpi AND impactedObjectId = :ship AND status = 'closed' AND resolutionNote LIKE :cuid0)
+        set:(kpiIssues'=1)||(kpiClosed'=1) errors = errors _ $listbuild("SCO KPI issue of the delivery: " _ kpiIssues _ " found, " _ kpiClosed _ " closed by the call")
 
         // 2. The board shows it on the delivery.
         set board = {}.%FromJSON(##class(BasketOdds.API.Board).Report())
@@ -50,6 +55,8 @@ ClassMethod Run() As %Status
         &sql(SELECT COUNT(*) INTO :n FROM BasketOdds_Data.ActionEvent WHERE actionUid = :cuid)
         &sql(SELECT status INTO :st FROM BasketOdds_Data.Action WHERE uid = :cuid)
         set:(n'=2)||(st'="cancelled") errors = errors _ $listbuild("after undo: " _ st _ ", " _ n _ " audit rows")
+        &sql(SELECT COUNT(*) INTO :kpiOpen FROM SC_Data.Issue WHERE triggerObjectId = :kpi AND impactedObjectId = :ship AND status = 'open')
+        set:kpiOpen'=1 errors = errors _ $listbuild("undo did not open the SCO KPI issue of the delivery again")
 
         // 4. A call without a day changes nothing in SCO.
         $$$ThrowOnError(##class(BasketOdds.Engine.Actions).Decide("chase", ship, "approve", "check: no answer", .call2))

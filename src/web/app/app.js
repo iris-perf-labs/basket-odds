@@ -15,6 +15,8 @@ async function call(path, body) {
   try { j = await r.json(); } catch (e) { j = null; }
   if (!r.ok) throw new Fail(r.status, (j && j.error && j.error.message) || (r.status === 401 ? "User or password not accepted" : path + " answered " + r.status));
   if (body !== undefined && path === "/actions" && j && j.uid) mineAdd(j.uid);
+  // A choice on an SCO issue names in its answer the decisions it recorded.
+  if (body !== undefined && path.endsWith("/choose") && j) new Set(JSON.stringify(j).match(/BO-[A-Z]+-\d{5,}/g) || []).forEach(mineAdd);
   return j;
 }
 /* The decisions made in this browser: the demo user is shared, so a tick that is not in this
@@ -274,6 +276,8 @@ const OFFERS = M.offers || {};
 const lateOffer = ref => "BO-LATE-" + ref;
 const chosenOn = uid => { const c = (OFFERS[uid] || {}).chosen; return c ? { status: "chosen", note: String(c.result || "").replace(/\d{4}-\d\d-\d\d/g, fd), uid, at: hm(c.at), ago: agoDay(c.at), by: c.by, name: c.name } : null; };
 const groupDecided = refs => refs.length && refs.every(r => decisions[r]) ? decisions[refs[0]] : null;
+/* An approved purchase whose purchase order this app already placed in SCO. */
+const inSco = a => a.kind === "buy" && a.status === "approved" && !!a.purchaseOrderLine;
 const tracked = D.decided.filter(a => a.kind === "buy" && ["approved", "ordered", "arrived", "done"].includes(a.status));
 const whatOf = a => a.kind === "discard" ? `Write off ${n0(a.units)} ${part(a.item)}` : a.kind === "buy" ? `Order ${n0(a.units)} ${part(a.item)} from ${sup(a.supplier)}` : a.kind === "reduce" ? `Reduce ${part(a.item)} with ${sup(a.supplier)} to ${n0(a.keep)} units` : a.kind === "expedite" ? `Ask ${sup(a.supplier)} to deliver ${n0(a.units)} ${part(a.item)} sooner` : a.kind === "chase" ? `Called ${sup(a.supplier)} about ${(SHIP[a.ref] && shipPOs(SHIP[a.ref])) || "delivery " + String(a.ref || "").slice(0, 8)}${a.arriveBy ? ": new ETA " + fd(a.arriveBy) : ""}` : a.kind === "humidity" && D.spells.some(x => x.uid === a.ref) ? humItem(D.spells.find(x => x.uid === a.ref)).title : `${KIND[a.kind] || a.kind}: ${fixText(a.effect)}`;
 const promised = D.promised.filter(o => R.products[o.product]);
@@ -296,7 +300,8 @@ const RUNAT = hm(D.run.startedAt) || "06:00";
 const ISSUE = Object.fromEntries(M.issues.map(i => [i.uid, i]));
 /* The identifiers Sam needs to act on a suggestion: the purchase order and line, the day
    the supplier committed to, the lot and where it sits. All from GET /board. */
-const short = id => String(id || "").slice(0, 8);
+/* An order placed by this app has the decision's uid, shown whole. */
+const short = id => /^BO-BUY-/.test(id || "") ? String(id).replace(/-10$/, "") : String(id || "").slice(0, 8);
 const lineNo = line => String(line || "").split("-").pop();
 const poRef = (po, line) => po ? `PO ${short(po)}${line ? " line " + lineNo(line) : ""}` : "";
 const POL = Object.fromEntries(M.openPurchases.map(p => [p.line, p]));
@@ -427,8 +432,8 @@ function buyItem(b) {
   return { key: buyKey(b), group: "sup", posts: [{ kind: "buy", ref: b.item + "|" + b.purchase }], done: decisions[buyKey(b)], kind: "buy", icon: "buy", tone: due <= 0 ? "crit" : due <= 2 ? "serious" : "info", buy: b, safe: false,
     title: `Order ${n0(b.units)} ${part(b.item)}`, sub: `From ${sup(b.supplier)}, arrives by ${fd(b.arriveBy)}. Why: baskets due from ${fd(onOrAfter(b.neededFrom))} need it; ${need}.`,
     skip: `Baskets that need ${part(b.item)} from ${fd(onOrAfter(b.neededFrom))} wait: what is already on order does not cover them.`,
-    notice: `Approving does not send the order. Place the purchase order with ${sup(b.supplier)} in SCO; Basket Odds finds it there the next morning and moves it to Ordered.`,
-    impact: usd(b.value), impactL: "order value", due: b.orderBy <= NEXTWORK ? DOW[dt(NEXTWORK).getDay()] + " 10:00" : fd(b.orderBy), okLabel: "Approve, then place the PO in SCO", rowLabel: "Approve",
+    notice: b.orderBy <= NEXTWORK ? `Approving places the purchase order with ${sup(b.supplier)} in SCO now. Undo it in History while nothing has shipped.` : `Approving keeps the order for ${fd(b.orderBy)}: that morning Basket Odds places it with ${sup(b.supplier)} in SCO.`,
+    impact: usd(b.value), impactL: "order value", due: b.orderBy <= NEXTWORK ? DOW[dt(NEXTWORK).getDay()] + " 10:00" : fd(b.orderBy), okLabel: b.orderBy <= NEXTWORK ? "Approve and order in SCO" : "Approve for " + fd(b.orderBy), rowLabel: "Approve",
     stats: [["Units", n0(b.units), `${n0(b.unitsTypical)} in a typical simulation`], ["Arrives by", fd(b.arriveBy), `${b.leadDaysP90} days, 9 in 10 deliveries`], ["Covers baskets due", fd(from) + " to " + fd(b.coversDueDatesTo), (from > onOrAfter(b.neededFrom) ? "due " + fd(onOrAfter(b.neededFrom)) + " to " + fd(addDays(from, -1)) + " ship once it arrives; " : "") + "then shelf life runs short"], ["Value", usd(b.value), "$" + b.unitCost.toFixed(2) + " a unit"]],
     why: [`${sup(b.supplier)} delivered this part in ${b.leadDaysP90} days or less 9 times in 10, so the order goes out ${due <= 0 ? "today" : "on " + fd(b.orderBy)}.`,
       lateN ? `${sup(b.supplier)} is late on ${lateN} ${lateN === 1 ? "delivery" : "deliveries"} now; the arrive-by date already counts its delays.` : "",
@@ -532,12 +537,12 @@ function shortItem() {
   return { key: "wait:" + o.issue, group: "sup", offer: o.issue, posts: [], done: chosenOn(o.issue), kind: "expedite", icon: "rush", tone: "warn", due: "before the trucks load",
     title: `${plural(wait.length, "store order waits", "store orders wait")} for ${its.map(i => `${n0(sum(wait, w => sum(w.short.filter(s => s.item === i), s => s.units)))} ${part(i)}`).join(", ")}`,
     sub: "You choose, SCO carries it out and closes the issue. If a delivery is received first, the issue closes by itself.",
-    why: ["Counted from the pick list: an order ships whole or waits, so one missing part holds all of it.", "The chance comes from the arrival times the simulations draw, the same as in the first sentence of Today.", `SCO issue ${o.issue}.`] };
+    why: ["Counted from the pick list: an order ships whole or waits, so one missing part holds all of it.", "Likely late is the average: the baskets that wait, times the chance that the part is not here by then. The chance is the one in the first sentence of Today.", "Calling costs nothing and settles which truck to wait for. Every delivery on the road still counts, called or not.", `SCO issue ${o.issue}.`] };
 }
 /* The options of SCO's issue analysis, to choose from. SCO waits for this answer. */
 function optionsHtml(o) {
   return `<div><h4>Your options, from the SCO issue analysis</h4><div class="opts" role="radiogroup" aria-label="Options">${o.options.map(p => `<label class="opt"><input type="radio" name="opt" value="${p.number}"${p.recommended ? " checked" : ""}${CAN ? "" : " disabled"}>
-    <span><b>${esc(p.name)}</b>${p.recommended ? ` ${chip("good", "Recommended")}` : ""}<em>${[p.basketsLate === null ? "" : `${n0(p.basketsLate)} baskets still late`, p.cost === null ? "" : p.cost ? `${usd(p.cost)} ${/^Buy/.test(p.name) ? "with the purchase" : "at stake"}` : "no cost"].filter(Boolean).join(", ")}</em><small>${esc(p.description)}</small></span></label>`).join("")}</div>
+    <span><b>${esc(p.name)}</b>${p.recommended ? ` ${chip("good", "Recommended")}` : ""}<em>${[p.basketsLate === null ? "" : p.basketsWaiting ? `Likely late: ${p.basketsLate < 0.5 ? "under 1" : n0(p.basketsLate)} of ${n0(p.basketsWaiting)} baskets` : `${n0(p.basketsLate)} baskets still late`, p.cost === null ? "" : p.cost >= 0.5 ? `${usd(p.cost)} ${/^Buy/.test(p.name) ? "with the purchase" : "at stake"}` : "no cost"].filter(Boolean).join(", ")}</em><small>${esc(p.description)}</small></span></label>`).join("")}</div>
     <p class="note" style="margin:6px 0 0">SCO is waiting for this answer. It does what you choose, then closes the issue.</p></div>`;
 }
 async function chooseOption(it, number, note) {
@@ -550,7 +555,7 @@ function openItem(it) {
   if (it.kind === "order") { orderDrawer(it.promise); return; }
   const walk = !!walkAt(), d = it.done, left = walk ? 0 : openItems().filter(i => i.key !== it.key && i.group === it.group && i.kind !== "order").length;
   const offer = OFFERS[it.offer], choose = !d && !!offer && offer.waiting && offer.options.length > 1;
-  const doneTxt = !d ? "" : d.status === "chosen" ? `${esc(d.name)}, chosen by ${esc(d.by)} at ${d.at}. ${esc(d.note)} To change it, undo it in History.` : d ? `${d.status === "rejected" ? "Rejected" : d.status === "done" ? "Checked" : "Approved"} by ${esc(d.by)} at ${d.at}${d.note ? ": " + esc(d.note) : ""}. ${d.status === "rejected" ? "Kept in History." : it.kind === "buy" ? "Counts as on the way. SCO issue " + d.uid + " stays open until the purchase order shows up in SCO." : "SCO issue " + ((d.a && d.a.scoIssue) || d.uid) + "."}` : "";
+  const doneTxt = !d ? "" : d.status === "chosen" ? `${esc(d.name)}, chosen by ${esc(d.by)} at ${d.at}. ${esc(d.note)} To change it, undo it in History.` : d ? `${d.status === "rejected" ? "Rejected" : d.status === "done" ? "Checked" : "Approved"} by ${esc(d.by)} at ${d.at}${d.note ? ": " + esc(d.note) : ""}. ${d.status === "rejected" ? "Kept in History." : it.kind === "buy" ? (d.a && d.a.purchaseOrderLine ? "Purchase order " + esc(short(d.a.purchaseOrderLine)) + " is in SCO. " : "The order goes to SCO on its order day. ") + "It counts as on the way; SCO issue " + d.uid + " closes when it arrives." : "SCO issue " + ((d.a && d.a.scoIssue) || d.uid) + "."}` : "";
   const foot = d ? `<div class="result ${d.status === "rejected" ? "no" : ""}">${doneTxt}</div>${walk ? "" : `<div class="acts">${left ? `<button class="btn pri" id="next">Next decision (${left} left)</button>` : `<button class="btn pri" id="fin">Close</button>`}</div>`}`
     : choose ? `<textarea id="note" maxlength="400" placeholder="Note (needed to do nothing). It goes on the SCO issue and to History."></textarea><div class="acts"><button class="btn pri" id="choose"${DIS}>Choose</button></div>`
     : `<textarea id="note" placeholder="${it.lotsMove ? "Where did the lots go, and how did they look? It goes on the SCO issue." : it.noteNeeded ? "What did you check? It goes on the SCO issue." : "Note (needed to reject). It goes to History."}"></textarea><div class="acts">${it.noteNeeded ? "" : `<button class="btn" id="rej"${DIS}>Reject</button>`}<button class="btn pri" id="ok"${DIS}>${it.okLabel}${walk ? andNext() : left ? " and next" : ""}</button></div>`;
@@ -933,7 +938,7 @@ function todayTasks(F) {
     T.push({ key: "call:" + x.shipment, time: "09:00", done: called ? { by: c.by, at: hm(c.at), ago: agoDay(c.at), note: (c.eta ? "new day " + fdw(c.eta) + ". " : "no new day. ") + c.note, a: D.decided.find(a => a.uid === c.uid) } : null,
       title: `Call ${sup(x.supplier)}: ${shipPOs(x) || "shipment " + short(x.shipment)}, ${carry.length ? n0(sum(carry, l => l.units)) + " " + part(carry[0].item) : n0(shipUnits(x)) + " units"}`,
       sub: `Committed ${fd(x.committed)}, ${plural(lateBy(x), "day", "days")} late by ${DAY}.${carry.length ? ` Brings the ${esc(part(carry[0].item))} for the ${F.wait.length} waiting orders${(b => basketUsd(b) ? `, ${n0(b)} baskets, about ${basketUsd(b)}` : "")(sum(F.wait, o => o.baskets || 0))}.` : ""}`,
-      tick: { call: x }, tickLabel: "Log the call", effect: "Logging it sets the delivery's new day in SCO; the committed day stays for the KPI",
+      tick: { call: x }, tickLabel: "Log the call", effect: "Logging it sets the delivery's new day in SCO and closes its SCO issue; the committed day stays for the KPI",
       tech: ["writes SupplyShipment ETA", "committed day kept for the KPI"], open: () => inboundDrawer(x) });
   }
   if (F.rest.length) {
@@ -968,7 +973,7 @@ function todayTasks(F) {
     T.push({ key: "appr", time: "10:00", appr: true, done: ao.length ? null : { text: "Every purchase decision taken, each one in History" },
       title: ao.length ? `Decide ${what.join(", ")}` : "Purchase decisions",
       sub: "Only you can approve them. Each one shows the baskets it saves or the money it keeps.",
-      tick: null, tickLabel: ao.length ? "Review" : null, effect: "Each approval or rejection goes to History with your name",
+      tick: null, tickLabel: ao.length ? "Review" : null, effect: "An approved purchase is ordered in SCO; every decision goes to History with your name",
       tech: ["GET /actions", "POST /actions buy, expedite, reduce"], open: () => { KEEP.apprOpen = true; const ap = document.querySelector(".appr"); if (ap) { ap.open = true; if (!ao.length) ap.scrollIntoView({ behavior: "smooth", block: "start" }); } if (ao.length) openItem(ao[0]); } });
   }
   // At the same hour, a humidity deadline goes first: it is the one that cannot wait.
@@ -1572,14 +1577,14 @@ function renderPurchases() {
   main.innerHTML = head("Purchases", "What to buy, what you already approved, and what is already on order in SCO.") + `
     <div class="steps">
       <div class="step"><span class="dot">${chip("info", "Not bought")}</span><b>${sugg.length}</b><span>1. Suggested</span><em>Waiting for your yes, ${usdk(sum(sugg, b => b.value))}</em></div>
-      <div class="step"><span class="dot">${chip("brand", "Counts as coming")}</span><b>${tracked.filter(a => a.status === "approved").length}</b><span>2. Approved</span><em>You said yes. Needs a purchase order in SCO.</em></div>
+      <div class="step"><span class="dot">${chip("brand", "Counts as coming")}</span><b>${tracked.filter(a => a.status === "approved").length}</b><span>2. Approved</span><em>You said yes. ${(n => n ? `${n} ordered in SCO today` : "The order goes to SCO on its order day")(tracked.filter(inSco).length)}.</em></div>
       <div class="step"><span class="dot">${chip("brand", "Bought")}</span><b>${op.length}</b><span>3. On order in SCO</span><em>Purchase lines: ${op.length - inTransit.length} not shipped, ${inTransit.length} on ${INB.length} deliveries on the road</em></div>
       <div class="step"><span class="dot">${chip("good", "Received")}</span><b>${n0(received)}</b><span>4. Arrived</span><em>Deliveries received so far</em></div>
     </div>` + tabsHtml("purchases", [["decide", "To decide", sugg.length + D.buy.reduce.length], ["approved", "Approved and after", tracked.length], ["plan", "Buy plan timeline"]]) + `<div id="pbody"></div>`;
   bindTabs("purchases");
   const host = main.querySelector("#pbody");
   if (cur === "decide") {
-    host.innerHTML = explain(`Suggested purchases are <b>not bought yet</b>. Approving one makes it count as on the way, so it is never suggested twice; it becomes <b>bought</b> when the purchase order shows up in SCO. With all ${D.buy.buy.length} purchases and ${D.buy.reduce.length} cuts of this morning's plan${(n => n ? ` (${n} approved since)` : "")(D.buy.buy.filter(b => decisions[buyKey(b)]).length)}: <b>+${n0(C.withBoth.basketsOnTime - C.now.basketsOnTime)}</b> baskets on time and <b>${usdk(C.now.expiredValue - C.withBoth.expiredValue)}</b> less lost to expiry.`) +
+    host.innerHTML = explain(`Suggested purchases are <b>not bought yet</b>. Approving one makes it count as on the way, so it is never suggested twice; the <b>purchase order goes to SCO</b> at once, or on its order day if that comes later. With all ${D.buy.buy.length} purchases and ${D.buy.reduce.length} cuts of this morning's plan${(n => n ? ` (${n} approved since)` : "")(D.buy.buy.filter(b => decisions[buyKey(b)]).length)}: <b>+${n0(C.withBoth.basketsOnTime - C.now.basketsOnTime)}</b> baskets on time and <b>${usdk(C.now.expiredValue - C.withBoth.expiredValue)}</b> less lost to expiry.`) +
       `<section class="panel mb"><div class="ph"><h2>New purchases</h2><span class="sub">${sugg.length} waiting, ${usdk(sum(sugg, b => b.value))}</span></div><div id="t1"></div></section>
        <section class="panel"><div class="ph"><h2>Reduce open purchase lines</h2><span class="sub">Units that would expire before any basket uses them</span></div><div id="t2"></div></section>`;
     dataTable(host.querySelector("#t1"), { rows: sugg, noun: "purchases", sort: "orderBy", empty: "All suggestions are decided.",
@@ -1596,13 +1601,13 @@ function renderPurchases() {
         { key: "supplier", label: "Supplier", hide: true, sortv: r => sup(r.supplier), render: r => esc(sup(r.supplier)) }, { key: "units", label: "On line", r: true, hide: true, render: r => n0(r.units) },
         { key: "reduceBy", label: "Reduce by", r: true, render: r => `<b>${n0(r.reduceBy)}</b>` }, { key: "keep", label: "Keep", r: true, render: r => n0(r.keep) }, { key: "value", label: "Saved", r: true, render: r => usd(r.value), csv: r => r.value }] });
   } else if (cur === "approved") {
-    const col = st => tracked.filter(a => st.includes(a.status));
+    const col = st => tracked.filter(a => st.includes(inSco(a) ? "ordered" : a.status));
     const rej = D.decided.filter(a => a.kind === "buy" && a.status === "rejected");
-    const card = a => `<button class="card" data-u="${esc(a.uid)}"><b>${n0(a.units)} ${esc(part(a.item))}</b><span>${esc(sup(a.supplier))}, ${a.status === "rejected" ? esc(a.note) : (a.status === "approved" ? "approved " : a.status === "ordered" ? "ordered, due " : "arrived, asked for ") + fd(a.status === "approved" ? a.decidedAt : a.arriveBy)}</span><span class="note">${esc(a.uid)}</span></button>`;
+    const card = a => `<button class="card" data-u="${esc(a.uid)}"><b>${n0(a.units)} ${esc(part(a.item))}</b><span>${esc(sup(a.supplier))}, ${a.status === "rejected" ? esc(a.note) : (inSco(a) ? "ordered, due " : a.status === "approved" ? "approved " : a.status === "ordered" ? "ordered, due " : "arrived, asked for ") + fd(a.status === "approved" && !inSco(a) ? a.decidedAt : a.arriveBy)}</span><br><span class="note">${esc(a.uid)}</span></button>`;
     const c1 = col(["approved"]), c2 = col(["ordered"]), c3 = col(["arrived", "done"]);
-    host.innerHTML = explain("After you approve, Basket Odds looks for the purchase order in SCO every morning and moves the card by itself. Nothing here needs a click.") + `<section class="panel"><div class="pb"><div class="board">
-      <div class="col"><h3>Approved <span>${c1.length}</span></h3><p>Counts as on the way</p>${c1.map(card).join("") || '<div class="empty">Approve a suggestion and it shows here.</div>'}</div>
-      <div class="col"><h3>Ordered in SCO <span>${c2.length}</span></h3><p>The PO is in SCO: bought</p>${c2.map(card).join("") || '<div class="empty">Moves here when its PO shows up.</div>'}</div>
+    host.innerHTML = explain("Approving places the purchase order in SCO, at once or on its order day. The card moves by itself when the delivery arrives. Nothing here needs a click.") + `<section class="panel"><div class="pb"><div class="board">
+      <div class="col"><h3>Approved <span>${c1.length}</span></h3><p>Waits for its order day</p>${c1.map(card).join("") || '<div class="empty">Nothing waits for its order day.</div>'}</div>
+      <div class="col"><h3>Ordered in SCO <span>${c2.length}</span></h3><p>The PO is in SCO: bought</p>${c2.map(card).join("") || '<div class="empty">Approve a purchase and its order shows here.</div>'}</div>
       <div class="col"><h3>Arrived <span>${c3.length}</span></h3><p>Received at the warehouse</p>${c3.map(card).join("") || '<div class="empty">Moves here when the delivery is received.</div>'}</div>
       <div class="col"><h3>Rejected <span>${rej.length}</span></h3><p>Kept in History</p>${rej.map(card).join("") || '<div class="empty">Nothing rejected.</div>'}</div>
     </div></div></section>`;
@@ -1614,7 +1619,7 @@ function renderPurchases() {
       <div class="tl"><div class="tr2 axis"><div></div><div class="ticks">${ticks.map(t => `<span style="left:${x(t)}%">${fd(t)}</span>`).join("")}</div><div></div></div>
       ${D.buy.buy.map(b => `<div class="tr2" data-b="${esc(buyKey(b))}"><div><b>${n0(b.units)} ${esc(part(b.item))}</b><div class="note">${esc(sup(b.supplier))}, order by ${fd(b.orderBy)}</div></div>
         <div class="track"><div class="cov" style="left:${x(b.neededFrom)}%;width:${Math.max(1, x(b.coversDueDatesTo) - x(b.neededFrom))}%"></div><div class="lead" style="left:${x(b.orderBy)}%;width:${Math.max(1, x(b.arriveBy) - x(b.orderBy))}%"></div><div class="today"></div></div>
-        <div style="text-align:right">${decisions[buyKey(b)] ? chip(decisions[buyKey(b)].status === "rejected" ? "info" : "brand", decisions[buyKey(b)].status === "rejected" ? "Rejected" : decisions[buyKey(b)].status === "approved" ? "Approved" : "Bought") : chip("info", "Not bought")}</div></div>`).join("")}</div></section>`;
+        <div style="text-align:right">${decisions[buyKey(b)] ? chip(decisions[buyKey(b)].status === "rejected" ? "info" : "brand", decisions[buyKey(b)].status === "rejected" ? "Rejected" : decisions[buyKey(b)].status === "approved" && !inSco(decisions[buyKey(b)].a) ? "Approved" : "Ordered in SCO") : chip("info", "Not bought")}</div></div>`).join("")}</div></section>`;
     host.querySelectorAll("[data-b]").forEach(n => n.onclick = () => openItem(buyItem(D.buy.buy.find(b => buyKey(b) === n.dataset.b))));
   }
 }
@@ -1832,6 +1837,7 @@ function pickLot(host) {
 
 /* ===== How accurate ===== */
 /* The chances of 90% and more, the ones Sam relies on; null when the backtest has none. */
+const pct1 = p => (Math.round(p * 1000) / 10).toFixed(1) + "%";
 function topBand(B) { return B.bands.find(b => b.from >= 0.9) || null; }
 function renderAccuracy() {
   // Where it was furthest from the truth, among the groups with enough answers to tell.
@@ -1840,7 +1846,7 @@ function renderAccuracy() {
   main.innerHTML = head("How accurate is it?", "Before you trust a number, check how the same method did on the past.") + `
     <section class="panel mb"><div class="brief">
       <div class="line"><span class="n">1</span><div><b>Will it arrive by its expected day (ETA)? When Basket Odds said about ${pct(top.meanChance)}, it happened ${pct(top.cameTrue)} of the time.</b> We went back to ${B.cutoffs} past mornings: each one used only the data known that day, then we compared with what really arrived (${n0(B.questions)} questions on ${n0(B.shipments)} deliveries).</div></div>
-      <div class="line"><span class="n">2</span><div><b>Will it be here by the next working day? The question behind Today's first sentence, asked of every truck on the road, overdue ones too.</b> At least one of the deliveries carrying a part was here ${inDays} in ${n0(N.anyOfPart.cameTrue * N.anyOfPart.questions)} of ${n0(N.anyOfPart.questions)} cases (${N.anyOfPart.fewest} to ${N.anyOfPart.most} deliveries a part, ${N.cutoffs} mornings). Trucks already past their ETA: said ${pct(N.overdue.meanChance)} on average, ${pct(N.overdue.cameTrue)} came (${n0(N.overdue.questions)} questions).</div></div>
+      <div class="line"><span class="n">2</span><div><b>Will it be here by the next working day? The question behind Today's first sentence, asked of every truck on the road, overdue ones too.</b> At least one of the deliveries carrying a part was here ${inDays} in ${n0(N.anyOfPart.cameTrue * N.anyOfPart.questions)} of ${n0(N.anyOfPart.questions)} cases (${N.anyOfPart.fewest} to ${N.anyOfPart.most} deliveries a part, ${N.cutoffs} mornings). Trucks already past their ETA: said ${pct(N.overdue.meanChance)} on average, ${pct(N.overdue.cameTrue)} came (${n0(N.overdue.questions)} questions).${N.sameSupplier && N.sameSupplier.pairs ? ` Are one supplier's trucks late together? Two of them both missed the day in ${pct1(N.sameSupplier.bothMissed)} of the pairs, two of different suppliers in ${pct1(N.sameSupplier.otherBothMissed)}: so each truck counts on its own, and the parts of one truck come together.` : ""} No part was missed in these cases, so they show it was never wrong, not how often a "99%" fails.</div></div>
       <div class="line"><span class="n">3</span><div><b>${pct(B.skill)} better than a plain guess</b> that gives every delivery the usual on-time share (error score ${B.brier.toFixed(3)} vs ${B.brierPlainShare.toFixed(3)}; lower is better). Each supplier's own share scores ${B.brierSupplierShare.toFixed(3)}. Even the best single number, known only afterwards, scores ${B.brierHindsight.toFixed(3)}.</div></div>
       <div class="line"><span class="n">4</span><div><b>Where to be careful:</b> do not plan the day on one truck. ${N.sure.meanChance > N.sure.cameTrue ? `A single delivery given 90% or more to be here ${inDays} was told ${pct(N.sure.meanChance)} on average and came ${pct(N.sure.cameTrue)} of the time, too hopeful` : `A single delivery given 90% or more to be here ${inDays} came ${pct(N.sure.cameTrue)} of the time`}. On arriving by the ETA, it was furthest off when it said about ${pct(off.meanChance)}: ${pct(off.cameTrue)} came true, so it was too ${off.cameTrue > off.meanChance ? "cautious" : "hopeful"} there. These tests are about deliveries, not whole orders: treat "safe" as very likely, not certain.</div></div>
     </div></section>
@@ -1880,9 +1886,9 @@ async function actionDrawer(a) {
       ${a.note ? `<div><h4>Note</h4><p style="margin:0">${esc(a.note)}</p></div>` : ""}
       <div><h4>Trail</h4><div id="trail" class="wait">Reading the trail</div></div>
       <div class="note">${a.scoIssue ? "SCO issue " + esc(a.scoIssue) : "Audit record " + esc(a.uid)}. ${a.purchaseOrderLine ? "Purchase order line " + esc(a.purchaseOrderLine) + "." : ""}</div></div>
-    ${canUndo ? `<div class="df"><textarea id="note" placeholder="Why undo it? It goes to History${a.scoIssue ? " and to SCO issue " + esc(a.scoIssue) : ""}."></textarea><div class="acts"><button class="btn" id="undo">${a.kind === "chase" ? "Undo the call" : a.kind === "task" ? "Untick it" : a.kind === "humidity" ? "Untick it: open the SCO issue again" : a.status === "approved" ? "Cancel the approval" : "Withdraw the rejection"}</button></div></div>` : ""}`, dr => {
+    ${canUndo ? `<div class="df"><textarea id="note" placeholder="Why undo it? It goes to History${a.scoIssue ? " and to SCO issue " + esc(a.scoIssue) : ""}."></textarea><div class="acts"><button class="btn" id="undo">${a.kind === "chase" ? "Undo the call" : a.kind === "task" ? "Untick it" : a.kind === "humidity" ? "Untick it: open the SCO issue again" : inSco(a) ? "Cancel it: take the order out of SCO" : a.status === "approved" ? "Cancel the approval" : "Withdraw the rejection"}</button></div></div>` : ""}`, dr => {
     const u = dr.querySelector("#undo");
-    if (u) u.onclick = () => { const n = dr.querySelector("#note"); if (!n.value.trim()) { n.style.borderColor = "var(--crit)"; n.placeholder = "Write why first: it goes to History."; n.focus(); return; } u.disabled = true; post("/actions/" + encodeURIComponent(a.uid) + "/undo", { note: n.value.trim() }, () => toast(a.kind === "chase" ? "Call undone; the delivery has its old ETA in SCO again." : a.kind === "task" ? "Unticked; the line is open again on Today." : a.kind === "humidity" ? "Unticked; SCO issue " + (a.scoIssue || a.ref) + " is open again and moved lots are back in their zone." : a.status === "approved" ? "Approval cancelled; it counts as not bought again." : "Rejection withdrawn; the suggestion is open again.")); };
+    if (u) u.onclick = () => { const n = dr.querySelector("#note"); if (!n.value.trim()) { n.style.borderColor = "var(--crit)"; n.placeholder = "Write why first: it goes to History."; n.focus(); return; } u.disabled = true; post("/actions/" + encodeURIComponent(a.uid) + "/undo", { note: n.value.trim() }, () => toast(a.kind === "chase" ? "Call undone; the delivery has its old ETA in SCO again." : a.kind === "task" ? "Unticked; the line is open again on Today." : a.kind === "humidity" ? "Unticked; SCO issue " + (a.scoIssue || a.ref) + " is open again and moved lots are back in their zone." : inSco(a) ? "Cancelled: its purchase order is out of SCO." : a.status === "approved" ? "Approval cancelled; it counts as not bought again." : "Rejection withdrawn; the suggestion is open again.")); };
   });
   try {
     const one = await call("/actions/" + encodeURIComponent(a.uid));

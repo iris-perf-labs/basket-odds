@@ -12,6 +12,7 @@ Method OnTask() As %Status
     // Public demo: undo yesterday's decisions first (lots go back to their zones), then look at
     // the weather again, so every visitor starts from the same day. Off unless turned on.
     set:##class(BasketOdds.Config).DemoReset() sc = ..DemoDayOver()
+    do ##class(BasketOdds.SCO.Order).PlaceDue()
     do ##class(BasketOdds.Engine.Actions).Reconcile()
     set sc = $$$ADDSC(sc, ##class(BasketOdds.Engine.Odds).Run())
     set sc = $$$ADDSC(sc, ##class(BasketOdds.Engine.Health).Run())

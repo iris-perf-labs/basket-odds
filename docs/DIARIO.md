@@ -2141,3 +2141,31 @@ proxima linha. Agora toda linha leva.
 - Defeito achado no caminho: a lista do que ja foi escolhido usava uma palavra reservada do SQL e falhava
   calada, entao a escolha sumia da tela. Agora consulta que falha aparece como erro.
 - Outro: a tela dizia que o SCO tinha executado mesmo quando ele ainda nao tinha respondido. Agora diz isso.
+- O cartao da falta se contradizia: "ligar" prometia 0 cestas atrasadas ao lado de 66% de chance do caminhao, e
+  "nao fazer nada" dizia 42 ao lado de mais de 99%. Agora toda opcao usa a mesma conta: as cestas que esperam
+  vezes a chance de a peca nao chegar. Ligar continua recomendado porque nao custa e diz qual caminhao esperar.
+- Aprovar uma compra agora cria a ordem de compra no SCO, com o codigo da decisao. Antes a tela pedia para
+  fazer a ordem a mao. Conta uma vez so: pela aprovacao no dia, pela ordem a partir da manha seguinte.
+
+Oitava rodada do juri, isolada de verdade (14/12, noite): tres jurados em processos separados, cada um preso
+a propria pasta, sem regras, memorias nem configuracoes, nomes trocados por letras e apagados nas imagens.
+Empate em segundo com Freshhold (87,0), atras do BasketLoop (89,5). Relatorio fora do repositorio.
+O que fizemos com o que eles acharam:
+
+- "Mais de 99%" supoe caminhoes independentes. Fomos medir antes de mudar: dois caminhoes do mesmo
+  fornecedor perderam o dia juntos em 6,1% dos pares, dois de fornecedores diferentes em 6,2%. Nao atrasam
+  juntos nestes dados, entao o modelo fica e a prova vai para o README e para a tela Proof. Achamos de
+  passagem um defeito real: a simulacao sorteava cada peca do mesmo caminhao num dia diferente. Agora um
+  caminhao tem um sorteio so, e todas as pecas dele chegam no mesmo dia.
+- Os 224 de 224 nao tem nenhum caso negativo: dizemos isso ao lado do numero, e a ressalva de que o motor
+  foi ajustado nessas mesmas manhas foi para antes dos numeros.
+- Nenhum KPI abria issue. Agora o KPI LateDeliveries (entregas embarcadas, passadas do dia combinado, nao
+  recebidas) tem issueKpi ligado: o proprio SCO abre um issue por entrega (22). Ligar ou receber fecha o
+  issue com a nota; desfazer reabre. O SCO exige uma listing no cubo, senao a tarefa de issues de todos
+  os KPIs para; e um issue fechado nao volta.
+- GET /lots/next sem asOf misturava sexta e segunda. Agora escolhe pelo dia do embarque e diz de que dia e
+  o estoque (stockAsOf).
+- As duas datas ficaram explicadas num paragrafo so no README, e o painel da tarefa 4 aponta o link do app.
+- Dois tropecos no caminho: uma leitura de issue do SCO falhou uma vez porque a API consulta o processo da
+  analise; agora o app le o issue direto da tabela. E uma checagem rodava antes de o SCO oferecer as opcoes
+  de novo; agora espera.

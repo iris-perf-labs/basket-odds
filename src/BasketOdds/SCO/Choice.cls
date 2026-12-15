@@ -151,7 +151,7 @@ ClassMethod Do(uid As %String, c As BasketOdds.Data.IssueChoice) As %String
         if name = "Buy a backup" {
             set by.item = s.partId, by.supplier = s.buySupplier, by.units = s.units, by.orderBy = $zdate(s.shipDay, 3)
             $$$ThrowOnError(##class(BasketOdds.Engine.Actions).Decide("buy", "new", "approve", note, .a, by))
-            quit $fnumber(a.units, ",", 0) _ " units bought for US$ " _ $fnumber(a.value, ",", 2) _ ", as " _ a.uid _ ". Place the purchase order in SCO."
+            quit $fnumber(a.units, ",", 0) _ " units bought for US$ " _ $fnumber(a.value, ",", 2) _ ": purchase order " _ a.uid _ " is in SCO, asked for " _ $zdate(a.arriveBy, 3) _ "."
         }
         // With no delivery on the road there is no request to reject: the choice itself is the record.
         quit:s.callShipment="" "Nothing is done; the orders wait."
@@ -176,7 +176,7 @@ ClassMethod Do(uid As %String, c As BasketOdds.Data.IssueChoice) As %String
     set part = ""
     &sql(SELECT partId INTO :part FROM BasketOdds_Data.ExpediteOption WHERE oddsRun = :run AND deliveryRef = :ref)
     set rs = ##class(BasketOdds.API.SQL).Run("SELECT partId, lineNo FROM BasketOdds_Data.BuyLine WHERE oddsRun = ? AND partId = ? AND orderBy <= ? ORDER BY lineNo", run, part, by2)
-    set uids = "", units = 0, value = 0, already = 0, started = 0
+    set uids = "", units = 0, value = 0, already = 0, started = 0, placed = 0
     try {
         tstart
         set started = 1
@@ -184,7 +184,7 @@ ClassMethod Do(uid As %String, c As BasketOdds.Data.IssueChoice) As %String
             set line = rs.partId _ "|" _ rs.lineNo
             if ##class(BasketOdds.Engine.Actions).OpenFor("buy", line, run) '= "" { set already = already + 1  continue }
             $$$ThrowOnError(##class(BasketOdds.Engine.Actions).Decide("buy", line, "approve", note, .a, by))
-            set uids = uids _ $listbuild(a.uid), units = units + a.units, value = value + a.value
+            set uids = uids _ $listbuild(a.uid), units = units + a.units, value = value + a.value, placed = placed + (a.poLineRef '= "")
         }
         tcommit
         set started = 0
@@ -197,7 +197,7 @@ ClassMethod Do(uid As %String, c As BasketOdds.Data.IssueChoice) As %String
         if 'already { throw ##class(BasketOdds.API.Error).New(409, "The buy plan has no purchase of " _ partName _ " to place this week") }
         quit "This week's purchases of " _ partName _ " were already approved."
     }
-    quit $listlength(uids) _ " purchase" _ $select($listlength(uids) = 1: "", 1: "s") _ " of " _ partName _ " approved: " _ $fnumber(units, ",", 0) _ " units, US$ " _ $fnumber(value, ",", 0) _ " (" _ $listtostring(uids, ", ") _ ")."
+    quit $listlength(uids) _ " purchase" _ $select($listlength(uids) = 1: "", 1: "s") _ " of " _ partName _ " approved: " _ $fnumber(units, ",", 0) _ " units, US$ " _ $fnumber(value, ",", 0) _ " (" _ $listtostring(uids, ", ") _ "). " _ $select(placed = $listlength(uids): "In SCO now as purchase orders.", 1: placed _ " in SCO now as purchase orders, the others on their order day.")
 }
 
 /// After an undo: opens the issue again and asks SCO for a new analysis, so the options come back.
@@ -268,6 +268,9 @@ ClassMethod Offer(uid As %String) As %DynamicObject
         do o.%Set("recommended", +s.recommended, "boolean")
         do o.%Set("cost", s.costImpact, $select(s.costImpact = "": "null", 1: "number"))
         do o.%Set("basketsLate", s.timeImpact, $select(s.timeImpact = "": "null", 1: "number"))
+        // A missing part: how many baskets wait for it, to read the average against.
+        set data = $select($extract(s.supportingData) = "{": {}.%FromJSON(s.supportingData), 1: {})
+        do o.%Set("basketsWaiting", data.waiting, $select(data.waiting = "": "null", 1: "number"))
         do out.options.%Push(o)
     }
     quit out

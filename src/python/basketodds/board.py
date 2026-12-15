@@ -130,7 +130,8 @@ def board(query, as_of_h):
             "FROM SC_Data.PurchaseOrderLine l JOIN SC_Data.PurchaseOrder o ON o.uid = l.purchaseOrderId "
             "WHERE o.orderStatus IN ('Open', 'PartialShip', 'FullShip') ORDER BY l.uid"):
         s = shipped.get(uid, [0.0, None, None, 0.0])
-        if s[3] >= _f(qty):
+        # Placed after the data's day: it counts as the approval until the next morning's run.
+        if s[3] >= _f(qty) or (_d(placed) and _d(placed) > as_of):
             continue
         po.append({"line": uid, "po": poid, "supplier": sid, "item": pid, "units": _f(qty), "value": _f(val),
                    "placed": _d(placed), "requested": _d(req), "committed": _d(com), "poStatus": st,
@@ -316,7 +317,7 @@ def _arrival_chances(query, as_of_h, ship_day, w):
         for s in o["short"]:
             need[s["item"]] += int(s["units"])
     w["enough"] = [{"item": i, "units": n, "chance": round(chance_enough(
-        [(int(a["units"]), a["chance"]) for a in w["arrivals"] if a["item"] == i and a["chance"] is not None], n), 4)}
+        [(int(a["units"]), a["chance"], a["shipment"]) for a in w["arrivals"] if a["item"] == i and a["chance"] is not None], n), 4)}
         for i, n in sorted(need.items())]
 
 

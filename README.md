@@ -24,9 +24,9 @@ what to do about it, and shows how often it was right.
   sales order in InterSystems Supply Chain Orchestrator (SCO), checked again every morning.
 - **SCO asks, Sam chooses, SCO acts.** Each missing part, late supplier and humid zone is an SCO issue whose analysis
   lists the options with their cost and the baskets still late, and waits. Sam picks one; SCO wakes the
-  analysis, which does it (asks the supplier, approves the purchases, marks the lots moved) and closes the issue.
+  analysis, which does it (asks the supplier, places the purchase orders, marks the lots moved) and closes the issue.
 
-![A late purchase opened: the options SCO's issue analysis weighed, each with its cost and the baskets still late, waiting for Sam's choice](https://raw.githubusercontent.com/iris-perf-labs/basket-odds/main/docs/img/choice.png)
+![The missing Candy Canes opened: the options SCO's issue analysis weighed, each with its cost and the baskets still late, waiting for Sam's choice](https://raw.githubusercontent.com/iris-perf-labs/basket-odds/main/docs/img/choice.png)
 
 - **The season.** As things are, about 5,400 of 10,341 baskets would ship on time. With the ten
   purchases the app suggests (about $80,000), about 9,500 would.
@@ -34,14 +34,19 @@ what to do about it, and shows how often it was right.
 ## Can you trust the odds?
 
 We replayed 16 past mornings with only what was known then: 3,092 questions on 1,386 deliveries.
+Read it as a check, not a blind test: we improved the engine after seeing these same mornings.
 
 - Will it arrive by its expected day? Deliveries given 90% or more (96% on average) did **97%** of the time.
 - Will a part be here by the next working day, overdue trucks included, as in the first sentence of the
   app? At least one of its deliveries was, in **224 of 224** cases (the 14 mornings whose answer is known). One truck alone is less sure: given
-  90% or more (96% on average), 89% came. So Sam is told to count on several, not on one.
+  90% or more (96% on average), 89% came. So Sam is told to count on several, not on one. No part was
+  missed in those 224, so they show the answer was never wrong, not how often a 99% fails.
+- Are the trucks of one supplier late together? That would make "any one of nine" too hopeful. In the
+  same replay two trucks of one supplier both missed the day in **6.1%** of the pairs, two of different
+  suppliers in 6.2%. So each truck is drawn on its own; the parts on one truck come together.
 - Brier score (0 is perfect): **0.180**, against 0.269 for each supplier's usual on-time share.
 - This tests deliveries on the road, not whole store orders: the stock of a past day cannot be rebuilt
-  from the data. We also improved the engine after seeing these same mornings, so it is not a blind test.
+  from the data.
 
 How: every morning a simulation plays the season 500 times from the SCO data (travel time of each
 supplier's trucks, shelf life, purchases on the way, baskets exploded into parts). Every suggestion is
@@ -90,10 +95,16 @@ Sign in as `sam`; the "2-minute tour" bar walks you through the same steps.
 
 | Task | What we built | In the app |
 |---|---|---|
-| 1. Supplier on-time KPI | A cube on SCO supply shipments and two Business KPIs, against the requested and the committed day: [Cube/SupplierDelivery.cls](https://github.com/iris-perf-labs/basket-odds/blob/main/src/BasketOdds/Cube/SupplierDelivery.cls), [Setup/KPIs.cls](https://github.com/iris-perf-labs/basket-odds/blob/main/src/BasketOdds/Setup/KPIs.cls) | Suppliers |
+| 1. Supplier on-time KPI | A cube on SCO supply shipments and two Business KPIs, against the requested and the committed day, plus an issue KPI: SCO opens one issue per delivery past the committed day, and Sam's call or the dock receipt closes it with the note: [Cube/SupplierDelivery.cls](https://github.com/iris-perf-labs/basket-odds/blob/main/src/BasketOdds/Cube/SupplierDelivery.cls), [Setup/KPIs.cls](https://github.com/iris-perf-labs/basket-odds/blob/main/src/BasketOdds/Setup/KPIs.cls) | Suppliers |
 | 2. Next lot API | `GET /api/basketodds/v1/lots/next?item=`: first expiring first, only lots with more than 21 days left: [API/Lots.cls](https://github.com/iris-perf-labs/basket-odds/blob/main/src/BasketOdds/API/Lots.cls) | Stock |
 | 3. Humidity | Open-Meteo forecast through an SCO Data Integration pipeline, estimated per zone, a KPI and one SCO issue per humid spell: [DI](https://github.com/iris-perf-labs/basket-odds/tree/main/src/BasketOdds/DI), [Humidity/Assess.cls](https://github.com/iris-perf-labs/basket-odds/blob/main/src/BasketOdds/Humidity/Assess.cls) | Humidity |
-| 4. Dashboard | Late orders, on-time, shelf life, revenue and humidity in the SCO User Portal: [docs/DASHBOARD.md](https://github.com/iris-perf-labs/basket-odds/blob/main/docs/DASHBOARD.md) | Today |
+| 4. Dashboard | Late orders, on-time, shelf life, revenue and humidity in the SCO User Portal: [docs/DASHBOARD.md](https://github.com/iris-perf-labs/basket-odds/blob/main/docs/DASHBOARD.md) | Today: "See the SCO dashboard" shows its widgets, "Open it in SCO" opens it |
+
+**Two days.** The data is of Friday, December 11, 2026 (the business date, fixed); Sam plans the trucks of
+the next working day, Monday, December 14. Figures are read on Friday and counted to Monday: what ships
+Monday, the chance a truck is here by Monday, and the lot to pick (the next-lot API with no `asOf` picks for
+Monday). Something received or ordered after Friday is in SCO at once and in the numbers from the next
+morning's run.
 
 **Counting.** Every count uses the day an order was promised (committed), which gives 140 orders to ship by
 Monday, 50 Candy Canes short. Counted by the day the store first asked for, the numbers are different.
@@ -108,7 +119,7 @@ Monday, 50 Candy Canes short. Counted by the day the store first asked for, the 
 | Developer experience | A build that checks itself and fails if a number moves, the ones quoted here included; over 80 smoke checks; pytest; a runnable [API page](http://localhost:52773/basketodds/api-docs/index.html) that cannot drift from the routes |
 | Trust | Undo, and an audit trail kept field by field; the app and SQL refuse to change or delete it ([Data/FieldChange.cls](https://github.com/iris-perf-labs/basket-odds/blob/main/src/BasketOdds/Data/FieldChange.cls)) |
 
-**Limits worth knowing.** "Today" is fixed at Friday, December 11, 2026, the day of the data. The weather is a
+**Limits worth knowing.** "Today" is fixed at Friday, December 11, 2026, the day of the data (see "Two days" above). The weather is a
 recorded forecast by default. Humidity per zone is estimated, and the data has no rack positions. The
 rest is in "How it works, in detail", linked above.
 

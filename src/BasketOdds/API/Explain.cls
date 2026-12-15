@@ -7,7 +7,7 @@ Class BasketOdds.API.Explain
 ClassMethod Glossary() As %DynamicObject
 {
     set g = {}
-    do g.%Set("approvedHere", {"meaning": "Units of purchases approved in Basket Odds that SCO does not show as a purchase order yet.", "how": "Sum of units of buy actions with status approved. They already count as on the way in the simulation."})
+    do g.%Set("approvedHere", {"meaning": "Units of purchases approved in Basket Odds since the data's day, or waiting for their order day.", "how": "Sum of units of buy actions with status approved. Their purchase order is in SCO from the order day on and counts here as the order from the next morning's run, never twice. They already count as on the way in the simulation."})
     do g.%Set("baskets", {"meaning": "Number of baskets: in a what-if or a promise, the baskets asked for; in an order, the baskets it still has to ship.", "how": "What-if or promise: as typed. Order: units ordered minus units already shipped, summed over the lines with something left."})
     do g.%Set("basketsOnTime", {"meaning": "Baskets shipped by their due day: store orders by the committed day and demand plan baskets by the end of their week.", "how": "Average over the simulated futures (same futures with and without a change, so the difference is the change)."})
     do g.%Set("bias", {"meaning": "How far the humidity estimate of a zone is from its sensor, on average, with the sign: positive means the sensor reads damper than the estimate.", "how": "Average of reading minus estimate, in percentage points of relative humidity, over the hours with a sensor reading."})
@@ -19,8 +19,9 @@ ClassMethod Glossary() As %DynamicObject
     do g.%Set("buyValue", {"meaning": "Value of the purchases the buy plan suggests, in US dollars.", "how": "Sum of units x average unit cost of the part, for purchases with a known supplier."})
     do g.%Set("cameTrue", {"meaning": "Share of the questions of this group that came true.", "how": "Questions that happened divided by the questions asked. Close to meanChance means calibrated."})
     do g.%Set("number", {"meaning": "Number of an option on an SCO issue, the one sent to choose it.", "how": "0 is always doing nothing; the others in the order the issue analysis weighed them."})
-    do g.%Set("basketsLate", {"meaning": "Baskets that still ship late if this option is chosen.", "how": "From the newest simulation, as it is or with the option carried out."})
-    do g.%Set("cost", {"meaning": "Dollars at stake with this option.", "how": "Late supplier: baskets still late x average value of a basket, plus the purchases when the option is to buy. Humidity: value of the lots left exposed."})
+    do g.%Set("basketsLate", {"meaning": "Baskets that still ship late if this option is chosen, on average.", "how": "From the newest simulation, as it is or with the option carried out. Missing part: baskets that wait x (1 - chance that enough of it is here by the shipping day)."})
+    do g.%Set("basketsWaiting", {"meaning": "Baskets of the store orders that wait for the missing part; empty for other issues.", "how": "Counted from the pick list of the shipping day."})
+    do g.%Set("cost", {"meaning": "Dollars at stake with this option.", "how": "Missing part: baskets still late on average x average value of a basket, plus the purchase. Late supplier: baskets still late x average value of a basket, plus the purchases when the option is to buy. Humidity: value of the lots left exposed."})
     do g.%Set("chance", {"meaning": "Chance of making it, from 0 to 1.", "how": "Share of the simulated futures in which it happens (for a what-if or a promised order: the parts of the baskets are ready by the day)."})
     do g.%Set("chanceAfter", {"meaning": "Chance of an accepted store order once the new order is promised.", "how": "Same futures as chanceBefore with the new order in the queue by its committed day; the new order draws its own delays, so the drop is its effect alone."})
     do g.%Set("chanceAtPromise", {"meaning": "Chance the parts of a promised order were ready by its day when it was promised, with the purchases approved with it.", "how": "The promise check of that day (100 futures)."})
@@ -43,7 +44,11 @@ ClassMethod Glossary() As %DynamicObject
     do g.%Set("errors", {"meaning": "Weather pipeline messages that ended in error.", "how": "Rows of Ens.MessageHeader to or from the weather process with IsError = 1."})
     do g.%Set("raw", {"meaning": "A percentage Business KPI's numerator, as SCO computes it.", "how": "The KPI's value MDX that SCO builds, run on its cube."})
     do g.%Set("base", {"meaning": "A percentage Business KPI's denominator, as SCO computes it.", "how": "The KPI's base MDX that SCO builds, run on its cube; value is raw / base x 100."})
-    do g.%Set("daysLeftOnShipDay", {"meaning": "Days of shelf life left on the shipping day the app shows (the next working day), given when asOf is not passed.", "how": "Expiration day minus the next working day after the business date."})
+    do g.%Set("pairs", {"meaning": "Pairs of trucks of one supplier on the road the same past morning, in the backtest.", "how": "Every two shipments of one supplier asked on the same cutoff."})
+    do g.%Set("otherPairs", {"meaning": "Pairs of trucks of different suppliers on the road the same past morning.", "how": "Every two shipments of different suppliers asked on the same cutoff."})
+    do g.%Set("bothMissed", {"meaning": "Share of the pairs of one supplier's trucks where both missed the day.", "how": "Pairs where neither shipment arrived by the day asked, over all such pairs. Compare with otherBothMissed: equal means they are not late together."})
+    do g.%Set("otherBothMissed", {"meaning": "Share of the pairs of different suppliers' trucks where both missed the day.", "how": "As bothMissed, for pairs of different suppliers."})
+    do g.%Set("missed", {"meaning": "Parts where none of the deliveries carrying them came by the day asked.", "how": "Count over the past mornings of the backtest."})
     do g.%Set("deliveries", {"meaning": "Deliveries on the way for this part.", "how": "Shipments in transit, open purchase order lines and approved purchases for the part."})
     do g.%Set("due", {"meaning": "Units of the part due that day.", "how": "Accepted store orders and the demand plan, through the recipes (BOM)."})
     do g.%Set("dueToHorizon", {"meaning": "Units of the part due from today to the horizon.", "how": "Accepted store orders and the demand plan, through the recipes (BOM), from the newest run."})

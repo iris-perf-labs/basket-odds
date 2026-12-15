@@ -102,7 +102,9 @@ def build_snapshot(query, as_of, horizon, mrsl_days=21, rule="EDD", with_plan=Tr
     for line, supplier, ship, part, qty in query(
             "SELECT l.uid, p.supplierId, p.requestedShipDate, l.productId, l.quantity "
             "FROM SC_Data.PurchaseOrder p JOIN SC_Data.PurchaseOrderLine l ON l.purchaseOrderId = p.uid "
-            "WHERE p.orderStatus IN (?, ?)", *OPEN_PURCHASE):
+            "WHERE p.orderStatus IN (?, ?) AND (p.orderPlacedDate IS NULL OR CAST(p.orderPlacedDate AS DATE) <= ?)",
+            *OPEN_PURCHASE, as_of - HOROLOG_ZERO):
+        # An order placed after the business date (a purchase approved here) counts as its approval until then.
         rest = int(qty) - received[line]
         if rest > 0:
             inbound.append({"id": "PO|%s" % line, "kind": "po", "supplier": supplier, "part": part,
@@ -134,7 +136,7 @@ def build_snapshot(query, as_of, horizon, mrsl_days=21, rule="EDD", with_plan=Tr
     for supplier, part, placed, qty in query(
             "SELECT o.supplierId, l.productId, o.orderPlacedDate, l.quantity "
             "FROM SC_Data.PurchaseOrderLine l JOIN SC_Data.PurchaseOrder o ON o.uid = l.purchaseOrderId"):
-        if supplier and part and placed and qty:
+        if supplier and part and placed and qty and not later(placed):
             d = day(placed)
             weekly[(supplier, part, d - datetime.date.fromordinal(d).weekday())] += float(qty)
     capacity = defaultdict(int)
@@ -161,7 +163,8 @@ def build_snapshot(query, as_of, horizon, mrsl_days=21, rule="EDD", with_plan=Tr
     # Unit cost of each part: what the purchase orders paid on average.
     unit_cost = {}
     for part, value, qty in query("SELECT %EXACT(productId), SUM(value), SUM(quantity) "
-                                  "FROM SC_Data.PurchaseOrderLine GROUP BY %EXACT(productId)"):
+                                  "FROM SC_Data.PurchaseOrderLine WHERE NOT (purchaseOrderId %STARTSWITH 'BO-BUY-') "
+                                  "GROUP BY %EXACT(productId)"):
         if qty:
             unit_cost[part] = float(value or 0) / float(qty)
 

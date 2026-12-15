@@ -94,7 +94,14 @@ ClassMethod Api(class As %String, method As %String, args...)
     // The API answers through %response, so it needs one inside IRIS too.
     new %response
     set %response = ##class(%CSP.Response).%New()
-    set reply = $classmethod("SC.Core.API.Data." _ class, method, args...)
+    // SCO writes notes of its own ("No milestone found ...") to the current device, which here would
+    // land in the middle of the app's JSON answer: they go to the null device.
+    set io = $io, null = ##class(%Library.Device).GetNullDevice(), failed = ""
+    open null:"W":0
+    use:$test null
+    try { set reply = $classmethod("SC.Core.API.Data." _ class, method, args...) } catch ex { set failed = ex }
+    use io
+    throw:$isobject(failed) failed
     set status = +%response.Status
     if (status < 200) || (status >= 300) {
         $$$ThrowStatus($$$ERROR($$$GeneralError, "SCO " _ method _ " answered " _ %response.Status _ " " _ $select($isobject($get(reply)): $extract(reply.%ToJSON(), 1, 300), 1: $get(reply))))

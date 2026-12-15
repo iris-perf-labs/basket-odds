@@ -15,11 +15,11 @@ XData Quoted [ MimeType = application/json ]
   "units they miss": [50, 0],
   "deliveries that carry them": [9, 0],
   "chance enough of them are here": [1, 0.01],
-  "baskets on time as things are": [5410, 1],
-  "baskets on time with the purchases": [9518, 1],
+  "baskets on time as things are": [5427, 1],
+  "baskets on time with the purchases": [9527, 1],
   "baskets in the season": [10341, 0],
   "purchases suggested": [10, 0],
-  "cost of the purchases": [79936, 1],
+  "cost of the purchases": [79885, 1],
   "backtest error (Brier)": [0.180, 0.0005],
   "Brier of the usual on-time share": [0.269, 0.0005],
   "backtest questions": [3092, 0],
@@ -29,7 +29,9 @@ XData Quoted [ MimeType = application/json ]
   "parts asked: one delivery here by the next working day": [224, 0],
   "of those, it came": [224, 0],
   "mean chance, one delivery given 90% or more by then": [0.96, 0.005],
-  "share of those that came": [0.89, 0.005]
+  "share of those that came": [0.89, 0.005],
+  "pairs of one supplier that both missed": [0.061, 0.0005],
+  "pairs of different suppliers that both missed": [0.062, 0.0005]
 }
 }
 
@@ -90,6 +92,7 @@ ClassMethod Numbers() As %DynamicObject
     do out.%Set("parts asked: one delivery here by the next working day", n.anyOfPart.questions)
     do out.%Set("of those, it came", $fnumber(n.anyOfPart.cameTrue * n.anyOfPart.questions, "", 0))
     do out.%Set("mean chance, one delivery given 90% or more by then", n.sure.meanChance), out.%Set("share of those that came", n.sure.cameTrue)
+    do out.%Set("pairs of one supplier that both missed", n.sameSupplier.bothMissed), out.%Set("pairs of different suppliers that both missed", n.sameSupplier.otherBothMissed)
     quit out
 }
 
