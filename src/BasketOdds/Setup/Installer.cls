@@ -219,7 +219,7 @@ Parameter DEMOPASSWORD = "holiday-demo";
 /// users are switched off, so the public demo password of a local install never works online.
 ClassMethod CloudStart() As %Status
 {
-    if $system.Util.GetEnviron("BO_DEMO_PASSWORD") = "" {
+    if ..Env("BO_DEMO_PASSWORD") = "" {
         new $namespace
         set $namespace = "%SYS"
         for name = "sam", "viewer" {
@@ -233,14 +233,22 @@ ClassMethod CloudStart() As %Status
     quit ..Users(1, "/home/irisowner/app/")
 }
 
+/// A variable of the environment, empty when it only holds the mask a hosted build passes
+/// in place of a secret (asterisks).
+ClassMethod Env(name As %String) As %String
+{
+    set value = $system.Util.GetEnviron(name)
+    quit $select($translate(value, "*") = "": "", 1: value)
+}
+
 /// With the default demo password, or BO_DEMO_PUBLIC=1, the sign-in page gets demo.json, which
 /// offers the demo users with their password; a password of your own is never written there.
 /// From the IPM package (replaceDefaults = 0) the instance keeps its passwords; demo users
 /// are created only when BO_DEMO_PASSWORD is set.
 ClassMethod Users(replaceDefaults As %Boolean = 1, root As %String = "") As %Status
 {
-    set admin = $system.Util.GetEnviron("BO_ADMIN_PASSWORD")
-    set demo = $system.Util.GetEnviron("BO_DEMO_PASSWORD"), adminFile = ""
+    set admin = ..Env("BO_ADMIN_PASSWORD")
+    set demo = ..Env("BO_DEMO_PASSWORD"), adminFile = ""
     if replaceDefaults && (demo = "") set demo = ..#DEMOPASSWORD
     if replaceDefaults && (admin = "") {
         set admin = $translate($system.Encryption.Base64Encode($system.Encryption.GenCryptRand(12)), "+/=", "kpq")
