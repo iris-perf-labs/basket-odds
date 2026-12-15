@@ -15,6 +15,8 @@ ClassMethod Run(dataDir As %String, fromPackage As %Boolean = 0) As %Status
         $$$ThrowOnError(..LoadDataset(dataDir))
         $$$ThrowOnError(..CheckDataset())
         $$$ThrowOnError(..Humidity())
+        // SCO's Scenario Analysis template of the shortages, before the first run raises them.
+        $$$ThrowOnError(##class(BasketOdds.SCO.WhatIf).Install())
         $$$ThrowOnError(##class(BasketOdds.Setup.KPIs).Register())
         $$$ThrowOnError(##class(BasketOdds.Setup.KPIs).Check())
         $$$ThrowOnError(..WebApp())
@@ -26,6 +28,7 @@ ClassMethod Run(dataDir As %String, fromPackage As %Boolean = 0) As %Status
         $$$ThrowOnError(##class(BasketOdds.Setup.TravelCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Engine.Odds).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.OddsCheck).Run())
+        $$$ThrowOnError(##class(BasketOdds.Setup.WhatIfCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Engine.Backtest).Run())
         $$$ThrowOnError(##class(BasketOdds.Setup.BacktestCheck).Run())
         $$$ThrowOnError(##class(BasketOdds.Engine.Health).Run())

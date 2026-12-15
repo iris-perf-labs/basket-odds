@@ -545,3 +545,6 @@ button.rcvd .note { margin-left: 4px; text-decoration: underline; }
 .key { width: 9px; height: 9px; border-radius: 2px; margin: 0 4px 0 8px; vertical-align: -1px; }
 .s0 { background: #dc2626; } .s1 { background: #f59e0b; } .s2 { background: #16a34a; }
 .mdx { margin: 6px 0 0; font-size: 11px; color: var(--ink3); cursor: help; }
+/* SCO scenario analysis of a shortage, under the options */
+.wif td { padding: 3px 6px 3px 0; }
+.wif td.mut { color: var(--ink3); font-style: italic; }

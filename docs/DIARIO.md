@@ -2185,3 +2185,17 @@ a 0,7 do BasketLoop. O que mudamos:
   uma checagem no build. Achamos de passagem que a analise guarda o ID do issue, nao o uid.
 - Lote de 21 dias exatos: os organizadores disseram que as duas leituras valem. Mantivemos a mais rigida e
   citamos a resposta.
+
+Scenario Analysis do SCO na falta de peca (15/12, noite). O SCO tem um modulo de "e se": cada opcao vira uma
+regra que muda um retrato (snapshot) dos dados dele, e regras de impacto medem cada retrato. Faltava no app.
+
+- As tres opcoes da falta (nao fazer nada, ligar para o fornecedor, comprar reserva) viraram regras do SCO.
+  Ligar muda o ETA do caminhao para o dia de embarque; comprar cria um pedido de compra. Tudo so no retrato.
+- Quatro impactos: unidades no cais ate o dia pelos ETAs, quanto falta, US$ de compra nova e passos para o
+  Sam. A recomendacao e uma regra de negocio do IRIS: menos falta, depois menos dinheiro, depois menos passos.
+- A pergunta e outra que a das chances: "se toda data do SCO se cumprir". A tela mostra as duas separadas.
+- Quando o Sam escolhe, a rodada e resolvida com o retrato da opcao; conferimos que nada do retrato chega
+  nas tabelas reais. A tarefa de limpeza de retratos do SCO existe mas nao vem agendada: agendamos.
+- Tropecos: nome de regra so aceita letras e numeros; atualizar o modelo exige regra, componente e modelo
+  nessa ordem; e um 3 * 3600 + 15 * 60 que o ObjectScript leu da esquerda para a direita (deu 648.900 s).
+- Checagem no build: "nao fazer nada" conta as mesmas unidades que uma contagem direta nas tabelas reais.

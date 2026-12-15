@@ -543,7 +543,19 @@ function shortItem() {
 function optionsHtml(o) {
   return `<div><h4>Your options, from the SCO issue analysis</h4><div class="opts" role="radiogroup" aria-label="Options">${o.options.map(p => `<label class="opt"><input type="radio" name="opt" value="${p.number}"${p.recommended ? " checked" : ""}${CAN ? "" : " disabled"}>
     <span><b>${esc(p.name)}</b>${p.recommended ? ` ${chip("good", "Recommended")}` : ""}<em>${[p.basketsLate === null ? "" : p.basketsWaiting ? `Likely late: ${p.basketsLate < 0.5 ? "under 1" : n0(p.basketsLate)} of ${n0(p.basketsWaiting)} baskets` : `${n0(p.basketsLate)} baskets still late`, p.cost === null ? "" : p.cost >= 0.5 ? `${usd(p.cost)} ${/^Buy/.test(p.name) ? "with the purchase" : "at stake"}` : "no cost"].filter(Boolean).join(", ")}</em><small>${esc(p.description)}</small></span></label>`).join("")}</div>
-    <p class="note" style="margin:6px 0 0">SCO is waiting for this answer. It does what you choose, then closes the issue.</p></div>`;
+    <p class="note" style="margin:6px 0 0">SCO is waiting for this answer. It does what you choose, then closes the issue.</p></div>${whatIfHtml(o.whatIf, (o.options.find(p => p.recommended) || {}).name)}`;
+}
+/* SCO's own scenario analysis of the same options (BasketOdds.SCO.WhatIf): each one tried on a snapshot of
+   SCO's data and counted by SCO's dates. Shown apart from the odds, which count how often such dates held. */
+function whatIfHtml(w, ours) {
+  if (!w) return "";
+  const day = `${DOW[dt(w.shipDay).getDay()]} ${MON[dt(w.shipDay).getMonth()]} ${dt(w.shipDay).getDate()}`;
+  if (w.status !== "Complete" && w.status !== "Resolved") return `<div><h4>SCO scenario analysis</h4><p class="note">SCO is still trying the options on its data (status: ${esc(w.status)}).</p></div>`;
+  const rows = ["Do nothing", "Call the supplier first", "Buy a backup"].map(n => [n, w.options[n]]);
+  return `<div><h4>SCO scenario analysis: if every date in SCO holds</h4><table class="dtab wif"><thead><tr><th>Option</th><th class="n">At the dock by ${day}</th><th class="n">Still short</th><th class="n">New purchase</th></tr></thead><tbody>${rows.map(([n, x]) => x
+    ? `<tr><td>${esc(n)}${w.recommended === n ? ` ${chip("good", "SCO's pick")}` : ""}</td><td class="n">${n0(x.atDock)}</td><td class="n">${x.stillShort ? n0(x.stillShort) : "none"}</td><td class="n">${x.newPurchase >= 0.5 ? usd(x.newPurchase) : "none"}</td></tr>`
+    : `<tr><td>${esc(n)}</td><td colspan="3" class="mut">not possible: nothing to call about or no one to buy from</td></tr>`).join("")}</tbody></table>
+    <p class="note">SCO tried each option on its own snapshot of the data: the call moves the truck's ETA to ${day}, the backup adds a purchase order; its real data is not touched. It counts the trucks by their ETA, so it answers "if every date holds" for the ${n0(w.unitsMissing)} units that are missing. The chance in the options above counts how often such dates really held.${ours && w.recommended && ours !== w.recommended ? ` That is why the picks differ: SCO trusts every date, the recommended option above weighs how often they held.` : ""} Your choice is kept on the SCO run as well.</p></div>`;
 }
 async function chooseOption(it, number, note) {
   const o = OFFERS[it.offer], p = o.options.find(x => x.number === number);

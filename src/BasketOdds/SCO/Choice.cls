@@ -89,6 +89,8 @@ ClassMethod CarryOut(uid As %String, analysisId As %Integer, option As %String, 
             throw ##class(BasketOdds.API.Error).New(403, $select(taskUser = "": "SCO does not say who answered: choose in the app", 1: taskUser _ " may not approve: choosing needs the " _ ##class(BasketOdds.Engine.Actions).#RESOURCE _ " resource"))
         }
         set c.result = $extract(..Do(uid, c), 1, 500)
+        // A missing part: SCO's scenario analysis of the same options keeps the snapshot of the one done.
+        do ##class(BasketOdds.SCO.WhatIf).Chosen(uid, c.optionName)
     } catch ex {
         set sc = ex.AsStatus()
         set c.result = $extract($select(ex.%IsA("BasketOdds.API.Error"): ex.Name, 1: $SYSTEM.Status.GetOneErrorText(sc)), 1, 500)
@@ -234,6 +236,11 @@ ClassMethod AskAgain(uid As %String, note As %String)
     quit:(uid = "")||$tlevel
     set sc = ##class(BasketOdds.SCO.Issues).Reopen(uid, note)
     set:$$$ISOK(sc) sc = ##class(BasketOdds.SCO.Issues).Analyse(uid, ##class(BasketOdds.SCO.AnalysisContext).#ITEM, 1)
+    // A missing part: the earlier scenario analysis was resolved with the undone choice; SCO runs it again.
+    if $$$ISOK(sc) {
+        set s = ##class(BasketOdds.Engine.Shortage).Open(uid)
+        do:$isobject(s) ##class(BasketOdds.SCO.WhatIf).Start(s)
+    }
     if $$$ISERR(sc) { do ##class(%SYS.System).WriteToConsoleLog("Basket Odds: options of " _ uid _ " not asked again: " _ $SYSTEM.Status.GetOneErrorText(sc)) }
 }
 
@@ -300,6 +307,9 @@ ClassMethod Offer(uid As %String) As %DynamicObject
         do o.%Set("basketsWaiting", data.waiting, $select(data.waiting = "": "null", 1: "number"))
         do out.options.%Push(o)
     }
+    // A missing part: SCO's own scenario analysis of the same options, if every date in SCO holds.
+    set w = ##class(BasketOdds.SCO.WhatIf).Result(uid)
+    set:$isobject(w) out.whatIf = w
     quit out
 }
 

@@ -26,6 +26,8 @@ what to do about it, and shows how often it was right.
 - **SCO asks, Sam chooses, SCO acts.** Each missing part, late supplier and humid zone is an SCO issue whose analysis
   lists the options with their cost and the baskets still late, and waits. Sam picks one; SCO wakes the
   analysis, which does it (asks the supplier, places the purchase orders, marks the lots moved) and closes the issue.
+  For a missing part, SCO's own Scenario Analysis also tries the three options on snapshots of its data
+  and counts, by SCO's dates, the units at the dock by the shipping day; Sam's choice is kept on that run.
 
 ![The missing Candy Canes opened: the options SCO's issue analysis weighed, each with its cost and the baskets still late, waiting for Sam's choice](https://raw.githubusercontent.com/iris-perf-labs/basket-odds/main/docs/img/choice.png)
 
