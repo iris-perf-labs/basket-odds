@@ -14,6 +14,8 @@ Method OnTask() As %Status
     set:##class(BasketOdds.Config).DemoReset() sc = ..DemoDayOver()
     do ##class(BasketOdds.SCO.Order).PlaceDue()
     do ##class(BasketOdds.Engine.Actions).Reconcile()
+    // No analysis stays waiting for Sam on an issue that is already closed (SCO/Choice.cls).
+    do ##class(BasketOdds.SCO.Choice).EndOrphans()
     set sc = $$$ADDSC(sc, ##class(BasketOdds.Engine.Odds).Run())
     set sc = $$$ADDSC(sc, ##class(BasketOdds.Engine.Health).Run())
     set sc = $$$ADDSC(sc, ##class(BasketOdds.Engine.Promises).CheckAll())

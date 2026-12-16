@@ -5,8 +5,10 @@ Task 4 asks for a dashboard in SCO. The installer builds one in the SCO analytic
 
 ## Open it
 
-From the app: on **Today**, next to "Warehouse dashboard", **See the SCO dashboard** shows the six widgets
-and **Open it in SCO** opens the dashboard itself in a new tab (SCO asks to sign in once).
+From the app: on **Today**, next to "Warehouse dashboard", **See the SCO dashboard** shows the six widgets live:
+`GET /api/basketodds/v1/dashboard` opens this saved dashboard and runs the query of each widget's saved pivot
+on the cubes as they are now, so the numbers are SCO's, not a copy. **Open it in SCO** opens the dashboard
+itself in a new tab (SCO asks to sign in once).
 
 Or: 1. Management Portal, namespace `SC`, **Analytics > User Portal**.
 2. Folder **Basket Odds**, dashboard **Basket Odds**.

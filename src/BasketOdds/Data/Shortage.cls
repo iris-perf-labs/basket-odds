@@ -43,6 +43,9 @@ Property buyArrives As %Date;
 
 Property buyCost As %Numeric(SCALE = 2);
 
+/// SCO's scenario analysis run of this shortage (BasketOdds.SCO.WhatIf), "" when SCO did not start one.
+Property whatIf As %String(MAXLEN = 64);
+
 Index UidIndex On (uid, oddsRun) [ Unique ];
 
 }

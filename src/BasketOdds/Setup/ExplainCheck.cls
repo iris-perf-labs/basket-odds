@@ -81,6 +81,7 @@ ClassMethod Fields(Output fields)
     set answers("buy/preview") = ##class(BasketOdds.Engine.Purchase).Preview(part, sup, 100, "")
     set answers("backtest") = ##class(BasketOdds.API.Backtest).Report()
     set answers("health") = ##class(BasketOdds.API.Health).Report()
+    set answers("dashboard") = ##class(BasketOdds.API.Dashboard).Report()
     set answers("actions") = ##class(BasketOdds.API.Actions).List()
     set:action'="" answers("actions/uid") = ##class(BasketOdds.API.Actions).One(action)
     // A promised order, written and rolled back, so its answer counts on a fresh install too.

@@ -47,6 +47,8 @@ ClassMethod Raise(runId As %Integer) As %Status
                     "deliveries": (s.deliveries), "chance": (s.chance), "call": (s.callShipment), "oddsRun": (runId), "record": "BasketOdds_Data.Shortage"}.%ToJSON(), 1, 512))
             }
             $$$ThrowOnError(##class(BasketOdds.SCO.Issues).Upsert(issue))
+            // SCO's own what-if of the three options, run on snapshots of its data (SCO.WhatIf).
+            do ##class(BasketOdds.SCO.WhatIf).Start(s)
         }
         set closed = 0
         set rs = ##class(BasketOdds.API.SQL).Run("SELECT uid FROM SC_Data.Issue WHERE triggerObjectId = 'BasketOdds.Engine.Shortage' AND status <> 'closed'")

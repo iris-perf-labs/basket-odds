@@ -3,7 +3,8 @@
 **23 of 140 store orders wait for 50 Candy Canes. Whom does Sam call, and will they be here Monday?**
 
 Basket Odds answers on one screen: call Cocoa Ridge Chocolatiers, whose delivery is 5 days late; nine
-deliveries carry the part, any one is enough, and the chance that one is here by Monday is over 99%.
+deliveries carry the part and any one is enough, so one is almost sure to be here by Monday: in 224 past
+cases with several trucks, one always came.
 The other 117 orders can ship. Many tools list what is late. This one says **how likely** it is to come,
 what to do about it, and shows how often it was right.
 
@@ -25,6 +26,8 @@ what to do about it, and shows how often it was right.
 - **SCO asks, Sam chooses, SCO acts.** Each missing part, late supplier and humid zone is an SCO issue whose analysis
   lists the options with their cost and the baskets still late, and waits. Sam picks one; SCO wakes the
   analysis, which does it (asks the supplier, places the purchase orders, marks the lots moved) and closes the issue.
+  For a missing part, SCO's own Scenario Analysis also tries the three options on snapshots of its data
+  and counts, by SCO's dates, the units at the dock by the shipping day; Sam's choice is kept on that run.
 
 ![The missing Candy Canes opened: the options SCO's issue analysis weighed, each with its cost and the baskets still late, waiting for Sam's choice](https://raw.githubusercontent.com/iris-perf-labs/basket-odds/main/docs/img/choice.png)
 
@@ -70,7 +73,10 @@ Open http://localhost:52773/basketodds/app/index.html and click `sam` (approves)
 only): the page fills in the demo password. No setup file is needed.
 
 - Port 52773 taken? `WEB_PORT=52780 docker compose up -d`, and use that port in the links.
-- Your own passwords: copy `.env.example` to `.env` before the build. The ports listen on 127.0.0.1 only.
+- Your own passwords: copy `.env.example` to `.env` before the build. The ports listen on 127.0.0.1 only,
+  so the public demo password (`holiday-demo`) and the one-click sign-in work only on your own machine. Anyone
+  you let reach the app needs a password from you: with one in `.env` the sign-in page offers nothing, unless
+  you run an online demo with `BO_DEMO_PUBLIC=1`, whose day starts over every night.
 - On Windows, run the smoke test from Git Bash or WSL.
 - Management Portal: http://localhost:52773/csp/sys/UtilHome.csp, user `SuperUser`, password from
   `docker exec basket-odds cat /home/irisowner/app/admin-password.txt`.
@@ -96,9 +102,9 @@ Sign in as `sam`; the "2-minute tour" bar walks you through the same steps.
 | Task | What we built | In the app |
 |---|---|---|
 | 1. Supplier on-time KPI | A cube on SCO supply shipments and two Business KPIs, against the requested and the committed day, plus an issue KPI: SCO opens one issue per delivery past the committed day, and Sam's call or the dock receipt closes it with the note: [Cube/SupplierDelivery.cls](https://github.com/iris-perf-labs/basket-odds/blob/main/src/BasketOdds/Cube/SupplierDelivery.cls), [Setup/KPIs.cls](https://github.com/iris-perf-labs/basket-odds/blob/main/src/BasketOdds/Setup/KPIs.cls) | Suppliers |
-| 2. Next lot API | `GET /api/basketodds/v1/lots/next?item=`: first expiring first, only lots with more than 21 days left: [API/Lots.cls](https://github.com/iris-perf-labs/basket-odds/blob/main/src/BasketOdds/API/Lots.cls) | Stock |
+| 2. Next lot API | `GET /api/basketodds/v1/lots/next?item=`: first expiring first, only lots with more than 21 days left on the shipping day (a lot at exactly 21 stays; the organizers said either reading is fine): [API/Lots.cls](https://github.com/iris-perf-labs/basket-odds/blob/main/src/BasketOdds/API/Lots.cls) | Stock |
 | 3. Humidity | Open-Meteo forecast through an SCO Data Integration pipeline, estimated per zone, a KPI and one SCO issue per humid spell: [DI](https://github.com/iris-perf-labs/basket-odds/tree/main/src/BasketOdds/DI), [Humidity/Assess.cls](https://github.com/iris-perf-labs/basket-odds/blob/main/src/BasketOdds/Humidity/Assess.cls) | Humidity |
-| 4. Dashboard | Late orders, on-time, shelf life, revenue and humidity in the SCO User Portal: [docs/DASHBOARD.md](https://github.com/iris-perf-labs/basket-odds/blob/main/docs/DASHBOARD.md) | Today: "See the SCO dashboard" shows its widgets, "Open it in SCO" opens it |
+| 4. Dashboard | Late orders, on-time, shelf life, revenue and humidity in the SCO User Portal: [docs/DASHBOARD.md](https://github.com/iris-perf-labs/basket-odds/blob/main/docs/DASHBOARD.md) | Today: "See the SCO dashboard" runs the six saved widgets live through `GET /dashboard`, "Open it in SCO" opens it |
 
 **Two days.** The data is of Friday, December 11, 2026 (the business date, fixed); Sam plans the trucks of
 the next working day, Monday, December 14. Figures are read on Friday and counted to Monday: what ships

@@ -33,6 +33,40 @@ out a choice, its own pause between the answer and the action.
 
 The table that holds the options is an SCO internal class, so a new SCO version may need a look there.
 
+### SCO's Scenario Analysis of a missing part
+
+For each missing part SCO also runs its own Scenario Analysis (`scsam`, template `BasketOddsShortage`,
+[SCO/WhatIf.cls](../src/BasketOdds/SCO/WhatIf.cls)). Each option is a transformation rule that SCO
+applies to its own snapshot of the data; the real tables are not touched.
+
+| Rule | In the option's snapshot |
+|---|---|
+| Do nothing | Nothing changes |
+| Call the supplier first | The ETA of the delivery to call becomes the shipping day, if it was later |
+| Buy a backup | A purchase order of the missing units, asked for the day the fastest supplier delivers in 9 orders of 10 |
+
+A validation rule leaves out an option that is not possible (no delivery to call about, no supplier to
+buy from). Four impact rules measure each snapshot: units of the part on trucks whose ETA is by the
+shipping day, units still short, US$ of new purchases, and steps for Sam (0 to do nothing, 1 for a call or
+a purchase). The recommendation rule ([SCO/WhatIfRule.cls](../src/BasketOdds/SCO/WhatIfRule.cls), a
+business rule) keeps the option with fewer units short, then less money, then less to do.
+
+It answers another question than the odds: **if every date in SCO holds**, is enough here? SCO counts a
+truck by its ETA; the odds count how often trucks like these really came by then. Purchase orders not
+shipped yet are left out of SCO's count (only trucks on the road and the backup count), so it never
+counts the same units twice. The app shows the two
+apart, under the options. When Sam chooses, the run is resolved with the snapshot of that option: SCO
+keeps it, drops the others and calls the template's call action
+([SCO/WhatIfAction.cls](../src/BasketOdds/SCO/WhatIfAction.cls)), which only reports success, since the app
+has already done what the option says. A new data day, or an undo, resolves the old run with no option
+and starts a new one. SCO's own snapshot clean-up task (`SC.Core.Tasks.DeleteOldSnapshots`) is not
+scheduled in the image; the install schedules it every night.
+
+The build checks it ([Setup/WhatIfCheck.cls](../src/BasketOdds/Setup/WhatIfCheck.cls)): the template is
+in SCO, every open shortage has a finished run, "do nothing" counts the same units as a direct count on
+the real tables, the numbers of the options agree with each other, and no snapshot purchase reached the
+real tables.
+
 ![A humid zone opened: the humidity, the lots it exposes and the options](img/humidity.png)
 
 ## Receiving a delivery
@@ -67,7 +101,9 @@ the reason, and in the diary:
 - **On time.** A store order is on time if it ships on or before its committed day. A supplier
   delivery is measured both ways, against the requested and the committed day.
 - A lot can go to a store only with more than 21 days of shelf life left on the day it ships. One
-  that expires on day 21 itself stays, in the API, the pick list and the simulation alike.
+  that expires on day 21 itself stays, in the API, the pick list and the simulation alike. Asked in the
+  contest announcement whether that lot ships, the organizers answered that either reading is fine; we keep
+  the stricter one, so a basket never leaves with exactly three weeks.
 - A shipment on the road arrives as its supplier's trucks usually do, counted from the day it left.
   In the data a trip takes about three days whatever the ETA says. An ETA the supplier gives Sam on
   a call counts instead.
@@ -76,6 +112,8 @@ the reason, and in the diary:
   committed day, not received) on our supplier cube, one issue per delivery. Logging the call or receiving
   the delivery closes it with the note and the decision uid; undo opens it again. A closed one stays
   closed: SCO counts it as known and does not raise it again.
+- No analysis waits for Sam on a closed issue: SCO ends them when an issue closes, and the morning run
+  ends any left over with SCO's own `terminateWorkflow` (`Choice.EndOrphans`).
 - The next-lot API with no `asOf` picks for the shipping day (Monday), the day the lot leaves and the one
   the app shows; `stockAsOf` says the stock is Friday's. With `asOf` it picks for that day.
 - A promise needs the parts of the new order ready on its committed day in 9 of 10 futures, and no
@@ -167,5 +205,7 @@ the reason, and in the diary:
 | Completing an issue workflow reads `EnsLib_Workflow.TaskResponse` as the signed-in user, so a planner without that table gets a 500 | One `GRANT SELECT` on it for the approver role |
 | When an analysis starts to wait, SCO copies its severity and urgency over the issue's, blank ones included | The analysis takes both from the issue first, and a check reads them back |
 | SCO queues issue analyses one every 30 seconds | The installer sets its queue to every 5, so the options are there when Sam looks |
+| Scenario Analysis rule names accept letters and digits only, and a template update needs each rule, then each component, then the template synced apart | Rule names like `BOCallSupplier`; `WhatIf.Install` syncs in that order, so a rebuild updates the template in place |
+| SCO's snapshot clean-up task exists but is not scheduled in the image | The install schedules it every night at 03:15 |
 | SCO's predicted inventory still counts expired lots | The engine leaves them out and suggests writing them off |
 | IPM does not install in `SC` or `USER` on the SCO Community image (sco-bug-reports issue 33) | Install it in `%SYS` and map it into `SC` ([docs/IPM.md](IPM.md)) |

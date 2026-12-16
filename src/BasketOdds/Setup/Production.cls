@@ -22,11 +22,13 @@ ClassMethod Install() As %Status
         do ..Item(prod, "BasketOdds.DI.BP.WeatherProcess", "BasketOdds.DI.BP.WeatherProcess", "Weather Data Integration: map and save one hour", 4)
         do ..Item(prod, ##class(BasketOdds.SCO.AnalysisContext).#ITEM, "BasketOdds.SCO.AnalysisProcess", "Issue analysis: one-line recommendation for the issues Basket Odds raises", 1)
         do ..Item(prod, ##class(BasketOdds.SCO.Choice).#ITEM, "EnsLib.Workflow.Operation", "Issue analysis: the options waiting for the planner's choice", 1)
+        do ..Item(prod, "BasketOdds.SCO.WhatIfAction", "BasketOdds.SCO.WhatIfAction", "Scenario Analysis: call action of the shortage template (the app has already acted)", 1)
         do ..Item(prod, "BasketOdds.DI.BS.WeatherFileService", "BasketOdds.DI.BS.WeatherFileService", "Weather Data Integration: read CSV files from the weather inbox", 1)
         // SCO starts one queued analysis every 30 seconds; every 5, the options are there when Sam needs them.
+        // The same for its scenario analysis runs.
         for i = 1:1:prod.Items.Count() {
             set it = prod.Items.GetAt(i)
-            continue:it.Name'="Queue Issue Analysis"
+            continue:(it.Name'="Queue Issue Analysis")&&(it.Name'="Queue Scenario Analysis")
             for j = 1:1:it.Settings.Count() { set:it.Settings.GetAt(j).Name="CallInterval" it.Settings.GetAt(j).Value = 5 }
         }
         $$$ThrowOnError(prod.%Save())

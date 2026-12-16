@@ -89,6 +89,8 @@ ClassMethod CarryOut(uid As %String, analysisId As %Integer, option As %String, 
             throw ##class(BasketOdds.API.Error).New(403, $select(taskUser = "": "SCO does not say who answered: choose in the app", 1: taskUser _ " may not approve: choosing needs the " _ ##class(BasketOdds.Engine.Actions).#RESOURCE _ " resource"))
         }
         set c.result = $extract(..Do(uid, c), 1, 500)
+        // A missing part: SCO's scenario analysis of the same options keeps the snapshot of the one done.
+        do ##class(BasketOdds.SCO.WhatIf).Chosen(uid, c.optionName)
     } catch ex {
         set sc = ex.AsStatus()
         set c.result = $extract($select(ex.%IsA("BasketOdds.API.Error"): ex.Name, 1: $SYSTEM.Status.GetOneErrorText(sc)), 1, 500)
@@ -112,6 +114,33 @@ ClassMethod CarryOut(uid As %String, analysisId As %Integer, option As %String, 
         // analysis of an issue while this one has not ended.
         job ##class(BasketOdds.SCO.Choice).AskWhenFree(uid)
     }
+}
+
+/// Ends, the way SCO does, the analyses still waiting for Sam on an issue that is closed: SCO's own
+/// terminateWorkflow cancels the workflow task, and CarryOut takes "Cancelled" as nothing to do. SCO
+/// normally does this itself when an issue closes; this sweep, run every morning, makes sure no
+/// analysis stays parked if an issue was closed some other way (SQL, a restart in between).
+ClassMethod EndOrphans() As %Integer
+{
+    set rs = ##class(BasketOdds.API.SQL).Run("SELECT a.ID AS aid, i.ID AS id, i.uid AS uid FROM SC_Core_Data_Internal.IssueAnalysis a JOIN SC_Data.Issue i ON i.ID = a.issueId WHERE a.status = ? AND i.status = 'closed'", ..#WAITING)
+    set n = 0
+    while rs.%Next() {
+        set issue = ##class(SC.Data.Issue).%OpenId(rs.id)
+        continue:'$isobject(issue)
+        try {
+            // SCO cancels the task; the analysis is marked terminated, as SCO marks one a newer run replaces.
+            do ##class(SC.Core.API.KPI.IssueApiImpl).terminateWorkflow(issue)
+            set a = ##class(SC.Core.Data.Internal.IssueAnalysis).%OpenId(rs.aid)
+            if $isobject(a) {
+                set a.status = a.#STATUSTERMINATED, a.statusMessage = "Ended: the issue was closed while it waited for a choice"
+                $$$ThrowOnError(a.%Save())
+            }
+            set n = n + 1
+        } catch ex {
+            do ##class(%SYS.System).WriteToConsoleLog("Basket Odds: analysis of closed issue " _ rs.uid _ " not ended: " _ ex.DisplayString())
+        }
+    }
+    quit n
 }
 
 /// Asks SCO for a new analysis as soon as the one that just failed is over.
@@ -207,6 +236,11 @@ ClassMethod AskAgain(uid As %String, note As %String)
     quit:(uid = "")||$tlevel
     set sc = ##class(BasketOdds.SCO.Issues).Reopen(uid, note)
     set:$$$ISOK(sc) sc = ##class(BasketOdds.SCO.Issues).Analyse(uid, ##class(BasketOdds.SCO.AnalysisContext).#ITEM, 1)
+    // A missing part: the earlier scenario analysis was resolved with the undone choice; SCO runs it again.
+    if $$$ISOK(sc) {
+        set s = ##class(BasketOdds.Engine.Shortage).Open(uid)
+        do:$isobject(s) ##class(BasketOdds.SCO.WhatIf).Start(s)
+    }
     if $$$ISERR(sc) { do ##class(%SYS.System).WriteToConsoleLog("Basket Odds: options of " _ uid _ " not asked again: " _ $SYSTEM.Status.GetOneErrorText(sc)) }
 }
 
@@ -273,6 +307,9 @@ ClassMethod Offer(uid As %String) As %DynamicObject
         do o.%Set("basketsWaiting", data.waiting, $select(data.waiting = "": "null", 1: "number"))
         do out.options.%Push(o)
     }
+    // A missing part: SCO's own scenario analysis of the same options, if every date in SCO holds.
+    set w = ##class(BasketOdds.SCO.WhatIf).Result(uid)
+    set:$isobject(w) out.whatIf = w
     quit out
 }
 

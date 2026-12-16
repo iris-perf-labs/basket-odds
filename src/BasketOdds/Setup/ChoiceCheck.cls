@@ -33,6 +33,11 @@ ClassMethod Run() As %Status
         }
         do ..Cleanup()
     }
+    // No analysis left waiting for a choice on a closed issue: SCO ends them, and the morning sweep
+    // (Choice.EndOrphans) ends any left over.
+    set wf = ##class(SC.Core.Data.Internal.IssueAnalysis).#STATUSWORKFLOW
+    &sql(SELECT COUNT(*) INTO :orphans FROM SC_Core_Data_Internal.IssueAnalysis a JOIN SC_Data.Issue i ON i.ID = a.issueId WHERE a.status = :wf AND i.status = 'closed')
+    set:orphans errors = errors _ $listbuild(orphans _ " analyses wait for a choice on a closed issue")
     quit:$$$ISERR(sc) sc
     quit:errors'="" $$$ERROR($$$GeneralError, "Choice differs: " _ $listtostring(errors, "; "))
     write "Choice check: ", $listtostring(did, ", "), "; through SCO: ", loop, !
