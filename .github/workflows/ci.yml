@@ -44,7 +44,9 @@ jobs:
       - name: Smoke test
         run: sh scripts/smoke.sh
       - name: Installer checks as IRIS unit tests
-        run: sh scripts/unit-tests.sh | tee unit-tests.txt && grep -q "UNIT TESTS: OK" unit-tests.txt
+        run: |
+          sh scripts/unit-tests.sh | tee unit-tests.txt
+          grep -q "UNIT TESTS: OK" unit-tests.txt
       - name: Container log
         if: failure()
         run: docker logs --tail 200 basket-odds
