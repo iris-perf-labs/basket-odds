@@ -31,7 +31,17 @@ XData Quoted [ MimeType = application/json ]
   "mean chance, one delivery given 90% or more by then": [0.96, 0.005],
   "share of those that came": [0.89, 0.005],
   "pairs of one supplier that both missed": [0.061, 0.0005],
-  "pairs of different suppliers that both missed": [0.062, 0.0005]
+  "pairs of different suppliers that both missed": [0.062, 0.0005],
+  "a part missed is rarer than": [0.013, 0.0005],
+  "held out: mornings asked": [7, 0],
+  "held out: Brier": [0.206, 0.0005],
+  "held out: Brier of each supplier's share": [0.329, 0.0005],
+  "held out: best single number": [0.238, 0.0005],
+  "held out: parts asked": [80, 0],
+  "held out: of those, it came": [80, 0],
+  "held out: a part missed is rarer than": [0.037, 0.0005],
+  "held out: mean chance, one truck given 90% or more": [0.96, 0.005],
+  "held out: share of those that came": [0.84, 0.005]
 }
 }
 
@@ -93,6 +103,13 @@ ClassMethod Numbers() As %DynamicObject
     do out.%Set("of those, it came", $fnumber(n.anyOfPart.cameTrue * n.anyOfPart.questions, "", 0))
     do out.%Set("mean chance, one delivery given 90% or more by then", n.sure.meanChance), out.%Set("share of those that came", n.sure.cameTrue)
     do out.%Set("pairs of one supplier that both missed", n.sameSupplier.bothMissed), out.%Set("pairs of different suppliers that both missed", n.sameSupplier.otherBothMissed)
+    do out.%Set("a part missed is rarer than", n.anyOfPart.missUpTo)
+    set h = b.heldOut
+    do out.%Set("held out: mornings asked", h.cutoffs), out.%Set("held out: Brier", h.brier)
+    do out.%Set("held out: Brier of each supplier's share", h.brierSupplierShare), out.%Set("held out: best single number", h.brierHindsight)
+    do out.%Set("held out: parts asked", h.anyOfPart.questions), out.%Set("held out: of those, it came", $fnumber(h.anyOfPart.cameTrue * h.anyOfPart.questions, "", 0))
+    do out.%Set("held out: a part missed is rarer than", h.anyOfPart.missUpTo)
+    do out.%Set("held out: mean chance, one truck given 90% or more", h.nextDaySure.meanChance), out.%Set("held out: share of those that came", h.nextDaySure.cameTrue)
     quit out
 }
 

@@ -5,7 +5,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src", "python"))
 
-from basketodds.backtest import arrival_backtest, summarize, window_backtest  # noqa: E402
+from basketodds.backtest import arrival_backtest, held_out, miss_bound, summarize, window_backtest  # noqa: E402
 
 D = 1000
 
@@ -69,3 +69,20 @@ def test_the_next_working_day_question_asks_the_overdue_trucks_too():
     assert r["anyOfPart"]["meanChance"] >= r["overdue"]["meanChance"]
     # Each answer must be known today: no morning is asked past the last one that leaves 3 days.
     assert r["cutoffs"] == 1
+
+
+def test_a_saturated_count_gives_only_a_bound():
+    # None missed in n: about 3 / n (the rule of three); some missed: above the share missed.
+    assert abs(miss_bound(224, 0) - 0.0133) < 0.0005 and abs(miss_bound(80, 0) - 0.0368) < 0.0005
+    assert miss_bound(100, 5) > 0.05 and miss_bound(0, 0) is None
+
+
+def test_the_held_out_mornings_never_learn_from_themselves():
+    # Learned on the middle morning (day 5 of 0..10): trips of 2 days. After it, every truck
+    # takes 6 days; a replay that kept learning would follow, the held-out one must not.
+    early = [ship("e%d" % i, "S", 0, 2, 2) for i in range(4)]
+    slow = [ship("s%d" % i, "S", 5 + i, 7 + i, 11 + i) for i in range(4)]
+    r = held_out(early + slow, {}, D, D + 10, 3)
+    assert r["learnedOn"] == D + 5 and r["firstMorning"] == D + 6 and r["cutoffs"] == 4
+    # Frozen on 2-day trips, it said these would be on time; none was.
+    assert r["questions"] > 0 and r["brier"] > 0.5

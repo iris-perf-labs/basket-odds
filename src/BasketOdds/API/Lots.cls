@@ -2,8 +2,10 @@
 ///
 /// Rule (first expiry, first out):
 ///   - the lot has stock (quantity above zero);
-///   - it has not expired on the day it leaves: asOf, by default the shipping day (the next working
-///     day after the business date: Friday's data, Monday's trucks), the day the app shows;
+///   - it has not expired on the day it leaves: asOf, by default the business date (the day of the
+///     data, Friday Dec 11 in the contest data). Without asOf the answer also carries lotOnShipDay,
+///     the lot the same rule picks on the shipping day (the next working day, Monday), the day the
+///     app shows;
 ///   - it does not expire within the next minDays days (default 21, "three weeks"):
 ///     a lot that expires on day 21 itself is too soon. Days are calendar days.
 /// Among the lots that pass, the one that expires first wins; ties go to the
@@ -24,9 +26,10 @@ ClassMethod Next(item As %String, asOfText As %String = "", minDays As %String =
         throw ##class(BasketOdds.API.Error).New(400, "item is required, for example ?item=PART004")
     }
     set stockAsOf = ##class(BasketOdds.Config).AsOf()
+    set shipDay = ##class(BasketOdds.SCO.AnalysisContext).ShipDay(stockAsOf)
     if asOfText = "" {
-        // The stock is the business date's (Friday); the lots leave on the next working day (Monday).
-        set asOf = ##class(BasketOdds.SCO.AnalysisContext).ShipDay(stockAsOf)
+        // The day of the data, like every other figure read from SCO; lotOnShipDay adds Monday.
+        set asOf = stockAsOf
     } else {
         set asOf = $zdateh(asOfText, 3, , , , , , , "")
         if asOf = "" {
@@ -54,6 +57,7 @@ ClassMethod Next(item As %String, asOfText As %String = "", minDays As %String =
         "itemName": (itemName),
         "asOf": ($zdate(asOf, 3)),
         "stockAsOf": ($zdate(stockAsOf, 3)),
+        "shipDay": ($zdate(shipDay, 3)),
         "minDays": (minDays),
         "shipOnlyIfExpiresAfter": ($zdate(cutoff, 3)),
         "rule": ("In stock, not expired, and expiring after " _ $zdate(cutoff, 3)
@@ -137,6 +141,10 @@ ClassMethod Next(item As %String, asOfText As %String = "", minDays As %String =
             (lots = 0) && ($extract(item, 1, 4) = "PROD"): item _ " is a finished basket and has no stock lots. Ask for one of its parts, for example PART004.",
             lots = 0: "No stock lots for this item.",
             1: "No lot can ship: every lot is empty, expired or expires too soon.")
+    }
+    if (asOfText = "") && (shipDay '= asOf) {
+        // Same rule, counted from the day the trucks leave: the lot the app shows on the Stock tab.
+        set answer.lotOnShipDay = ..Next(item, $zdate(shipDay, 3), minDays, location).lot
     }
     quit answer
 }

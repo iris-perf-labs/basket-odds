@@ -55,6 +55,14 @@ ClassMethod Run() As %Status
             set errors = errors _ $listbuild("chances of 90% or more came true " _ top.cameTrue _ ", given " _ top.meanChance)
         }
         set errors = errors _ ..NextWorkingDay(bt)
+        // The test it never saw: learned on the middle morning, asked on every later one, and the
+        // claim of the README: better than the best single number there too.
+        set h = $select(bt.heldOut '= "": ##class(%DynamicObject).%FromJSON(bt.heldOut), 1: "")
+        if '$isobject(h) || 'h.questions || (h.cutoffs '= (bt.asOf - $zdateh(h.firstMorning, 3))) || ($zdateh(h.learnedOn, 3) '= (bt.firstCutoff + ((bt.asOf - bt.firstCutoff) \ 2))) {
+            set errors = errors _ $listbuild("held-out test missing or not on the middle morning")
+        } elseif h.brier '< h.brierHindsight {
+            set errors = errors _ $listbuild("held out: no better than the best single number")
+        }
         write "Backtest check: ", points, " questions, ", yes, " arrived by the ETA, from ", $zdate(bt.firstCutoff, 3), !
         if errors '= "" {
             set sc = $$$ERROR($$$GeneralError, "Backtest differs: " _ $listtostring(errors, "; "))

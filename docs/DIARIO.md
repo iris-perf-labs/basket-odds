@@ -2199,3 +2199,25 @@ regra que muda um retrato (snapshot) dos dados dele, e regras de impacto medem c
 - Tropecos: nome de regra so aceita letras e numeros; atualizar o modelo exige regra, componente e modelo
   nessa ordem; e um 3 * 3600 + 15 * 60 que o ObjectScript leu da esquerda para a direita (deu 648.900 s).
 - Checagem no build: "nao fazer nada" conta as mesmas unidades que uma contagem direta nas tabelas reais.
+
+## Juri da decima rodada e as correcoes (16/12, noite)
+
+Juri isolado com os 11 apps novos: segundo lugar, 0,4 ponto atras do primeiro. Os tres jurados disseram a
+mesma coisa do backtest: nao e cego, porque o motor foi ajustado olhando as mesmas manhas, e 224 de 224 sem
+nenhuma falha nao limita nada. Corrigido assim:
+
+- Teste fora da amostra (`held_out` em backtest.py): os tempos de viagem e as taxas no prazo sao aprendidos
+  uma vez, na manha do meio do replay (03/12, regra fixa, dia nao escolhido), congelados, e as 7 manhas
+  seguintes sao perguntadas com eles. Brier 0,206 contra 0,329 da taxa de cada fornecedor e 0,238 do melhor
+  numero unico; peca com uma entrega no dia util seguinte em 80 de 80; um caminhao sozinho com 90% ou mais
+  (96% em media) veio 84% das vezes. O README diz isso como e: um caminhao sozinho e otimista.
+- Limite da falha: com zero falhas em n, a taxa de falha fica abaixo de cerca de 3/n com 95% de certeza
+  (limite binomial exato): 1,3% para os 224 casos e 3,7% para os 80. O build confere os numeros.
+- A API do proximo lote sem data agora responde para a data de negocio (sexta), como o resto do SCO, e
+  devolve junto `lotOnShipDay`, o lote de segunda. A tela continua pedindo com asOf de segunda.
+- A frase dos 21 dias no README foi lida ao contrario por dois jurados: agora diz que o lote com 21 dias
+  exatos fica retido e nao embarca.
+- O clima: a chamada ao Open-Meteo saiu de uma classe solta e virou uma operation da producao do SCO
+  (adaptador HTTP de saida), chamada por um servico sem adaptador; aparece no rastro de mensagens. A
+  latitude e a longitude vem de SC_Data.Location (o campo coordinates, quando latitude e longitude estao
+  vazios), nao mais de parametros da classe.

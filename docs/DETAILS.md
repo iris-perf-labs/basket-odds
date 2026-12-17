@@ -114,8 +114,9 @@ the reason, and in the diary:
   closed: SCO counts it as known and does not raise it again.
 - No analysis waits for Sam on a closed issue: SCO ends them when an issue closes, and the morning run
   ends any left over with SCO's own `terminateWorkflow` (`Choice.EndOrphans`).
-- The next-lot API with no `asOf` picks for the shipping day (Monday), the day the lot leaves and the one
-  the app shows; `stockAsOf` says the stock is Friday's. With `asOf` it picks for that day.
+- The next-lot API with no `asOf` picks for the business date (Friday), the day of the data, and adds
+  `lotOnShipDay`, the lot the same rule picks on the shipping day (Monday), the one the app shows; the
+  Stock tab asks with `asOf` set to Monday. With `asOf` it picks for that day only.
 - A promise needs the parts of the new order ready on its committed day in 9 of 10 futures, and no
   accepted order may lose 5 points or more. The chance it also ships that day (past handling
   delays) is shown beside it but does not decide: a promise cannot change the handling.
@@ -146,6 +147,15 @@ the reason, and in the diary:
   Now the engine counts days on the road, the trucks still travelling included
   ([travel.py](../src/python/basketodds/travel.py)): when it says 96%, 97% comes true. Lower down it
   is still too cautious (25% given, 37% came true at the furthest point).
+- **On mornings it never learned from.** The engine above was shaped while looking at those
+  mornings, so the backtest also runs a test it never saw (`held_out` in
+  [backtest.py](../src/python/basketodds/backtest.py)): the travel times and on-time shares are
+  learned once, on the middle morning of the replay (Dec 3; the rule is fixed, the day is not
+  picked), frozen, and the 7 mornings after are asked with them. Brier 0.206, against 0.329 for each
+  supplier's share and 0.238 for the best single number known afterwards; a part had a delivery here
+  by the next working day in 80 of 80 cases; one truck given 90% or more (96% on average) came 84% of
+  the time. A count with no miss only bounds the miss rate: below 1.3% for the 224 cases of the full
+  replay and 3.7% for these 80, 95% sure (exact binomial bound). The build checks these numbers.
 - **By the next working day, overdue trucks included.** The question behind the first sentence of the
   app is another one: will it be here three days from now, late trucks too? Asked on the 14 mornings
   whose answer is known: 4,512 questions, 67% given, 74% came true; the trucks already past their

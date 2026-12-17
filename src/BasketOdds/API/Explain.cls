@@ -52,6 +52,7 @@ ClassMethod Glossary() As %DynamicObject
     do g.%Set("otherPairs", {"meaning": "Pairs of trucks of different suppliers on the road the same past morning.", "how": "Every two shipments of different suppliers asked on the same cutoff."})
     do g.%Set("bothMissed", {"meaning": "Share of the pairs of one supplier's trucks where both missed the day.", "how": "Pairs where neither shipment arrived by the day asked, over all such pairs. Compare with otherBothMissed: equal means they are not late together."})
     do g.%Set("otherBothMissed", {"meaning": "Share of the pairs of different suppliers' trucks where both missed the day.", "how": "As bothMissed, for pairs of different suppliers."})
+    do g.%Set("missUpTo", {"meaning": "The highest miss rate that could still give so few misses, 95% of the time.", "how": "Exact one-sided binomial bound on the parts asked and missed; with none missed it is about 3 divided by the parts asked."})
     do g.%Set("missed", {"meaning": "Parts where none of the deliveries carrying them came by the day asked.", "how": "Count over the past mornings of the backtest."})
     do g.%Set("deliveries", {"meaning": "Deliveries on the way for this part.", "how": "Shipments in transit, open purchase order lines and approved purchases for the part."})
     do g.%Set("due", {"meaning": "Units of the part due that day.", "how": "Accepted store orders and the demand plan, through the recipes (BOM)."})

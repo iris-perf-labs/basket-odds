@@ -42,4 +42,9 @@ Property bands As %String(MAXLEN = 2000);
 /// that carry a part". {days, cutoffs, shipments, every, overdue, sure, anyOfPart}.
 Property nextWorkingDay As %String(MAXLEN = 2000);
 
+/// The test the engine never saw, as JSON: travel times learned on the middle morning of the
+/// replay and frozen, the later mornings asked with them. {learnedOn, firstMorning, cutoffs,
+/// questions, shipments, brier, brierSupplierShare, brierHindsight, sure, nextDaySure, anyOfPart}.
+Property heldOut As %String(MAXLEN = 2000);
+
 }

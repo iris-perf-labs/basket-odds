@@ -37,17 +37,24 @@ what to do about it, and shows how often it was right.
 ## Can you trust the odds?
 
 We replayed 16 past mornings with only what was known then: 3,092 questions on 1,386 deliveries.
-Read it as a check, not a blind test: we improved the engine after seeing these same mornings.
+Read it as a check, not a blind test: we improved the engine after seeing these same mornings. The blind
+part is the last bullet.
 
 - Will it arrive by its expected day? Deliveries given 90% or more (96% on average) did **97%** of the time.
 - Will a part be here by the next working day, overdue trucks included, as in the first sentence of the
   app? At least one of its deliveries was, in **224 of 224** cases (the 14 mornings whose answer is known). One truck alone is less sure: given
   90% or more (96% on average), 89% came. So Sam is told to count on several, not on one. No part was
-  missed in those 224, so they show the answer was never wrong, not how often a 99% fails.
+  missed in those 224: that shows it was never wrong, and only says a miss is rarer than 1.3% (95% sure).
 - Are the trucks of one supplier late together? That would make "any one of nine" too hopeful. In the
   same replay two trucks of one supplier both missed the day in **6.1%** of the pairs, two of different
   suppliers in 6.2%. So each truck is drawn on its own; the parts on one truck come together.
 - Brier score (0 is perfect): **0.180**, against 0.269 for each supplier's usual on-time share.
+- **On mornings it never learned from.** The travel times were learned once, on the middle morning of the
+  replay (December 3, a fixed rule), frozen, and the 7 mornings after were asked with them: Brier
+  **0.206**, against 0.329 for each supplier's share and 0.238 for the best single number known only
+  afterwards. A part had a delivery here by the next working day in **80 of 80** cases (a miss rarer than
+  3.7%, 95% sure). One truck given 90% or more (96% on average) came 84% of the time, so on unseen
+  mornings a single truck is too hopeful by about 12 points: count on several.
 - This tests deliveries on the road, not whole store orders: the stock of a past day cannot be rebuilt
   from the data.
 
@@ -102,14 +109,14 @@ Sign in as `sam`; the "2-minute tour" bar walks you through the same steps.
 | Task | What we built | In the app |
 |---|---|---|
 | 1. Supplier on-time KPI | A cube on SCO supply shipments and two Business KPIs, against the requested and the committed day, plus an issue KPI: SCO opens one issue per delivery past the committed day, and Sam's call or the dock receipt closes it with the note: [Cube/SupplierDelivery.cls](https://github.com/iris-perf-labs/basket-odds/blob/main/src/BasketOdds/Cube/SupplierDelivery.cls), [Setup/KPIs.cls](https://github.com/iris-perf-labs/basket-odds/blob/main/src/BasketOdds/Setup/KPIs.cls) | Suppliers |
-| 2. Next lot API | `GET /api/basketodds/v1/lots/next?item=`: first expiring first, only lots with more than 21 days left on the shipping day (a lot at exactly 21 stays; the organizers said either reading is fine): [API/Lots.cls](https://github.com/iris-perf-labs/basket-odds/blob/main/src/BasketOdds/API/Lots.cls) | Stock |
-| 3. Humidity | Open-Meteo forecast through an SCO Data Integration pipeline, estimated per zone, a KPI and one SCO issue per humid spell: [DI](https://github.com/iris-perf-labs/basket-odds/tree/main/src/BasketOdds/DI), [Humidity/Assess.cls](https://github.com/iris-perf-labs/basket-odds/blob/main/src/BasketOdds/Humidity/Assess.cls) | Humidity |
+| 2. Next lot API | `GET /api/basketodds/v1/lots/next?item=`: first expiring first, only lots with more than 21 days left (a lot with exactly 21 days left is held back and does not ship; the organizers said either reading is fine). With no `asOf` it answers for the business date and adds `lotOnShipDay`, the lot for Monday: [API/Lots.cls](https://github.com/iris-perf-labs/basket-odds/blob/main/src/BasketOdds/API/Lots.cls) | Stock |
+| 3. Humidity | Open-Meteo forecast for the coordinates SCO holds for the warehouse, fetched by an operation of the SCO production (HTTP outbound adapter, so each call is in the message trace) and loaded by an SCO Data Integration pipeline, estimated per zone, a KPI and one SCO issue per humid spell: [DI](https://github.com/iris-perf-labs/basket-odds/tree/main/src/BasketOdds/DI), [Humidity/Assess.cls](https://github.com/iris-perf-labs/basket-odds/blob/main/src/BasketOdds/Humidity/Assess.cls) | Humidity |
 | 4. Dashboard | Late orders, on-time, shelf life, revenue and humidity in the SCO User Portal: [docs/DASHBOARD.md](https://github.com/iris-perf-labs/basket-odds/blob/main/docs/DASHBOARD.md) | Today: "See the SCO dashboard" runs the six saved widgets live through `GET /dashboard`, "Open it in SCO" opens it |
 
 **Two days.** The data is of Friday, December 11, 2026 (the business date, fixed); Sam plans the trucks of
 the next working day, Monday, December 14. Figures are read on Friday and counted to Monday: what ships
-Monday, the chance a truck is here by Monday, and the lot to pick (the next-lot API with no `asOf` picks for
-Monday). Something received or ordered after Friday is in SCO at once and in the numbers from the next
+Monday, the chance a truck is here by Monday, and the lot to pick on Monday (the next-lot API with no `asOf`
+answers for Friday, like the data, and gives Monday's lot as `lotOnShipDay`). Something received or ordered after Friday is in SCO at once and in the numbers from the next
 morning's run.
 
 **Counting.** Every count uses the day an order was promised (committed), which gives 140 orders to ship by
