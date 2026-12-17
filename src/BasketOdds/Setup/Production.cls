@@ -19,6 +19,11 @@ ClassMethod Install() As %Status
         if 'member { $$$ThrowOnError(##class(EnsLib.Workflow.RoleDefinition).AddUserToRole(role, user, 1, "Planner")) }
         set prod = ##class(Ens.Config.Production).%OpenId(..#PRODUCTION, , .sc)
         $$$ThrowOnError(sc)
+        // The weather fetch: an operation with the HTTP outbound adapter (TLS config first) and the
+        // service the morning run calls (no adapter, pool 0: Ens.Director.CreateBusinessService).
+        $$$ThrowOnError(##class(BasketOdds.Weather.Feed).EnsureSSL())
+        do ..Item(prod, "BasketOdds.DI.BO.OpenMeteoOperation", "BasketOdds.DI.BO.OpenMeteoOperation", "Weather Data Integration: Open-Meteo forecast for the SCO location, written to the weather inbox", 1)
+        do ..Item(prod, "BasketOdds.DI.BS.WeatherFetchService", "BasketOdds.DI.BS.WeatherFetchService", "Weather Data Integration: asks the Open-Meteo operation (called by the morning run)", 0)
         do ..Item(prod, "BasketOdds.DI.BP.WeatherProcess", "BasketOdds.DI.BP.WeatherProcess", "Weather Data Integration: map and save one hour", 4)
         do ..Item(prod, ##class(BasketOdds.SCO.AnalysisContext).#ITEM, "BasketOdds.SCO.AnalysisProcess", "Issue analysis: one-line recommendation for the issues Basket Odds raises", 1)
         do ..Item(prod, ##class(BasketOdds.SCO.Choice).#ITEM, "EnsLib.Workflow.Operation", "Issue analysis: the options waiting for the planner's choice", 1)

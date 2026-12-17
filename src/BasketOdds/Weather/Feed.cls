@@ -1,19 +1,18 @@
-/// Gets hourly weather for the warehouse and drops it as a CSV file in the
-/// weather inbox, where the weather Data Integration pipeline picks it up.
+/// Weather for the warehouse, as a CSV file in the weather inbox, where the weather
+/// Data Integration pipeline picks it up. The fetch itself runs in the SCO production:
+/// BasketOdds.DI.BS.WeatherFetchService hands it to BasketOdds.DI.BO.OpenMeteoOperation
+/// (HTTP outbound adapter), so every call is in the message trace.
 ///
 /// Two sources, same file format:
 ///   snapshot  a recorded Open-Meteo answer kept in the repo (default): the app
 ///             works offline and the story is the same whenever it runs
-///   live      the Open-Meteo forecast API (no key); if it fails or times out,
-///             the snapshot is used and the reason is logged
+///   live      the Open-Meteo forecast API (no key), at the coordinates SCO holds for
+///             the location; if it fails or times out, the snapshot is used and the
+///             reason is in the Event Log
 Class BasketOdds.Weather.Feed
 {
 
 Parameter LOCATION = "LOC-WARE-001";
-
-Parameter LATITUDE = "40.26407";
-
-Parameter LONGITUDE = "-76.79541";
 
 Parameter SNAPSHOT = "/home/irisowner/app/data/weather/open-meteo-harrisburg.json";
 
@@ -24,32 +23,40 @@ ClassMethod Inbox() As %String
     quit $get(^BasketOdds.Config("weatherInbox"), "/home/irisowner/app/inbox/weather/")
 }
 
-/// Writes one CSV into the inbox. Returns the source actually used in source.
+/// Asks the production for one CSV in the inbox. Returns the source actually used in source.
 ClassMethod Fetch(mode As %String = "snapshot", Output source As %String, Output rows As %Integer) As %Status
 {
     set sc = $$$OK
     try {
-        set data = ""
-        if mode = "live" {
-            set sc = ..FetchLive(.data)
-            if $$$ISERR(sc) {
-                write "Weather: live fetch failed, using the recorded snapshot (", $SYSTEM.Status.GetErrorText(sc), ")", !
-                set data = ""
-            }
-            set sc = $$$OK
-        }
-        if data = "" {
-            set data = ..ReadSnapshot()
-            set source = "open-meteo snapshot " _ data.recordedOn
-        } else {
-            set source = "open-meteo live " _ $zdate($horolog, 3)
-        }
-        $$$ThrowOnError(..WriteCsv(data, source, .rows))
-        write "Weather: ", rows, " hours written to the inbox (", source, ")", !
+        set request = ##class(BasketOdds.DI.Message.WeatherFetch).%New()
+        set request.location = ..#LOCATION, request.mode = mode
+        $$$ThrowOnError(##class(Ens.Director).CreateBusinessService("BasketOdds.DI.BS.WeatherFetchService", .service))
+        $$$ThrowOnError(service.ProcessInput(request, .answer))
+        set source = answer.source, rows = answer.rows
+        write "Weather: ", rows, " hours written to the inbox for ", answer.location, " (", answer.latitude, ", ", answer.longitude, ", from SCO), ", source, !
     } catch ex {
         set sc = ex.AsStatus()
     }
     quit sc
+}
+
+/// Latitude and longitude of an SCO location: its latitude and longitude fields, or
+/// the "lat, lon" coordinates field when those are empty.
+ClassMethod Coordinates(location As %String, Output lat As %String, Output lon As %String) As %Status
+{
+    set (lat, lon) = ""
+    set rs = ##class(%SQL.Statement).%ExecDirect(, "SELECT latitude, longitude, coordinates FROM SC_Data.Location WHERE uid = ?", location)
+    quit:rs.%SQLCODE<0 $$$ERROR($$$GeneralError, "SC_Data.Location: " _ rs.%Message)
+    quit:'rs.%Next() $$$ERROR($$$GeneralError, "Location " _ location _ " is not in SCO")
+    set lat = rs.latitude, lon = rs.longitude
+    if (lat = "") || (lon = "") {
+        set lat = $zstrip($piece(rs.coordinates, ",", 1), "<>W"), lon = $zstrip($piece(rs.coordinates, ",", 2), "<>W")
+    }
+    if (lat = "") || (lon = "") || '$isvalidnum(lat) || '$isvalidnum(lon) || (lat < -90) || (lat > 90) || (lon < -180) || (lon > 180) {
+        quit $$$ERROR($$$GeneralError, "Location " _ location _ " has no coordinates in SCO")
+    }
+    set lat = +lat, lon = +lon
+    quit $$$OK
 }
 
 ClassMethod ReadSnapshot() As %DynamicObject
@@ -57,34 +64,6 @@ ClassMethod ReadSnapshot() As %DynamicObject
     set file = ##class(%Stream.FileCharacter).%New()
     $$$ThrowOnError(file.LinkToFile($get(^BasketOdds.Config("weatherSnapshot"), ..#SNAPSHOT)))
     quit ##class(%DynamicObject).%FromJSON(file)
-}
-
-/// Open-Meteo forecast for the warehouse, 16 days back and 16 ahead.
-ClassMethod FetchLive(Output data As %DynamicObject) As %Status
-{
-    set sc = $$$OK
-    try {
-        $$$ThrowOnError(..EnsureSSL())
-        set http = ##class(%Net.HttpRequest).%New()
-        set http.Server = "api.open-meteo.com"
-        set http.Https = 1
-        set http.SSLConfiguration = ..#SSLCONFIG
-        set http.Timeout = 15
-        set path = "/v1/forecast?latitude=" _ ..#LATITUDE _ "&longitude=" _ ..#LONGITUDE
-            _ "&hourly=temperature_2m,relative_humidity_2m,dew_point_2m,precipitation,wind_speed_10m"
-            _ "&past_days=16&forecast_days=16&timezone=America%2FNew_York"
-        $$$ThrowOnError(http.Get(path))
-        if http.HttpResponse.StatusCode '= 200 {
-            $$$ThrowStatus($$$ERROR($$$GeneralError, "Open-Meteo answered HTTP " _ http.HttpResponse.StatusCode))
-        }
-        set data = ##class(%DynamicObject).%FromJSON(http.HttpResponse.Data)
-        if '$isobject(data.hourly) {
-            $$$ThrowStatus($$$ERROR($$$GeneralError, "Open-Meteo answer without hourly data"))
-        }
-    } catch ex {
-        set sc = ex.AsStatus()
-    }
-    quit sc
 }
 
 /// Creates a client TLS configuration for outgoing HTTPS calls if missing.
@@ -100,7 +79,7 @@ ClassMethod EnsureSSL() As %Status
 
 /// One row per hour. The file is written under a temporary name and renamed
 /// at the end, so the pipeline never reads half a file.
-ClassMethod WriteCsv(data As %DynamicObject, source As %String, Output rows As %Integer) As %Status
+ClassMethod WriteCsv(data As %DynamicObject, source As %String, location As %String, Output rows As %Integer) As %Status
 {
     set inbox = ..Inbox()
     if '##class(%File).DirectoryExists(inbox _ "archive") {
@@ -114,7 +93,7 @@ ClassMethod WriteCsv(data As %DynamicObject, source As %String, Output rows As %
     set h = data.hourly
     set rows = h.time.%Size()
     for i = 0:1:rows - 1 {
-        do file.WriteLine(..#LOCATION _ "," _ h.time.%Get(i) _ "," _ h."temperature_2m".%Get(i)
+        do file.WriteLine(location _ "," _ h.time.%Get(i) _ "," _ h."temperature_2m".%Get(i)
             _ "," _ h."relative_humidity_2m".%Get(i) _ "," _ h."dew_point_2m".%Get(i)
             _ "," _ h.precipitation.%Get(i) _ "," _ h."wind_speed_10m".%Get(i) _ "," _ source)
     }

@@ -20,6 +20,8 @@ ClassMethod Run(Output id As %Integer) As %Status
         }
         set bt.bands = r.bands.%ToJSON()
         set bt.nextWorkingDay = r.nextWorkingDay.%ToJSON()
+        set r.heldOut.learnedOn = $zdate(r.heldOut.learnedOn, 3), r.heldOut.firstMorning = $zdate(r.heldOut.firstMorning, 3)
+        set bt.heldOut = r.heldOut.%ToJSON()
         $$$ThrowOnError(bt.%Save())
         set id = bt.%Id()
         write "Backtest: ", r.points, " questions on ", r.shipments, " shipments over ", r.cutoffs, " cutoffs; Brier ",

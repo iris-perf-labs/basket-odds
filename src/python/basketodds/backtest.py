@@ -30,6 +30,11 @@ That question leaves out the trucks already past their ETA, and the first senten
 of the app is about them. window_backtest asks the question of that sentence: will
 it be here by the next working day, for every truck on the road, overdue ones too;
 and will at least one of the deliveries that carry a part be here by then.
+
+Both replays above learn from every morning before the one asked, and the engine was
+shaped while looking at them. held_out is the test it never saw: the travel times are
+learned once, on the morning in the middle of the replay (a fixed rule, not a chosen
+day), frozen, and every later morning is asked with them.
 """
 
 import datetime
@@ -119,6 +124,79 @@ def window_backtest(shipments, parts, first_cutoff, as_of, days):
             "sameSupplier": same_supplier(asked)}
 
 
+def held_out(shipments, parts, first_cutoff, as_of, days):
+    """The mornings after the middle one, asked with travel times learned on the middle
+    morning and never updated: the ETA question and the next-working-day question, with
+    the same code as the replays. The shares on time are frozen there too."""
+    split = first_cutoff + (as_of - first_cutoff) // 2
+    travel = _known(shipments, split)
+    past = {}
+    for s in shipments:
+        if s["arrived"] is not None and s["arrived"] <= split and s["eta"] is not None:
+            past.setdefault(s["supplier"], []).append(s["arrived"] - s["eta"])
+    share = lambda d: sum(1 for x in d if x <= 0) / len(d)
+    base = share([d for o in past.values() for d in o])
+    points, asked, groups = [], [], []
+    for cutoff in range(split + 1, as_of):
+        for s in shipments:
+            if not _on_the_road(s, cutoff):
+                continue
+            ok = _draws(s, travel, cutoff)
+            if not ok:
+                continue
+            if cutoff < s["eta"] <= as_of:
+                own = past.get(s["supplier"])
+                points.append({"cutoff": cutoff, "id": s["id"], "chance": sum(1 for d in ok if d <= 0) / len(ok),
+                               "base": base, "baseSupplier": share(own) if own else base,
+                               "outcome": 1 if s["arrived"] is not None and s["arrived"] <= s["eta"] else 0})
+        if cutoff > as_of - days:
+            continue
+        carry = {}
+        for s in shipments:
+            ok = _draws(s, travel, cutoff) if _on_the_road(s, cutoff) else []
+            if not ok:
+                continue
+            p = {"id": s["id"], "chance": chance_by(ok, s["eta"], cutoff + days),
+                 "outcome": 1 if s["arrived"] is not None and s["arrived"] <= cutoff + days else 0}
+            asked.append(p)
+            for part in parts.get(s["id"], ()):
+                carry.setdefault(part, []).append(p)
+        for trucks in carry.values():
+            groups.append({"chance": chance_enough([(1, p["chance"], p["id"]) for p in trucks], 1),
+                           "outcome": max(p["outcome"] for p in trucks)})
+
+    def told(pts):
+        n = len(pts)
+        return {"questions": n, "meanChance": round(sum(p["chance"] for p in pts) / n, 4) if n else None,
+                "cameTrue": round(sum(p["outcome"] for p in pts) / n, 4) if n else None}
+    s = summarize(points)
+    missed = sum(1 - g["outcome"] for g in groups)
+    return {"learnedOn": split, "firstMorning": split + 1, "cutoffs": as_of - split - 1,
+            "questions": s.get("points", 0), "shipments": s.get("shipments", 0),
+            "brier": s.get("brier"), "brierSupplierShare": s.get("brierSupplier"), "brierHindsight": s.get("brierHindsight"),
+            "sure": told([p for p in points if p["chance"] >= 0.9]),
+            "nextDaySure": told([p for p in asked if p["chance"] >= 0.9]),
+            "anyOfPart": dict(told(groups), missed=missed, missUpTo=miss_bound(len(groups), missed))}
+
+
+def miss_bound(n, missed):
+    """With `missed` misses in n, the highest miss rate still 95% likely to give that few
+    (exact, one sided). With none missed it is about 3 / n."""
+    if not n:
+        return None
+    lo, hi = missed / n, 1.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        tail = sum(_comb(n, k) * mid ** k * (1 - mid) ** (n - k) for k in range(missed + 1))
+        lo, hi = (mid, hi) if tail > 0.05 else (lo, mid)
+    return round(hi, 4)
+
+
+def _comb(n, k):
+    from math import comb
+    return comb(n, k)
+
+
 def same_supplier(asked):
     """Are the trucks of one supplier late together? Every morning, every two trucks on the road:
     the share of pairs where both missed the day, for two trucks of one supplier and for two
@@ -197,4 +275,9 @@ def run_json(query, as_of):
     # As far ahead as the app looks: from the data's day to the next working day.
     ahead = next_work_day(datetime.date.fromordinal(as_of).isoformat()).toordinal() - as_of
     summary["nextWorkingDay"] = window_backtest(shipments, parts, first, as_of, ahead)
+    summary["nextWorkingDay"]["anyOfPart"]["missUpTo"] = miss_bound(
+        summary["nextWorkingDay"]["anyOfPart"]["questions"], summary["nextWorkingDay"]["anyOfPart"]["missed"])
+    held = held_out(shipments, parts, first, as_of, ahead)
+    held["learnedOn"], held["firstMorning"] = to_horolog(held["learnedOn"]), to_horolog(held["firstMorning"])
+    summary["heldOut"] = held
     return json.dumps(summary)

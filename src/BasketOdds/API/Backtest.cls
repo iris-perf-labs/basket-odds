@@ -31,8 +31,24 @@ ClassMethod Report() As %DynamicObject
             _ ". In each band below, a calibrated forecast has the mean chance close to the share that came true."
             _ " A shipment is asked again every day it travels, so the questions are not independent."),
         "bands": (##class(%DynamicArray).%FromJSON(bt.bands)),
-        "nextWorkingDay": (..NextWorkingDay(bt.nextWorkingDay))
+        "nextWorkingDay": (..NextWorkingDay(bt.nextWorkingDay)),
+        "heldOut": (..HeldOut(bt.heldOut))
     }
+}
+
+/// The mornings the engine never saw: travel times learned on one morning and frozen.
+ClassMethod HeldOut(json As %String) As %DynamicObject
+{
+    quit:json="" ""
+    set h = ##class(%DynamicObject).%FromJSON(json)
+    set h.question = "The same two questions on the mornings from " _ h.firstMorning _ ", asked with the travel times learned on " _ h.learnedOn
+        _ " (the middle morning of the replay, a fixed rule) and never updated, nor the on-time shares."
+    set h.groups = {
+        "sure": "Will it arrive by its ETA? The deliveries given 90% or more.",
+        "nextDaySure": "Will it be here by the next working day? The trucks given 90% or more, overdue ones too.",
+        "anyOfPart": "Per part and morning: at least one of the deliveries that carry the part, by the next working day."
+    }
+    quit h
 }
 
 /// The question the app's first sentence answers, with the overdue trucks in it.

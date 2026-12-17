@@ -9,8 +9,9 @@ ClassMethod Run() As %Status
 {
     set sc = $$$OK
     try {
-        // With no asOf the API picks for the shipping day.
-        set asOf = ##class(BasketOdds.SCO.AnalysisContext).ShipDay(##class(BasketOdds.Config).AsOf())
+        // With no asOf the API picks for the business date; the app asks for the shipping day.
+        set asOf = ##class(BasketOdds.Config).AsOf()
+        set shipDay = $zdate(##class(BasketOdds.SCO.AnalysisContext).ShipDay(asOf), 3)
         set cutoff = asOf + ##class(BasketOdds.API.Lots).#DEFAULTMINDAYS
         set sql = "SELECT productId, "
             _ "SUM(CASE WHEN quantity > 0 AND CAST(expirationDate AS DATE) > ? THEN 1 ELSE 0 END), "
@@ -46,13 +47,16 @@ ClassMethod Run() As %Status
                 set $list(totals, i) = $list(totals, i) + $list(got, i)
             }
         }
-        // Picked from Friday the lot expiring Jan 4 passes (24 days); from Monday, the default, it is
-        // too soon (21 days) and the next one leaves.
-        set friday = ##class(BasketOdds.API.Lots).Next("PART004", $zdate(##class(BasketOdds.Config).AsOf(), 3)).lot
+        // Picked from Friday, the default, the lot expiring Jan 4 passes (24 days); from Monday it is
+        // too soon (21 days) and the next one leaves. Without asOf the answer carries both.
+        set bare = ##class(BasketOdds.API.Lots).Next("PART004"), friday = bare.lot
         if '$isobject(friday) || (friday.lotId '= "7c6c1fec-05e8-4c04-864c-c1be8d6d942e") {
             set errors = errors _ $listbuild("PART004 from Friday should be lot 7c6c1fec (expires 2027-01-04)")
         }
-        set part004 = ##class(BasketOdds.API.Lots).Next("PART004").lot
+        set part004 = ##class(BasketOdds.API.Lots).Next("PART004", shipDay).lot
+        if '$isobject(bare.lotOnShipDay) || '$isobject(part004) || (bare.lotOnShipDay.lotId '= part004.lotId) {
+            set errors = errors _ $listbuild("PART004 lotOnShipDay should be the lot asked for the shipping day")
+        }
         if '$isobject(part004) || (part004.lotId '= "258f96f8-0007-4008-9ec4-00623a2778ea") {
             set errors = errors _ $listbuild("PART004 on the shipping day should be lot 258f96f8 (expires 2027-01-14)")
         }
@@ -62,11 +66,11 @@ ClassMethod Run() As %Status
         // Picking with qty: one unit comes from the next lot; the whole first
         // lot plus one unit needs a second lot; the pick never exceeds a lot.
         if $isobject(part004) {
-            set one = ##class(BasketOdds.API.Lots).Next("PART004", , , , 1)
+            set one = ##class(BasketOdds.API.Lots).Next("PART004", shipDay, , , 1)
             if (one.pick.%Size() '= 1) || (one.pick.%Get(0).lotId '= part004.lotId) || (one.pick.%Get(0).take '= 1) || (one.notCovered '= 0) {
                 set errors = errors _ $listbuild("PART004 qty 1 should take 1 unit from lot 258f96f8")
             }
-            set more = ##class(BasketOdds.API.Lots).Next("PART004", , , , part004.quantity + 1)
+            set more = ##class(BasketOdds.API.Lots).Next("PART004", shipDay, , , part004.quantity + 1)
             if (more.pick.%Size() < 2) && (more.notCovered '= 1) {
                 set errors = errors _ $listbuild("PART004 qty above the first lot should use a second lot or say what is not covered")
             }
