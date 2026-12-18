@@ -716,8 +716,8 @@ function bindGo(root) { root.querySelectorAll("[data-go]").forEach(b => b.onclic
 const revenueAtRisk = () => sum(M.revenue, r => r.atRisk);
 
 /* ---------- the 2-minute tour ---------- */
-/* Five steps through the screens a first visitor should see; each "Show me" opens the
-   next one. Hidden, it stays hidden until the tab is closed. */
+/* Eight steps through the screens a first visitor should see: the day, the four tasks, then
+   what only the odds give. Each "Next" opens the next one. Hidden, it stays hidden until the tab is closed. */
 const TOUR = [
   ["Sam's Monday", "The day as a list, each line ticked off.", () => { if (KEEP.howBefore === undefined) KEEP.howBefore = !!KEEP.how; KEEP.how = true; go("today"); }, "#main .headline",
     "The app opens on the next working day after the data, as a list in the order of the day: dock, pick, humid zones, calls, purchase decisions, expired stock. Each line names its lots, zones or purchase orders, and its box writes: in a humid zone you choose and SCO carries it out, a call sets the delivery's ETA in SCO. Show how it works (on now) labels the SCO tables and API behind each line."],
@@ -729,6 +729,12 @@ const TOUR = [
     "Open-Meteo through an SCO Data Integration pipeline, estimated per zone, against each product's limit. Every humid spell is an SCO issue with the lots it exposes and options to choose from: SCO carries out the one you pick."],
   ["Task 4: the dashboard", "The warehouse KPIs on one screen, here and in SCO.", () => go("today"), "#wkpis",
     "Supplier on time, orders ready, % of stock that cannot go to stores, humid zones and late store orders, each tagged with its task and the hour of its line on the list. Above them: revenue by basket and the same KPIs as an SCO dashboard (IRIS BI). Promise an order and Proof show what else the simulation does."],
+  ["Odds, not dates", "Each order with its chance to ship on time.", () => { tab.orders = "list"; go("orders"); }, "#main .kpis",
+    "A single expected date hides the risk. Basket Odds plays the coming weeks many times, each delivery arriving as late as that supplier really has been, and counts how often each store order ships on its committed day. The range under the average is what 8 simulations in 10 give."],
+  ["How many can I promise?", "The safe most for a day, and what to buy for more.", () => { tab.simulator = "sim"; go("simulator"); }, "#main .g-sim",
+    "Pick a basket, a quantity and a day. It answers with the chance, checked against every order already accepted, the most you can promise safely without buying, and what to buy by when to promise more. Promise it and it becomes an SCO sales order, checked again every morning."],
+  ["Can you trust the odds?", "The same method, tested on past mornings.", () => go("accuracy"), "#main .brief",
+    "Each past morning was asked again with only what was known that day, then compared with what really arrived, including mornings the engine never learned from. It also says where it was too hopeful, so you know how far to trust each number."],
 ];
 /* Back from "Hide": the tour bar shows again, from step 1. */
 function tourAgain() { try { sessionStorage.removeItem("bo.tour"); localStorage.removeItem("bo.tour"); } catch (e) { /* private mode */ } KEEP.tourOff = false; KEEP.tour = 0; KEEP.tourCur = null; go("today"); }
