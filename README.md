@@ -159,5 +159,5 @@ rest is in "How it works, in detail", linked above.
 
 ## Credits
 
-Built for the InterSystems Holiday Rush Supply Chain contest, with the help of AI coding tools.
+Built for the InterSystems Holiday Rush Supply Chain contest.
 Weather: Open-Meteo (CC BY 4.0). License: [LICENSE](https://github.com/iris-perf-labs/basket-odds/blob/main/LICENSE).
