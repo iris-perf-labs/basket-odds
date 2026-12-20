@@ -42,8 +42,8 @@ connections (the refresh opens one per table at once): close other SQL clients a
 | Buy and cut | purchases to place (part, supplier, order by, arrives by, value) and open purchase lines to cut |
 | Shelf life | value expired, under 21 days and expiring unused, per item |
 
-The cards read the same numbers as the API on the same run (504 open orders, 308.9 expected on
-time, 51.1% of the plan on time, $892,470 expiring unused on the demo data).
+The cards read the same numbers as the API on the same run (504 open orders, 308.4 expected on
+time, 50.7% of the plan on time, $884,846 expiring unused on the demo data).
 
 ### Source of the report
 
