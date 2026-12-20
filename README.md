@@ -10,7 +10,7 @@ what to do about it, and shows how often it was right.
 
 ![Today in Basket Odds: the day in one sentence, the warehouse dashboard and the day's list](https://raw.githubusercontent.com/iris-perf-labs/basket-odds/main/docs/img/today.png)
 
-**Watch it:** [a 4-minute video](https://github.com/iris-perf-labs/basket-odds/blob/main/docs/video/basket-odds.mp4) of Sam's Monday: the first line, the dock, a late supplier, a purchase, a promised order and the proof.
+**Watch it:** [a 4-minute video on YouTube](https://youtu.be/PYfAHTq7xsA) (also [in this repository](https://github.com/iris-perf-labs/basket-odds/blob/main/docs/video/basket-odds.mp4)) of Sam's Monday: the first line, the dock, a late supplier, a purchase, a promised order and the proof.
 
 **Try it:** [the online demo](https://basket-odds-demo.developer.iris-cloud.app/basketodds/app/index.html) (one-click sign-in as Sam or as a read-only viewer).
 **Read about it:** [what the app does for Sam](https://community.intersystems.com/post/odds-not-dates-which-holiday-orders-will-really-ship-time) and [how the odds were backtested](https://community.intersystems.com/post/when-it-says-96-does-96-happen-backtesting-odds-supply-chain-orchestrator-data).
@@ -152,7 +152,7 @@ rest is in "How it works, in detail", linked above.
 | IPM Package Deployment | [module.xml](https://github.com/iris-perf-labs/basket-odds/blob/main/module.xml), [docs/IPM.md](https://github.com/iris-perf-labs/basket-odds/blob/main/docs/IPM.md) | + |
 | Implement an InterSystems Community Idea | [DPI-I-978](https://ideas.intersystems.com/ideas/DPI-I-978): every change to a purchase or a promised order is kept field by field, changes made by SQL included. Also [DPI-I-767](https://ideas.intersystems.com/ideas/DPI-I-767): an OpenAPI description built from the real route map, with a page that runs each route | + |
 | Find a Bug in Supply Chain Orchestrator | [sco-bug-reports #54](https://github.com/intersystems-community/sco-bug-reports/issues/54) and [#55](https://github.com/intersystems-community/sco-bug-reports/issues/55) | + |
-| Video | [docs/video/basket-odds.mp4](https://github.com/iris-perf-labs/basket-odds/blob/main/docs/video/basket-odds.mp4): Sam's Monday in 4 minutes, narrated, with captions | + |
+| Video | [YouTube](https://youtu.be/PYfAHTq7xsA) (also [docs/video/basket-odds.mp4](https://github.com/iris-perf-labs/basket-odds/blob/main/docs/video/basket-odds.mp4)): Sam's Monday in 4 minutes, narrated, with captions | + |
 | Online Demo | [basket-odds-demo.developer.iris-cloud.app](https://basket-odds-demo.developer.iris-cloud.app/basketodds/app/index.html): the full app on the demo data, one-click sign-in | + |
 | First Article on DC | [Odds, not dates: which holiday orders will really ship on time?](https://community.intersystems.com/post/odds-not-dates-which-holiday-orders-will-really-ship-time) | + |
 | Second Article on DC | [When it says 96%, does 96% happen?](https://community.intersystems.com/post/when-it-says-96-does-96-happen-backtesting-odds-supply-chain-orchestrator-data) | + |
