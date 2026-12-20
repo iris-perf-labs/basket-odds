@@ -10,6 +10,8 @@ what to do about it, and shows how often it was right.
 
 ![Today in Basket Odds: the day in one sentence, the warehouse dashboard and the day's list](https://raw.githubusercontent.com/iris-perf-labs/basket-odds/main/docs/img/today.png)
 
+**Watch it:** [a 4-minute video](https://github.com/iris-perf-labs/basket-odds/blob/main/docs/video/basket-odds.mp4) of Sam's Monday: the first line, the dock, a late supplier, a purchase, a promised order and the proof.
+
 ## What it does for Sam
 
 - **The morning.** The day as a list by the hour: what to receive, pick, write off, move and whom to
@@ -147,6 +149,7 @@ rest is in "How it works, in detail", linked above.
 | IPM Package Deployment | [module.xml](https://github.com/iris-perf-labs/basket-odds/blob/main/module.xml), [docs/IPM.md](https://github.com/iris-perf-labs/basket-odds/blob/main/docs/IPM.md) | + |
 | Implement an InterSystems Community Idea | [DPI-I-978](https://ideas.intersystems.com/ideas/DPI-I-978): every change to a purchase or a promised order is kept field by field, changes made by SQL included. Also [DPI-I-767](https://ideas.intersystems.com/ideas/DPI-I-767): an OpenAPI description built from the real route map, with a page that runs each route | + |
 | Find a Bug in Supply Chain Orchestrator | [sco-bug-reports #54](https://github.com/intersystems-community/sco-bug-reports/issues/54) and [#55](https://github.com/intersystems-community/sco-bug-reports/issues/55) | + |
+| Video | [docs/video/basket-odds.mp4](https://github.com/iris-perf-labs/basket-odds/blob/main/docs/video/basket-odds.mp4): Sam's Monday in 4 minutes, narrated, with captions | + |
 
 ## Credits
 
