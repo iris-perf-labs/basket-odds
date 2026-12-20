@@ -24,23 +24,16 @@ async function call(path, body) {
 function mineGet() { try { return JSON.parse(sessionStorage.getItem("bo.mine") || "[]"); } catch (e) { return []; } }
 function mineAdd(uid) { try { const m = mineGet(); m.push(uid); sessionStorage.setItem("bo.mine", JSON.stringify(m.slice(-200))); } catch (e) { /* private mode */ } }
 
-/* One request at a time: the community edition of IRIS has few connections to spare. */
+/* The status first, then the rest at once. The web requests share the license units of one user, so the
+   community edition takes three people loading at the same time (27 requests) without a refusal. */
 async function loadAll(say) {
   const st = await call("/status");
   if (!st.ready) throw new Fail(503, "The first daily run has not finished yet. Try again in a minute.");
+  // All at once: they read only and do not depend on each other, so the wait is the slowest one
+  // (the board), not the sum of nine round trips.
   say("Simulating every open order");
-  const board = await call("/board");
-  say("Simulator table");
-  const reach = await call("/reach");
-  say("Suggestions and decisions");
-  const actions = await call("/actions");
-  const promised = await call("/orders");
-  say("Shelf life and the buy plan");
-  const shelf = await call("/shelf");
-  const buy = await call("/buy");
-  say("How accurate the method was on the past");
-  const backtest = await call("/backtest");
-  const health = await call("/health");
+  const [board, reach, actions, promised, shelf, buy, backtest, health] = await Promise.all(
+    ["/board", "/reach", "/actions", "/orders", "/shelf", "/buy", "/backtest", "/health"].map(p => call(p)));
   return build({ st, board, reach, actions, promised, shelf, buy, backtest, health });
 }
 
