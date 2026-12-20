@@ -321,6 +321,12 @@ ClassMethod Users(replaceDefaults As %Boolean = 1, root As %String = "") As %Sta
         $$$ThrowOnError(f.%Save())
         write "Users: the sign-in page offers sam and viewer (src/web/app/demo.json)", !
     }
+    // An online demo starts its day over every night (Config.SetDemoReset), so each visitor finds
+    // the same clean day. Here the namespace is %SYS, hence the reference to SC.
+    if $system.Util.GetEnviron("BO_DEMO_PUBLIC") = 1 {
+        set ^|"SC"|BasketOdds.Config("demoReset") = 1
+        write "Users: online demo, the demo day starts over every night", !
+    }
     quit $$$OK
 }
 
