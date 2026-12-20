@@ -186,7 +186,9 @@ the reason, and in the diary:
   answers behind "any one of nine" had no miss at all, so they show it was never wrong, not how often a
   "99%" fails.
 - We changed the engine after seeing the first backtest on these same 16 mornings, so the new score
-  is not a test on days nobody had looked at. The data has no later ones.
+  is not a test on days nobody had looked at. The data has no later days, so the held-out check above
+  (learned on Dec 3, asked on the 7 mornings after) is the closest to one, and it scores a little
+  worse: Brier 0.206 against 0.180.
 - The backtest measures shipments on the road only, the input with the most uncertainty, not whole store
   orders: the stock of a past day cannot be rebuilt lot by lot from the data.
 - "Today" is fixed at Friday, December 11, 2026, the day of the data snapshot, so the story is the
