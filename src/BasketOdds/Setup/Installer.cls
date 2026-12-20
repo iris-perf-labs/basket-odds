@@ -216,6 +216,14 @@ ClassMethod WebApp() As %Status
 /// The demo users never reach the Management Portal.
 Parameter DEMOPASSWORD = "holiday-demo";
 
+/// BO_DEMO_PUBLIC=1: an online demo. A hosted deployment may hand a variable over masked (asterisks),
+/// so any value other than empty or 0 counts as on.
+ClassMethod DemoPublic() As %Boolean
+{
+    set value = $zstrip($system.Util.GetEnviron("BO_DEMO_PUBLIC"), "<>W")
+    quit (value '= "") && (value '= "0")
+}
+
 /// Demo users and passwords. No factory password survives the build: SuperUser, _SYSTEM and
 /// Admin get BO_ADMIN_PASSWORD, or a random one written to admin-password.txt in the app folder
 /// (read it with docker exec); the demo users sam (planner, approves) and viewer (reads only)
@@ -312,7 +320,7 @@ ClassMethod Users(replaceDefaults As %Boolean = 1, root As %String = "") As %Sta
         do f.Write({"users": []}.%ToJSON())
         $$$ThrowOnError(f.%Save())
     }
-    if (demo '= "") && (hintFile '= "") && ((demo = ..#DEMOPASSWORD) || ($system.Util.GetEnviron("BO_DEMO_PUBLIC") = 1)) {
+    if (demo '= "") && (hintFile '= "") && ((demo = ..#DEMOPASSWORD) || ..DemoPublic()) {
         set hint = {"users": [{"user": "sam", "role": "plans and approves"}, {"user": "viewer", "role": "reads only"}], "password": (demo)}
         set f = ##class(%Stream.FileCharacter).%New()
         do:##class(%File).Exists(hintFile) ##class(%File).Delete(hintFile)
@@ -323,7 +331,7 @@ ClassMethod Users(replaceDefaults As %Boolean = 1, root As %String = "") As %Sta
     }
     // An online demo starts its day over every night (Config.SetDemoReset), so each visitor finds
     // the same clean day. Here the namespace is %SYS, hence the reference to SC.
-    if $system.Util.GetEnviron("BO_DEMO_PUBLIC") = 1 {
+    if ..DemoPublic() {
         set ^|"SC"|BasketOdds.Config("demoReset") = 1
         write "Users: online demo, the demo day starts over every night", !
     }
