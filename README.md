@@ -8,6 +8,11 @@ cases with several trucks, one always came.
 The other 117 orders can ship. Many tools list what is late. This one says **how likely** it is to come,
 what to do about it, and shows how often it was right.
 
+**TL;DR:** for each order, the odds it ships on time, the call that raises them and a backtest of how
+often those odds came true. Built on Supply Chain Orchestrator with Embedded Python, Power BI and an
+OpenAPI page. Run it with `docker compose up -d --build` ([Run it](#run-it)), or try the
+[online demo](https://basket-odds-demo.developer.iris-cloud.app/basketodds/app/index.html).
+
 ![Today in Basket Odds: the day in one sentence, the warehouse dashboard and the day's list](https://raw.githubusercontent.com/iris-perf-labs/basket-odds/main/docs/img/today.png)
 
 **Watch it:** [a 4-minute video on YouTube](https://youtu.be/PYfAHTq7xsA) (also [in this repository](https://github.com/iris-perf-labs/basket-odds/blob/main/docs/video/basket-odds.mp4)) of Sam's Monday: the first line, the dock, a late supplier, a purchase, a promised order and the proof.
