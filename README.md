@@ -97,7 +97,7 @@ only): the page fills in the demo password. No setup file is needed.
 - On Windows, run the smoke test from Git Bash or WSL.
 - Management Portal: http://localhost:52773/csp/sys/UtilHome.csp, user `SuperUser`, password from
   `docker exec basket-odds cat /home/irisowner/app/admin-password.txt`.
-- Already have an SCO? Install it as an IPM package: [docs/IPM.md](https://github.com/iris-perf-labs/basket-odds/blob/main/docs/IPM.md).
+- Already have an SCO? `zpm "install basket-odds"`, with two steps before it: [Install with IPM](#install-with-ipm).
 
 ## Monday morning in 2 minutes
 
@@ -146,6 +146,41 @@ Monday, 50 Candy Canes short. Counted by the day the store first asked for, the 
 recorded forecast by default. Humidity per zone is estimated, and the data has no rack positions. The
 rest is in "How it works, in detail", linked above.
 
+## Install with IPM
+
+For an SCO instance that already runs. The package [basket-odds](https://pm.community.intersystems.com/packages/basket-odds/latest/manifest)
+is in the community registry. Tested on a clean `supplychainorchestrator-community:2026.1-1.7.3` container.
+
+1. Open a terminal: `docker exec -it <sco container> iris session IRIS`. The SCO image has no IPM, so install it in `%SYS`
+   and tell it where the registry is:
+
+```objectscript
+zn "%SYS"
+set r=##class(%Net.HttpRequest).%New(),r.Server="pm.community.intersystems.com",r.SSLConfiguration="ISC.FeatureTracker.SSL.Config"
+do r.Get("/packages/zpm/latest/installer"),$system.OBJ.LoadStream(r.HttpResponse.Data,"c")
+zpm "enable -map -ns SC"
+zn "SC"
+zpm "repo -r -n registry -url https://pm.community.intersystems.com/"
+```
+
+2. Set SCO's two analysis queues to 5 seconds. The package uses the same value, but it cannot restart those two
+   services while IPM is installing; without this step the install stops with `ErrJobNotStopped`:
+
+```objectscript
+set p=##class(Ens.Config.Production).%OpenId("SC.Core.BP.SCDefaultProduction")
+for i=1:1:p.Items.Count() { set it=p.Items.GetAt(i) if $extract(it.Name,1,5)="Queue" { for j=1:1:it.Settings.Count() { set:it.Settings.GetAt(j).Name="CallInterval" it.Settings.GetAt(j).Value=5 } } }
+do p.%Save(),##class(Ens.Director).UpdateProduction(60)
+```
+
+3. Install (3 to 10 minutes; it downloads the contest dataset):
+
+```objectscript
+zpm "install basket-odds"
+```
+
+**Check that it worked.** The install ends with `CHECK: OK` and `Activate SUCCESS`, and `zpm "list"` shows
+`basket-odds 1.0.0`. More in [docs/IPM.md](https://github.com/iris-perf-labs/basket-odds/blob/main/docs/IPM.md).
+
 ## Bonus
 
 | Bonus Title | Proof | Added |
@@ -154,7 +189,7 @@ rest is in "How it works, in detail", linked above.
 | Business Intelligence Visualization | A four-page Power BI report on six read-only SQL views whose numbers match the API. [docs/POWERBI.md](https://github.com/iris-perf-labs/basket-odds/blob/main/docs/POWERBI.md) | + |
 | Embedded Python | The simulation, the backtest and order promising run inside IRIS. [Engine/Odds.cls](https://github.com/iris-perf-labs/basket-odds/blob/main/src/BasketOdds/Engine/Odds.cls) | + |
 | Docker Container Usage | [docker-compose.yml](https://github.com/iris-perf-labs/basket-odds/blob/main/docker-compose.yml), with a healthcheck that calls the API and hard limits | + |
-| IPM Package Deployment | [module.xml](https://github.com/iris-perf-labs/basket-odds/blob/main/module.xml), [docs/IPM.md](https://github.com/iris-perf-labs/basket-odds/blob/main/docs/IPM.md) | + |
+| IPM Package Deployment | `zpm "install basket-odds"` ([in the registry](https://pm.community.intersystems.com/packages/basket-odds/latest/manifest)); commands and how to check it: [Install with IPM](#install-with-ipm). [module.xml](https://github.com/iris-perf-labs/basket-odds/blob/main/module.xml), [docs/IPM.md](https://github.com/iris-perf-labs/basket-odds/blob/main/docs/IPM.md) | + |
 | Implement an InterSystems Community Idea | [DPI-I-978](https://ideas.intersystems.com/ideas/DPI-I-978): every change to a purchase or a promised order is kept field by field, changes made by SQL included. Also [DPI-I-767](https://ideas.intersystems.com/ideas/DPI-I-767): an OpenAPI description built from the real route map, with a page that runs each route | + |
 | Find a Bug in Supply Chain Orchestrator | [sco-bug-reports #54](https://github.com/intersystems-community/sco-bug-reports/issues/54) and [#55](https://github.com/intersystems-community/sco-bug-reports/issues/55) | + |
 | Video | [YouTube](https://youtu.be/PYfAHTq7xsA) (also [docs/video/basket-odds.mp4](https://github.com/iris-perf-labs/basket-odds/blob/main/docs/video/basket-odds.mp4)): Sam's Monday in 4 minutes, narrated, with captions | + |
